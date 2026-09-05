@@ -123,6 +123,9 @@ class MemoryStore:
     def delete_invitation(self, invitation_id: UUID) -> None:
         self.invitations.pop(invitation_id, None)
 
+    def delete_holiday(self, holiday_id: UUID) -> None:
+        self.holidays.pop(holiday_id, None)
+
 
 class MongoStore(MemoryStore):
     collections = {
@@ -176,6 +179,10 @@ class MongoStore(MemoryStore):
     def delete_invitation(self, invitation_id: UUID) -> None:
         self.database["invitations"].delete_one({"_id": str(invitation_id)})
         super().delete_invitation(invitation_id)
+
+    def delete_holiday(self, holiday_id: UUID) -> None:
+        self.database["holidays"].delete_one({"_id": str(holiday_id)})
+        super().delete_holiday(holiday_id)
 
 
 def build_store() -> MemoryStore:

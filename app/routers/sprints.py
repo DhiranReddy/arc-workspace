@@ -57,6 +57,29 @@ def create_project_holiday(
     return store.add_holiday(Holiday(**payload.model_dump()))
 
 
+@router.get("/projects/{project_id}/holidays", response_model=list[Holiday])
+def list_project_holidays(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[Holiday]:
+    """Booked leave for everyone on the project.
+
+    The calendar and the planner both need this; without it the frontend had no
+    way to show who is away.
+    """
+    return store.get_project_holidays(require_project_member(project_id, user))
+
+
+@router.delete("/projects/{project_id}/holidays/{holiday_id}", status_code=204)
+def delete_project_holiday(
+    project_id: UUID, holiday_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> None:
+    project = require_project_member(project_id, user)
+    holiday = store.holidays.get(holiday_id)
+    if not holiday or holiday.member_id not in project.member_ids:
+        raise HTTPException(status_code=404, detail="Holiday not found")
+    store.delete_holiday(holiday_id)
+
+
 @router.post("/projects/{project_id}/work-logs", response_model=WorkLog, status_code=201)
 def create_project_work_log(
     project_id: UUID, payload: WorkLogCreate, user: dict[str, str] = Depends(current_user)

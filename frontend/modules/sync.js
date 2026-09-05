@@ -36,6 +36,7 @@ export const syncProjectFromApi = async () => {
         commitment: sprint.committed_story_points,
         status: sprint.status || 'Current',
       }));
+      state.holidays = (await get('/holidays')) || [];
       const logs = await get('/work-logs');
       state.logs = (logs || []).map((log) => ({
         id: log.id,

@@ -52,7 +52,8 @@ const render = () => {
  * or typing in the search box does not refetch the whole workspace.
  */
 const commit = () => {
-  commit();
+  persist();
+  render();
   syncProjectsFromApi();
   syncProjectFromApi();
 };
@@ -83,54 +84,157 @@ const projectPicker = () => {
       }),
   );
 };
-const modal = (type) => {
-  const project = type === 'project';
-  const issue = type === 'issue';
+/**
+ * Modals, one definition each.
+ *
+ * Every one of these writes through the API. Two of them used to write only to
+ * local storage, so booked leave never reached the planner and new stories
+ * never reached the board; the API-backed ones were bolted on as capturing
+ * submit listeners that guessed the form's identity from its fields.
+ */
+const people = (selected) =>
+  state.members
+    .map(
+      (member) =>
+        `<option value="${member.id}"${member.id === selected ? ' selected' : ''}>${html(member.name)}</option>`,
+    )
+    .join('');
+
+const MODALS = {
+  project: {
+    eyebrow: 'New workspace',
+    title: 'Create a project',
+    blurb: 'You become the project lead automatically.',
+    submit: 'Create project',
+    fields: () => `
+      <label>Project name<input name="name" required placeholder="Atlas launch" /></label>
+      <label>Project key<input name="key" required maxlength="10" placeholder="ATL" /></label>`,
+    run: async (data) => {
+      state.project = await apiRequest(
+        '/projects',
+        { method: 'POST', body: JSON.stringify({ name: data.name, key: data.key.toUpperCase() }) },
+        state.token,
+      );
+      record(`${state.user.name} created ${state.project.name}`, 'success');
+      return `${state.project.name} created. You are project lead.`;
+    },
+  },
+  holiday: {
+    eyebrow: 'Time away',
+    title: 'Book leave',
+    blurb: 'These hours come straight out of what the planner has to work with.',
+    submit: 'Book leave',
+    fields: (options = {}) => {
+      const start = options.start || new Date().toISOString().slice(0, 10);
+      return `
+      <label>Person<select name="member_id">${people(state.user?.id)}</select></label>
+      <label>First day<input name="start_date" type="date" required value="${start}" /></label>
+      <label>Last day<input name="end_date" type="date" required value="${start}" /></label>
+      <label>Reason<input name="reason" maxlength="120" placeholder="Annual leave" /></label>`;
+    },
+    run: async (data) => {
+      await apiRequest(
+        `/projects/${state.project.id}/holidays`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ ...data, reason: data.reason || 'Leave' }),
+        },
+        state.token,
+      );
+      const person = state.members.find((member) => member.id === data.member_id);
+      record(`${person?.name || 'A teammate'} booked leave`, 'warning');
+      return 'Leave booked. Capacity updated.';
+    },
+  },
+  issue: {
+    eyebrow: 'Sprint planning',
+    title: 'Add a story',
+    blurb: 'Describe the work. Leave points and owner empty and the planner will propose them.',
+    submit: 'Add story',
+    fields: () => `
+      <label>Title<input name="title" required placeholder="Rebuild the checkout form" /></label>
+      <label>Description<textarea name="description" placeholder="What needs to happen, and anything that makes it tricky."></textarea></label>
+      <label>Type<select name="issue_type"><option value="story">Story</option><option value="feature">Feature</option><option value="task">Task</option><option value="bug">Bug</option></select></label>
+      <label>Story points<input name="story_points" type="number" min="0" value="0" /></label>
+      <label>Assignee<select name="assignee_id"><option value="">Let the planner decide</option>${people()}</select></label>`,
+    run: async (data) => {
+      const sprint = activeSprint();
+      await apiRequest(
+        `/projects/${state.project.id}/issues`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sprint_id: sprint.id,
+            title: data.title,
+            description: data.description || '',
+            issue_type: data.issue_type,
+            story_points: Number(data.story_points) || 0,
+            assignee_id: data.assignee_id || null,
+          }),
+        },
+        state.token,
+      );
+      record(`${state.user.name} added ${data.title} to the board`, 'success');
+      return 'Story added to the sprint.';
+    },
+  },
+  invite: {
+    eyebrow: 'Grow the team',
+    title: 'Invite a teammate',
+    blurb: 'They get a link to join this workspace.',
+    submit: 'Send invite',
+    fields: () => `
+      <label>Work email<input name="email" type="email" required placeholder="teammate@company.com" /></label>`,
+    run: async (data) => {
+      state.invites.push(
+        await apiRequest(
+          `/projects/${state.project.id}/invitations`,
+          { method: 'POST', body: JSON.stringify({ email: data.email }) },
+          state.token,
+        ),
+      );
+      record(`${state.user.name} invited ${data.email}`, 'success');
+      return `Invitation sent to ${data.email}.`;
+    },
+  },
+};
+
+const modal = (type, options = {}) => {
+  const spec = MODALS[type];
+  if (!spec) return;
   document.body.insertAdjacentHTML(
     'beforeend',
-    `<div class="modal-backdrop" id="modal"><div class="modal"><p class="eyebrow">${project ? 'New workspace' : type === 'holiday' ? 'Time away' : issue ? 'Sprint planning' : 'Grow the team'}</p><h2>${project ? 'Create your project.' : type === 'holiday' ? 'Add a holiday.' : issue ? 'Add an issue.' : 'Send an invitation.'}</h2><p>${project ? 'You become the project lead automatically.' : type === 'holiday' ? 'Capacity will update across the sprint.' : issue ? 'Break the sprint commitment into clear pieces of work.' : 'Your teammate will receive a link to join this workspace.'}</p><form class="form-grid" id="modal-form">${project ? '<label>Project name<input name="project" required placeholder="Atlas launch" /></label><label>Project key<input name="key" required placeholder="ATL" /></label>' : type === 'holiday' ? `<label>Person<select name="member">${state.members.map((member) => `<option value="${member.id}">${html(member.name)}</option>`).join('')}</select></label><label>Start date<input name="start" type="date" required value="2026-09-10" /></label><label>End date<input name="end" type="date" required value="2026-09-11" /></label>` : issue ? `<label>Issue title<input name="title" required placeholder="Define the next valuable thing" /></label><label>Type<select name="type"><option>Story</option><option>Feature</option><option>Task</option><option>Bug</option></select></label><label>Story points<input name="points" type="number" min="0" value="3" required /></label><label>Assignee<select name="member">${state.members.map((member) => `<option value="${member.id}">${html(member.name)}</option>`).join('')}</select></label>` : '<label>Teammate email<input name="email" type="email" required placeholder="teammate@company.com" /></label><label>Message<input name="message" placeholder="Welcome to the sprint." /></label>'}<div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${project ? 'Create project' : type === 'holiday' ? 'Add holiday' : issue ? 'Add issue' : 'Send invite'} ↗</button></div></form></div></div>`,
+    `<div class="modal-backdrop" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-label="${spec.title}"><p class="eyebrow">${spec.eyebrow}</p><h2>${spec.title}</h2><p>${spec.blurb}</p><form class="form-grid" id="modal-form">${spec.fields(options)}<p class="modal-error" id="modal-error"></p><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submit} <span>↗</span></button></div></form></div></div>`,
   );
-  document.querySelector('#close-modal').onclick = () => document.querySelector('#modal').remove();
-  document.querySelector('#modal-form').onsubmit = (event) => {
+  const backdrop = document.querySelector('#modal');
+  const close = () => backdrop.remove();
+  document.querySelector('#close-modal').onclick = close;
+  backdrop.onclick = (event) => {
+    if (event.target === backdrop) close();
+  };
+  document.addEventListener('keydown', function escape(event) {
+    if (event.key !== 'Escape') return;
+    document.removeEventListener('keydown', escape);
+    close();
+  });
+  backdrop.querySelector('input, textarea, select')?.focus();
+
+  document.querySelector('#modal-form').onsubmit = async (event) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    if (project) {
-      state.project = { name: data.get('project'), key: data.get('key').toUpperCase() };
-      record(`${state.user.name} created ${state.project.name}`, 'success');
-      document.querySelector('#modal').remove();
-      render();
-      notify(`Project created. ${state.user.name} is project lead.`);
-    } else if (type === 'holiday') {
-      const member = state.members.find((item) => item.id === data.get('member'));
-      state.holidays.push({
-        id: uid('holiday'),
-        memberId: data.get('member'),
-        start: data.get('start'),
-        end: data.get('end'),
-      });
-      record(`${member?.name || 'A teammate'} added time away`, 'warning');
-      document.querySelector('#modal').remove();
-      render();
-      notify('Holiday added. Capacity updated.');
-    } else if (issue) {
-      state.issues.push({
-        id: uid('issue'),
-        title: data.get('title'),
-        type: data.get('type'),
-        points: Number(data.get('points')),
-        status: 'todo',
-        assignee: data.get('member'),
-      });
-      record(`${state.user.name} added ${data.get('title')} to the backlog`, 'success');
-      document.querySelector('#modal').remove();
-      render();
-      notify('Issue added to the sprint backlog.');
-    } else {
-      state.invites.push({ email: data.get('email'), created: new Date().toISOString() });
-      record(`${state.user.name} invited ${data.get('email')}`, 'success');
-      document.querySelector('#modal').remove();
-      render();
-      notify(`Invitation queued for ${data.get('email')}.`);
+    const button = event.target.querySelector('[type="submit"]');
+    const error = document.querySelector('#modal-error');
+    error.textContent = '';
+    button.disabled = true;
+    button.textContent = 'Saving…';
+    try {
+      const message = await spec.run(Object.fromEntries(new FormData(event.target)));
+      close();
+      commit();
+      notify(message);
+    } catch (failure) {
+      error.textContent = failure.message || 'That did not save. Try again.';
+      button.disabled = false;
+      button.innerHTML = `${spec.submit} <span>↗</span>`;
     }
   };
 };
@@ -250,6 +354,66 @@ const bind = () => {
       notify(error.message || 'Could not apply the plan.');
       render();
     }
+  });
+  document.querySelector('#book-leave-team')?.addEventListener('click', () => modal('holiday'));
+  document.querySelectorAll('[data-save-member]').forEach((button) => {
+    button.onclick = async () => {
+      const row = button.closest('.team-row');
+      const payload = {};
+      row.querySelectorAll('[data-field]').forEach((input) => {
+        payload[input.dataset.field] =
+          input.type === 'number' ? Number(input.value) : input.value.trim();
+      });
+      button.disabled = true;
+      button.textContent = 'Saving…';
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/members/${button.dataset.saveMember}`,
+          { method: 'PATCH', body: JSON.stringify(payload) },
+          state.token,
+        );
+        commit();
+        notify('Saved. The planner will use these next time.');
+      } catch (error) {
+        notify(error.message || 'Could not save that teammate.');
+        button.disabled = false;
+        button.textContent = 'Save';
+      }
+    };
+  });
+
+  const shiftMonth = (step) => {
+    const [year, month] = state.month.split('-').map(Number);
+    const moved = new Date(year, month - 1 + step, 1);
+    state.month = `${moved.getFullYear()}-${String(moved.getMonth() + 1).padStart(2, '0')}`;
+    persist();
+    render();
+  };
+  document.querySelector('#prev-month')?.addEventListener('click', () => shiftMonth(-1));
+  document.querySelector('#next-month')?.addEventListener('click', () => shiftMonth(1));
+  document.querySelector('#this-month')?.addEventListener('click', () => {
+    state.month = new Date().toISOString().slice(0, 7);
+    persist();
+    render();
+  });
+  document.querySelectorAll('[data-book-leave]').forEach((cell) => {
+    cell.onclick = () => modal('holiday', { start: cell.dataset.bookLeave });
+  });
+  document.querySelectorAll('[data-remove-leave]').forEach((button) => {
+    button.onclick = async () => {
+      if (!state.project?.id) return;
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/holidays/${button.dataset.removeLeave}`,
+          { method: 'DELETE' },
+          state.token,
+        );
+        commit();
+        notify('Leave removed.');
+      } catch (error) {
+        notify(error.message || 'Could not remove that leave.');
+      }
+    };
   });
   document.querySelector('#refresh-narrative')?.addEventListener('click', (event) => {
     event.target.textContent = 'reading…';
@@ -385,55 +549,6 @@ document.addEventListener(
       button.disabled = false;
       button.innerHTML = `${form.dataset.mode === 'signup' ? 'Create workspace' : 'Sign in'} <span>↗</span>`;
     }
-  },
-  true,
-);
-document.addEventListener(
-  'submit',
-  async (event) => {
-    const form = event.target;
-    if (!form.matches('#modal-form') || !form.querySelector('[name="project"]')) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const data = Object.fromEntries(new FormData(form));
-    const response = await fetch('/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}` },
-      body: JSON.stringify({ name: data.project, key: data.key }),
-    });
-    if (!response.ok) {
-      notify('Project could not be created. Check your session.');
-      return;
-    }
-    state.project = await response.json();
-    document.querySelector('#modal').remove();
-    commit();
-    notify(`${state.project.name} created. You are project lead.`);
-  },
-  true,
-);
-document.addEventListener(
-  'submit',
-  async (event) => {
-    const form = event.target;
-    if (!form.matches('#modal-form') || !form.querySelector('[name="email"]') || !state.project?.id)
-      return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const data = Object.fromEntries(new FormData(form));
-    const response = await fetch(`/projects/${state.project.id}/invitations`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}` },
-      body: JSON.stringify({ email: data.email }),
-    });
-    if (!response.ok) {
-      notify('Invitation could not be sent. Check your session.');
-      return;
-    }
-    state.invites.push(await response.json());
-    document.querySelector('#modal').remove();
-    commit();
-    notify(`Invitation queued for ${data.email}.`);
   },
   true,
 );

@@ -94,3 +94,37 @@ test('paging the sprint year does not refetch', async () => {
 
   expect(projectPaths()).toEqual([]);
 });
+
+test('a data-changing action persists, repaints, and refetches', async () => {
+  // commit() once recursed into itself: every save threw RangeError, the modal
+  // vanished, and nothing updated. Exercising one write path catches that.
+  await boot();
+  globalThis.fetch.mockClear();
+  // Shape the reply per path: a single object where the sync expects a list
+  // makes it throw before it reaches the later calls this test looks for.
+  globalThis.fetch.mockImplementation(async (path, init) => ({
+    ok: true,
+    status: init?.method === 'POST' ? 201 : 200,
+    json: async () =>
+      init?.method === 'POST' || String(path).includes('/summary') ? { id: 'h1' } : [],
+  }));
+
+  document.querySelector('[data-view="calendar"]').click();
+  await Promise.resolve();
+  document.querySelector('[data-book-leave]').click();
+  await Promise.resolve();
+  document.querySelector('#modal-form').requestSubmit();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const posted = globalThis.fetch.mock.calls
+    .filter(([, init]) => init?.method === 'POST')
+    .map(([path]) => String(path));
+  expect(posted.some((path) => path.endsWith('/holidays'))).toBe(true);
+  expect(document.querySelector('#modal')).toBeNull();
+  // And commit() ran afterwards: a write alone would leave the screen stale, so
+  // look for the re-read that follows it, not for the write itself.
+  const refetched = globalThis.fetch.mock.calls
+    .filter(([, init]) => !init?.method || init.method === 'GET')
+    .map(([path]) => String(path));
+  expect(refetched.some((path) => path.endsWith('/sprints'))).toBe(true);
+});

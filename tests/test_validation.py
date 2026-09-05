@@ -88,3 +88,31 @@ def test_invitation_email_whitespace_does_not_break_acceptance() -> None:
         f"/invitations/{invitation['id']}/accept",
         headers={'Authorization': f"Bearer {guest['access_token']}"},
     ).status_code == 200
+
+
+def test_leave_is_listed_and_removable_by_project_members_only() -> None:
+    client = TestClient(app)
+    headers, created = project(client)
+    me = client.get('/auth/me', headers=headers).json()
+    booked = client.post(
+        f"/projects/{created['id']}/holidays",
+        headers=headers,
+        json={
+            'member_id': me['id'],
+            'start_date': '2026-09-09',
+            'end_date': '2026-09-11',
+            'reason': 'Annual leave',
+        },
+    ).json()
+
+    listed = client.get(f"/projects/{created['id']}/holidays", headers=headers)
+    assert [row['reason'] for row in listed.json()] == ['Annual leave']
+    assert client.get(f"/projects/{created['id']}/holidays").status_code == 401
+
+    assert client.delete(
+        f"/projects/{created['id']}/holidays/{booked['id']}", headers=headers
+    ).status_code == 204
+    assert client.get(f"/projects/{created['id']}/holidays", headers=headers).json() == []
+    assert client.delete(
+        f"/projects/{created['id']}/holidays/{booked['id']}", headers=headers
+    ).status_code == 404

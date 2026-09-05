@@ -116,23 +116,136 @@ export const sprints = () =>
       )
       .join('') || '<p class="subhead">No sprints recorded for this year yet.</p>'
   }</div></div>`;
-export const calendar = () =>
-  `${head('Calendar', 'Capacity, holidays, and important dates.', 'See the dates that change your team’s available time.', '<button class="button outline" id="add-holiday">+ Add holiday</button>')}<div class="panel"><div class="panel-head"><div><h2>September 2026</h2><p>Current sprint · ${activeSprint().name}</p></div></div><div class="calendar-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<b>${day}</b>`).join('')}${Array.from(
-    { length: 30 },
-    (_, index) => {
-      const day = index + 1;
-      const date = `2026-09-${String(day).padStart(2, '0')}`;
-      const marked = state.holidays.some((holiday) => date >= holiday.start && date <= holiday.end);
-      return `<span class="${marked ? 'marked' : ''}">${day}${marked ? '<small>holiday</small>' : ''}</span>`;
-    },
-  ).join('')}</div></div>`;
-export const team = () =>
-  `${head('Team', 'People and capacity', 'Hours, skills, and contribution across the workspace.', '<button class="button dark" id="invite-team">+ Invite teammate</button>')}<div class="panel"><div class="panel-head"><div><h2>${state.members.length} people in this workspace</h2><p>${state.invites.length} pending invitations</p></div></div>${state.members
-    .map((member) => {
-      const m = memberStats(member);
-      return `<div class="member"><div class="person"><i class="avatar">${initials(m.name)}</i><span>${html(m.name)}<small style="display:block;font-weight:400">${html(m.role)}</small></span></div><small>${html(m.focus)}</small><div class="meter"><i style="width:${Math.min(100, m.utilization)}%"></i></div><span>${m.utilization}% capacity</span></div>`;
+export const calendar = () => {
+  const cursor = new Date(`${state.month}-01T12:00:00`);
+  const year = cursor.getFullYear();
+  const monthIndex = cursor.getMonth();
+  const monthName = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const iso = (day) => `${state.month}-${String(day).padStart(2, '0')}`;
+
+  // Weeks start Monday, so Sunday (0) sits at the end.
+  const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const sprint = activeSprint();
+  const today = new Date().toISOString().slice(0, 10);
+
+  const byMember = new Map(state.members.map((member) => [member.id, member]));
+  const leaveOn = (date) =>
+    state.holidays.filter((leave) => date >= leave.start_date && date <= leave.end_date);
+
+  const cells = [];
+  for (let blank = 0; blank < firstWeekday; blank += 1) {
+    cells.push('<div class="cal-cell empty"></div>');
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const date = iso(day);
+    const weekday = new Date(year, monthIndex, day).getDay();
+    const weekend = weekday === 0 || weekday === 6;
+    const inSprint = sprint.start && date >= sprint.start && date <= sprint.end;
+    const away = leaveOn(date);
+    const chips = away
+      .slice(0, 3)
+      .map((leave) => {
+        const person = byMember.get(leave.member_id);
+        const name = person ? person.name : 'Teammate';
+        return `<i class="cal-away" title="${html(name)} — ${html(leave.reason || 'Leave')}">${initials(name)}</i>`;
+      })
+      .join('');
+    const classes = [
+      'cal-cell',
+      weekend ? 'weekend' : '',
+      inSprint ? 'in-sprint' : '',
+      date === today ? 'today' : '',
+      away.length ? 'has-leave' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    cells.push(
+      `<button class="${classes}" data-book-leave="${date}" aria-label="Book leave on ${date}">
+        <span class="cal-day">${day}</span>
+        <span class="cal-chips">${chips}${away.length > 3 ? `<i class="cal-away more">+${away.length - 3}</i>` : ''}</span>
+      </button>`,
+    );
+  }
+
+  const upcoming = state.holidays
+    .filter((leave) => leave.end_date >= today)
+    .sort((a, b) => a.start_date.localeCompare(b.start_date))
+    .slice(0, 6)
+    .map((leave) => {
+      const person = byMember.get(leave.member_id);
+      const span =
+        leave.start_date === leave.end_date
+          ? leave.start_date
+          : `${leave.start_date} → ${leave.end_date}`;
+      return `<div class="leave-row">
+        <span class="person"><i class="avatar">${initials(person ? person.name : '?')}</i>${html(person ? person.name : 'Teammate')}</span>
+        <span>${html(span)}</span>
+        <span class="reason">${html(leave.reason || 'Leave')}</span>
+        <button class="link-danger" data-remove-leave="${leave.id}" aria-label="Remove this leave">Remove</button>
+      </div>`;
     })
-    .join('')}</div>`;
+    .join('');
+
+  return `${head(
+    'Calendar',
+    'Who is away',
+    'Leave reduces the hours the planner has to work with. Click any day to book it.',
+    '<button class="button dark" id="add-holiday">+ Book leave <span>↗</span></button>',
+  )}
+  <div class="panel">
+    <div class="panel-head">
+      <div><h2>${html(monthName)}</h2><p>${sprint.start ? `${html(sprint.name)} runs ${html(sprint.start)} to ${html(sprint.end)}` : 'No sprint running'}</p></div>
+      <div class="month-nav">
+        <button class="button outline" id="prev-month" aria-label="Previous month">←</button>
+        <button class="button outline" id="this-month">Today</button>
+        <button class="button outline" id="next-month" aria-label="Next month">→</button>
+      </div>
+    </div>
+    <div class="cal-grid">
+      ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<b class="cal-head">${day}</b>`).join('')}
+      ${cells.join('')}
+    </div>
+    <p class="cal-legend"><i class="swatch sprint"></i> sprint days <i class="swatch leave"></i> someone away</p>
+  </div>
+  <div class="section-title" style="margin-top:var(--s6)"><h2>Upcoming leave</h2></div>
+  ${upcoming ? `<div class="leave-list">${upcoming}</div>` : '<div class="chart-empty">No leave booked. Click a day above to add some.</div>'}`;
+};
+
+export const team = () => {
+  const away = (member) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const days = state.holidays
+      .filter((leave) => leave.member_id === member.id && leave.end_date >= today)
+      .map((leave) =>
+        leave.start_date === leave.end_date
+          ? leave.start_date.slice(5)
+          : `${leave.start_date.slice(5)}–${leave.end_date.slice(5)}`,
+      );
+    return days.length ? `Away ${days.slice(0, 2).join(', ')}` : 'No leave booked';
+  };
+  const rows = state.members
+    .map((member) => {
+      const stats = memberStats(member);
+      return `<div class="team-row" data-member="${member.id}">
+        <div class="person"><i class="avatar">${initials(member.name)}</i><span>${html(member.name)}<small>${html(member.role)}</small></span></div>
+        <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
+        <label class="field wide"><span>Skills the planner matches on</span><input type="text" value="${html(member.skills || '')}" placeholder="React, Postgres, CI" data-field="skills" /></label>
+        <div class="team-meta">
+          <span class="meter"><i style="width:${Math.min(100, stats.utilization)}%"></i></span>
+          <small>${stats.utilization}% used · ${away(member)}</small>
+        </div>
+        <button class="button outline" data-save-member="${member.id}">Save</button>
+      </div>`;
+    })
+    .join('');
+  return `${head('Team', 'People and capacity', 'Hours and skills are what the planner assigns against. Edit them here.', '<button class="button dark" id="invite-team">+ Invite teammate</button>')}
+    <div class="panel">
+      <div class="panel-head"><div><h2>${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</h2><p>${state.invites.length} pending ${state.invites.length === 1 ? 'invitation' : 'invitations'}</p></div><button class="button outline" id="book-leave-team">+ Book leave</button></div>
+      <div class="team-list">${rows || '<div class="chart-empty">Invite teammates to plan against their capacity.</div>'}</div>
+    </div>`;
+};
+
 export const work = () => {
   const sprint = activeSprint();
   const visible = state.issues.filter(
