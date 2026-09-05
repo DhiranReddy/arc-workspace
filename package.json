@@ -1,0 +1,16 @@
+{
+  "name": "ai-auto-scrum-frontend",
+  "private": true,
+  "type": "module",
+  "description": "Tooling for the dependency-free browser portal in frontend/.",
+  "scripts": {
+    "test": "vitest run",
+    "format": "prettier --write 'frontend/**/*.{js,css,html}' README.md",
+    "format:check": "prettier --check 'frontend/**/*.{js,css,html}' README.md"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0",
+    "prettier": "^3.4.0",
+    "vitest": "^3.0.0"
+  }
+}

@@ -1,0 +1,76 @@
+import { uid } from './format.js';
+import { storage } from './storage.js';
+
+// The workspace model: what is on screen, how it is cached, and the reads
+// derived from it. Views read this; only actions and sync write to it.
+export const state = {
+  user: storage('user', null),
+  token: localStorage.getItem('aas_token') || '',
+  project: storage('project', null),
+  projects: storage('projects', []),
+  members: storage('members', []),
+  sprints: storage('sprints', []),
+  holidays: storage('holidays', []),
+  logs: storage('logs', []),
+  invites: storage('invites', []),
+  issues: storage('issues', []),
+  summary: storage('summary', null),
+  activities: storage('activities', []),
+  view: 'overview',
+  year: 2026,
+  issueQuery: '',
+  issueAssignee: 'all',
+  inviteId: location.pathname.match(/^\/invitations\/([^/]+)\/accept$/)?.[1] || '',
+};
+export const colors = ['red', 'gold', 'blue', 'green'];
+export const persist = () => {
+  [
+    'user',
+    'project',
+    'projects',
+    'members',
+    'sprints',
+    'holidays',
+    'logs',
+    'invites',
+    'issues',
+    'summary',
+    'activities',
+  ].forEach((key) => localStorage.setItem(`aas_${key}`, JSON.stringify(state[key])));
+  if (state.token) localStorage.setItem('aas_token', state.token);
+  else localStorage.removeItem('aas_token');
+};
+export const record = (message, tone = 'neutral') => {
+  state.activities.unshift({ id: uid('activity'), message, tone, at: new Date().toISOString() });
+  state.activities = state.activities.slice(0, 30);
+  persist();
+};
+export const activeSprint = () =>
+  state.sprints.find((sprint) => sprint.status === 'Current') ||
+  state.sprints[0] || {
+    id: 'no-active-sprint',
+    name: 'No active sprint',
+    start: '',
+    end: '',
+    commitment: 0,
+    status: 'Planning',
+  };
+export const logsFor = (sprintId) => state.logs.filter((log) => log.sprintId === sprintId);
+export const pointsFor = (sprintId) =>
+  logsFor(sprintId).reduce((sum, log) => sum + Number(log.points), 0);
+export const hoursFor = (sprintId) =>
+  logsFor(sprintId).reduce((sum, log) => sum + Number(log.hours), 0);
+// Capacity, holidays and utilisation are computed by the server in
+// app/calculations.py. This reads the numbers it sends back rather than
+// recomputing them: the previous local model used a weekly capacity figure
+// against a whole sprint and reported roughly double the real utilisation.
+export const memberStats = (member) => {
+  const row = (state.summary?.members || []).find((entry) => entry.member_id === member.id);
+  return {
+    ...member,
+    points: row?.story_points_completed ?? 0,
+    hours: row?.hours_worked ?? 0,
+    available: row?.available_hours ?? 0,
+    utilization: Math.round(row?.utilization_percent ?? 0),
+  };
+};

@@ -1,0 +1,58 @@
+/**
+ * Loads the real module graph the browser loads. If an import and an export
+ * ever disagree, this fails at import time rather than silently in a browser.
+ */
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+// Seed localStorage first, then boot: the module reads it at import time.
+const freshShell = async () => {
+  vi.resetModules();
+  return import('../product.js');
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  document.body.innerHTML = '';
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: false,
+    status: 401,
+    json: async () => ({}),
+  });
+});
+
+afterEach(() => {
+  window.history.pushState({}, '', '/');
+});
+
+test('a signed-out visitor gets the sign-in page', async () => {
+  await freshShell();
+
+  expect(document.querySelector('#auth-form')).not.toBeNull();
+  expect(document.querySelector('[name="email"]')).not.toBeNull();
+  expect(document.querySelector('[name="password"]')).not.toBeNull();
+  // Sign-in, not sign-up: no name field until you switch.
+  expect(document.querySelector('[name="name"]')).toBeNull();
+});
+
+test('a signed-in user gets the workspace shell', async () => {
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada Lovelace' }));
+  localStorage.setItem('aas_token', 'token');
+  localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
+  await freshShell();
+
+  expect(document.querySelector('.app')).not.toBeNull();
+  expect(document.querySelector('#auth-form')).toBeNull();
+  expect(document.body.textContent).toContain('Atlas');
+  const views = [...document.querySelectorAll('[data-view]')].map((el) => el.dataset.view);
+  expect(views).toEqual(
+    expect.arrayContaining(['overview', 'work', 'analytics', 'sprints', 'team']),
+  );
+});
+
+test('an invitation link renders the accept page instead of the workspace', async () => {
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
+  window.history.pushState({}, '', '/invitations/abc-123/accept');
+  await freshShell();
+
+  expect(document.querySelector('#accept-invite')).not.toBeNull();
+});

@@ -1,0 +1,85 @@
+import { persist, state, colors } from './state.js';
+
+// Hydration from the API. Announces itself with an event rather than calling
+// render directly, which would make state, views and the shell circular.
+export const SYNCED = 'aas:synced';
+const announce = () => document.dispatchEvent(new CustomEvent(SYNCED));
+let syncInFlight = false;
+export const syncProjectFromApi = async () => {
+  if (syncInFlight || !state.token || !state.project?.id) return;
+  syncInFlight = true;
+  const base = `/projects/${state.project.id}`;
+  const headers = { Authorization: `Bearer ${state.token}` };
+  const get = async (path) => {
+    const response = await fetch(`${base}${path}`, { headers });
+    return response.ok ? response.json() : null;
+  };
+  try {
+    const members = await get('/members');
+    if (members) {
+      state.members = members.map((member, index) => ({
+        id: member.id,
+        name: member.name,
+        role: index === 0 ? 'Project lead' : 'Member',
+        focus: 'Team contributor',
+        color: colors[index % colors.length],
+      }));
+    }
+    const sprints = await get('/sprints');
+    if (sprints) {
+      state.sprints = sprints.map((sprint) => ({
+        ...sprint,
+        start: sprint.start_date,
+        end: sprint.end_date,
+        commitment: sprint.committed_story_points,
+        status: sprint.status || 'Current',
+      }));
+      const logs = await get('/work-logs');
+      state.logs = (logs || []).map((log) => ({
+        id: log.id,
+        sprintId: log.sprint_id,
+        memberId: log.member_id,
+        title: log.title,
+        points: log.story_points,
+        hours: log.hours_worked,
+        date: log.logged_at.slice(0, 10),
+      }));
+      state.issues = [];
+      state.summary = null;
+      if (state.sprints.length) {
+        const current = state.sprints[0];
+        const issues = await get(`/sprints/${current.id}/issues`);
+        state.issues = (issues || []).map((issue) => ({
+          id: issue.id,
+          title: issue.title,
+          type: issue.issue_type,
+          points: issue.story_points,
+          status: issue.status,
+          assignee: issue.assignee_id,
+        }));
+        state.summary = await get(`/sprints/${current.id}/summary`);
+      }
+      persist();
+      announce();
+    }
+  } catch {
+    /* The last synced workspace stays on screen when the API is unreachable. */
+  } finally {
+    syncInFlight = false;
+  }
+};
+export const syncProjectsFromApi = async () => {
+  if (!state.token || syncInFlight || !state.user) return;
+  try {
+    const response = await fetch('/projects', {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!response.ok) return;
+    const projects = await response.json();
+    state.projects = projects;
+    if (!state.project && projects.length) state.project = projects[0];
+    persist();
+  } catch {
+    /* Local project list remains available when the API is offline. */
+  }
+};
