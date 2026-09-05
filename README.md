@@ -1,6 +1,7 @@
 # AI Auto Scrum
 
-A sprint planning and delivery workspace for team leads and engineering teams.
+The lead writes the stories. The team books their leave. The sprint plans
+itself against who is actually available.
 
 ## Project structure
 
@@ -9,6 +10,8 @@ A sprint planning and delivery workspace for team leads and engineering teams.
 - `app/dependencies.py` owns authentication and project access guards.
 - `app/calculations.py` owns capacity, holiday, and utilisation maths. It is the
   only implementation; the frontend renders the numbers the API returns.
+- `app/planner.py` owns auto-assignment: estimates, owners, and the guarantee
+  that nobody is planned past their capacity.
 - `app/insights.py` owns the burndown and the risk signals. Pure and offline.
 - `app/narrator.py` turns those facts into prose, via Claude or a local fallback.
 - `app/store.py` owns memory/MongoDB persistence.
@@ -24,6 +27,8 @@ A sprint planning and delivery workspace for team leads and engineering teams.
 - Invite teammates by email, with expiry, owner listing, and cancellation.
 - Create sprints with a goal and a story-point commitment.
 - Book holidays, which reduce a person's available hours for the sprint.
+- Plan a sprint: every unassigned story gets an estimate and an owner, chosen
+  against real availability. Review and edit it before anything is written.
 - Log completed work with story points and hours.
 - Track issues on a backlog / in-progress / done board with assignees.
 - Read per-person capacity, contribution, and sprint progress from one summary
@@ -32,6 +37,34 @@ A sprint planning and delivery workspace for team leads and engineering teams.
 
 Project membership is live: someone invited midway through a sprint can be
 assigned work and appears in that sprint's capacity immediately.
+
+### Planning a sprint
+
+`POST /projects/{id}/sprints/{sid}/plan` returns a proposal. Nothing is saved
+until `POST .../plan/apply` receives what the lead accepted, so a person always
+sits between the model and the board.
+
+The split is deliberate:
+
+- **Computed, never guessed** — each person's hours after their booked leave,
+  what a story point has cost this team from its own logged work, and the rule
+  that nobody is assigned beyond their capacity.
+- **Asked of the model** — how big a story is, and who should own it. Both need
+  to read prose, and neither can be derived.
+
+So a wrong model answer makes a worse plan, never an impossible one. The
+allocator re-checks every proposal: an invented assignee id is dropped, an
+off-scale estimate snaps to 1/2/3/5/8/13, work piled on someone full moves to
+someone free, and anything that fits nobody comes back as unplanned with a
+reason rather than being crushed onto whoever is left.
+
+Balancing is by proportion of capacity, not spare hours, so part-timers and
+people just back from leave are not starved. Work already assigned counts
+against its owner first, so re-planning fills gaps; add `?rebalance=true` to
+put unfinished work back in the pot instead.
+
+Give people skills with `PATCH /projects/{id}/members/{member_id}` — the
+planner matches stories against them.
 
 ### Signals and the narrative
 
@@ -79,8 +112,10 @@ MongoDB at startup and loads existing records; if it cannot reach the database
 it refuses to start rather than silently accepting writes it will lose.
 `GET /health` reports which store is actually in use.
 
-`ANTHROPIC_API_KEY` is optional and enables the written sprint narrative. Without
-it the feature still works, from rules instead of a model.
+`ANTHROPIC_API_KEY` is optional. It enables story estimation and skill-matched
+assignment in the planner, and the written sprint narrative. Without it both
+still work: the planner balances on capacity alone and the narrative is
+assembled from the same signals. Check `generated_by` to see which you got.
 
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `EMAIL_FROM`
 to send real invitation emails. Without `SMTP_HOST`, invitations are logged.
@@ -89,6 +124,10 @@ to send real invitation emails. Without `SMTP_HOST`, invitations are logged.
 
 The portal in `frontend/` is dependency-free and served by FastAPI. It renders
 into an empty shell, so `index.html` holds only a `noscript` message.
+
+`portal.css` is a small design system: every colour, space, radius and type
+size is a custom property, which is what makes the dark theme a token swap
+rather than a second stylesheet. Add colours as tokens, not as literals.
 
 Workspace UI state is cached in browser local storage so a reload has something
 to draw immediately, but the API is the source of truth: members, sprints,
@@ -120,4 +159,9 @@ serves is built or bundled -- the portal is still plain ES modules.
 - Signing out revokes every session for that account, not just the one device.
   Per-device revocation needs per-token state, which this does not keep.
 - The burndown dates completion from when an issue first reached done. Issues
-  finished before this was introduced have no date and do not appear on it.
+  finished before this was introduced have no date and do not appear on it;
+  `PATCH` an issue's `completed_on` to place them.
+- The planner does not split stories or account for dependencies between them.
+- Story points come from the board. `WorkLog.story_points` is still accepted
+  but no longer counts toward completion, which is what let the headline
+  percentage disagree with the burndown.
