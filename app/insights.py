@@ -1,0 +1,176 @@
+"""Sprint analysis derived from stored data.
+
+Everything here is deterministic and needs no network. app/narrator.py turns
+these facts into prose; the facts themselves stay correct when it cannot.
+"""
+
+from datetime import date, timedelta
+
+from .calculations import weekdays_between
+from .models import (
+    BurndownPoint,
+    Issue,
+    MemberSprintSummary,
+    Signal,
+    SignalLevel,
+    Sprint,
+    WorkStatus,
+)
+
+
+def sprint_weekdays(sprint: Sprint) -> list[date]:
+    days = (sprint.end_date - sprint.start_date).days + 1
+    return [
+        day
+        for offset in range(days)
+        if (day := sprint.start_date + timedelta(days=offset)).weekday() < 5
+    ]
+
+
+def build_burndown(sprint: Sprint, issues: list[Issue], today: date) -> list[BurndownPoint]:
+    """Points still outstanding on each working day, against a straight ideal line.
+
+    Completion is dated by the work logged for the sprint rather than by issue
+    status, because an issue carries no completion date.
+    """
+    weekdays = sprint_weekdays(sprint)
+    if not weekdays:
+        return []
+    committed = sprint.committed_story_points
+    step = committed / (len(weekdays) - 1) if len(weekdays) > 1 else committed
+    finished = [
+        (issue.completed_on, issue.story_points)
+        for issue in issues
+        if issue.status is WorkStatus.DONE and issue.completed_on
+    ]
+
+    series: list[BurndownPoint] = []
+    for index, day in enumerate(weekdays):
+        # Counted as completed on or before this day, not exactly on it, so work
+        # finished over a weekend or before the sprint opened is not lost.
+        completed = sum(points for completed_on, points in finished if completed_on <= day)
+        series.append(
+            BurndownPoint(
+                day=day,
+                ideal_remaining=round(max(0.0, committed - step * index), 1),
+                # The future is not drawn as a flat line: it is simply absent.
+                actual_remaining=max(0, committed - completed) if day <= today else None,
+            )
+        )
+    return series
+
+
+def _pace(series: list[BurndownPoint], today: date) -> tuple[float, float] | None:
+    """Actual and ideal remaining on the most recent elapsed working day."""
+    elapsed = [point for point in series if point.actual_remaining is not None]
+    if not elapsed or today < series[0].day:
+        return None
+    last = elapsed[-1]
+    return float(last.actual_remaining), last.ideal_remaining
+
+
+def build_signals(
+    sprint: Sprint,
+    members: list[MemberSprintSummary],
+    issues: list[Issue],
+    burndown: list[BurndownPoint],
+    today: date,
+) -> list[Signal]:
+    """Things a lead would want flagged, most severe first."""
+    signals: list[Signal] = []
+    committed = sprint.committed_story_points
+    scoped = sum(issue.story_points for issue in issues)
+
+    if scoped > committed:
+        signals.append(
+            Signal(
+                level=SignalLevel.RISK,
+                code="overcommitted",
+                message=(
+                    f"{scoped} points are on the board against a {committed} point "
+                    f"commitment, {scoped - committed} over."
+                ),
+            )
+        )
+    elif issues and scoped < committed * 0.8:
+        signals.append(
+            Signal(
+                level=SignalLevel.WATCH,
+                code="under_scoped",
+                message=(
+                    f"Only {scoped} of {committed} committed points are scoped onto the board."
+                ),
+            )
+        )
+
+    pace = _pace(burndown, today)
+    if pace and pace[0] > pace[1]:
+        behind = round(pace[0] - pace[1], 1)
+        signals.append(
+            Signal(
+                level=SignalLevel.RISK if behind > committed * 0.2 else SignalLevel.WATCH,
+                code="behind_pace",
+                message=f"Burndown is {behind} points behind the ideal line.",
+            )
+        )
+    elif pace and pace[0] < pace[1]:
+        signals.append(
+            Signal(
+                level=SignalLevel.GOOD,
+                code="ahead_of_pace",
+                message=f"Burndown is {round(pace[1] - pace[0], 1)} points ahead of the line.",
+            )
+        )
+
+    for member in members:
+        if member.utilization_percent > 100:
+            signals.append(
+                Signal(
+                    level=SignalLevel.RISK,
+                    code="overloaded",
+                    message=(
+                        f"{member.member_name} has logged {member.hours_worked} hours against "
+                        f"{member.available_hours} available."
+                    ),
+                    member_id=member.member_id,
+                )
+            )
+        elif member.available_hours > 0 and member.hours_worked == 0:
+            signals.append(
+                Signal(
+                    level=SignalLevel.WATCH,
+                    code="no_logged_work",
+                    message=f"{member.member_name} has logged no work this sprint.",
+                    member_id=member.member_id,
+                )
+            )
+
+    unassigned = [issue for issue in issues if not issue.assignee_id]
+    if unassigned:
+        signals.append(
+            Signal(
+                level=SignalLevel.WATCH,
+                code="unassigned_work",
+                message=(
+                    f"{len(unassigned)} issues worth "
+                    f"{sum(issue.story_points for issue in unassigned)} points have no assignee."
+                ),
+            )
+        )
+
+    working_days = weekdays_between(sprint.start_date, sprint.end_date)
+    holiday_days = sum(member.holiday_days for member in members)
+    if members and working_days and holiday_days > working_days * len(members) * 0.25:
+        signals.append(
+            Signal(
+                level=SignalLevel.WATCH,
+                code="holiday_crunch",
+                message=(
+                    f"{holiday_days} holiday days across the team remove a quarter or more "
+                    f"of the sprint's capacity."
+                ),
+            )
+        )
+
+    order = {SignalLevel.RISK: 0, SignalLevel.WATCH: 1, SignalLevel.GOOD: 2}
+    return sorted(signals, key=lambda signal: order[signal.level])

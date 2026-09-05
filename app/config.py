@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     mongodb_url: str | None = None
     mongodb_database: str = "ai_auto_scrum"
     auth_secret: str = Field(min_length=32)
+    # Optional. Without it the sprint narrative falls back to a rule-based summary.
+    anthropic_api_key: str | None = None
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None

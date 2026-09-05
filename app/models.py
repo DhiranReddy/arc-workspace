@@ -33,6 +33,9 @@ class IssueCreate(BaseModel):
 
 class Issue(IssueCreate):
     id: UUID = Field(default_factory=uuid4)
+    # Stamped when the issue first reaches done, so a burndown has a date to plot
+    # against. Issue status alone carries no history.
+    completed_on: date | None = None
 
 
 class IssueUpdate(BaseModel):
@@ -165,6 +168,34 @@ class MemberSprintSummary(BaseModel):
     utilization_percent: float
 
 
+class SignalLevel(StrEnum):
+    RISK = "risk"
+    WATCH = "watch"
+    GOOD = "good"
+
+
+class Signal(BaseModel):
+    level: SignalLevel
+    code: str
+    message: str
+    member_id: UUID | None = None
+
+
+class BurndownPoint(BaseModel):
+    day: date
+    ideal_remaining: float
+    # None for working days that have not happened yet.
+    actual_remaining: int | None = None
+
+
+class SprintNarrative(BaseModel):
+    headline: str
+    narrative: str
+    signals: list[Signal]
+    # "claude-opus-5" when written by the model, "rules" when it was unavailable.
+    generated_by: str
+
+
 class SprintSummary(BaseModel):
     sprint: Sprint
     total_available_hours: float
@@ -173,4 +204,7 @@ class SprintSummary(BaseModel):
     completed_story_points: int
     completion_percent: float
     members: list[MemberSprintSummary]
+    scoped_story_points: int
+    burndown: list[BurndownPoint]
+    signals: list[Signal]
     ai_summary: str
