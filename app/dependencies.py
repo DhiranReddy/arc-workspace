@@ -11,9 +11,10 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
 def current_user(token: str = Depends(oauth2_scheme)) -> dict[str, str]:
-    user_id = decode_access_token(token)
-    user = store.get_user(user_id) if user_id else None
-    if not user:
+    decoded = decode_access_token(token)
+    user = store.get_user(decoded[0]) if decoded else None
+    # A token signed before the user's last sign-out is no longer theirs to use.
+    if not user or user.get("token_version", "1") != decoded[1]:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     return user
 

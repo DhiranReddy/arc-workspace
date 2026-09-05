@@ -48,12 +48,19 @@ def _encode(value: dict[str, str]) -> str:
     return f"{payload.decode()}.{base64.urlsafe_b64encode(signature).decode().rstrip('=')}"
 
 
-def create_access_token(user_id: UUID) -> str:
+def create_access_token(user_id: UUID, token_version: str = "1") -> str:
     expires = datetime.now(UTC) + timedelta(days=7)
-    return _encode({"sub": str(user_id), "exp": str(int(expires.timestamp()))})
+    return _encode(
+        {"sub": str(user_id), "exp": str(int(expires.timestamp())), "ver": token_version}
+    )
 
 
-def decode_access_token(token: str) -> UUID | None:
+def decode_access_token(token: str) -> tuple[UUID, str] | None:
+    """Returns the user id and the token version it was signed with, or None.
+
+    The version is what makes revocation possible: bumping a user's stored
+    version invalidates every token already issued to them.
+    """
     try:
         payload_text, signature_text = token.split(".", 1)
         payload = payload_text.encode()
@@ -64,6 +71,6 @@ def decode_access_token(token: str) -> UUID | None:
         data = json.loads(base64.urlsafe_b64decode(payload + b"===").decode())
         if int(data["exp"]) < int(datetime.now(UTC).timestamp()):
             return None
-        return UUID(data["sub"])
+        return UUID(data["sub"]), data.get("ver", "1")
     except (KeyError, ValueError, TypeError, json.JSONDecodeError):
         return None

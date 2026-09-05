@@ -1,6 +1,9 @@
+from uuid import UUID
+
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.store import store
 
 
 def test_signup_login_and_current_user() -> None:
@@ -42,3 +45,58 @@ def test_signup_login_and_current_user() -> None:
         '/auth/login', json={'email': 'ada@example.com', 'password': 'wrongpass'}
     ).status_code == 401
     assert client.get('/auth/me', headers={'Authorization': 'Bearer invalid'}).status_code == 401
+
+
+def test_logout_invalidates_every_token_already_issued() -> None:
+    client = TestClient(app)
+    signup = client.post(
+        '/auth/signup',
+        json={
+            'name': 'Grace Hopper',
+            'email': 'grace@example.com',
+            'password': 'correct horse battery staple',
+        },
+    ).json()
+    laptop = {'Authorization': f"Bearer {signup['access_token']}"}
+    phone = {
+        'Authorization': f"""Bearer {client.post(
+            '/auth/login',
+            json={'email': 'grace@example.com', 'password': 'correct horse battery staple'},
+        ).json()['access_token']}"""
+    }
+    assert client.get('/auth/me', headers=laptop).status_code == 200
+    assert client.get('/auth/me', headers=phone).status_code == 200
+
+    assert client.post('/auth/logout', headers=laptop).status_code == 204
+
+    # Both sessions die, not just the one that called logout.
+    assert client.get('/auth/me', headers=laptop).status_code == 401
+    assert client.get('/auth/me', headers=phone).status_code == 401
+    assert client.post('/auth/logout', headers=laptop).status_code == 401
+
+    # Signing in again works and issues a token that survives.
+    fresh = client.post(
+        '/auth/login',
+        json={'email': 'grace@example.com', 'password': 'correct horse battery staple'},
+    ).json()
+    assert client.get(
+        '/auth/me', headers={'Authorization': f"Bearer {fresh['access_token']}"}
+    ).status_code == 200
+
+
+def test_tokens_issued_before_versioning_still_work() -> None:
+    """Accounts stored without a token_version predate revocation and must not lock out."""
+    client = TestClient(app)
+    signup = client.post(
+        '/auth/signup',
+        json={
+            'name': 'Legacy',
+            'email': 'legacy@example.com',
+            'password': 'correct horse battery staple',
+        },
+    ).json()
+    store.get_user(UUID(signup['user']['id'])).pop('token_version')
+
+    assert client.get(
+        '/auth/me', headers={'Authorization': f"Bearer {signup['access_token']}"}
+    ).status_code == 200
