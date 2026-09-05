@@ -17,33 +17,31 @@ class MemoryStore:
         self.projects: dict[UUID, Project] = {}
         self.invitations: dict[UUID, Invitation] = {}
 
+    def _put(self, collection_name: str, record):
+        """Single write path. MongoStore overrides this one method to persist."""
+        getattr(self, collection_name)[record.id] = record
+        return record
+
     def add_member(self, member: Member) -> Member:
-        self.members[member.id] = member
-        return member
+        return self._put("members", member)
 
     def add_sprint(self, sprint: Sprint) -> Sprint:
-        self.sprints[sprint.id] = sprint
-        return sprint
+        return self._put("sprints", sprint)
 
     def save_sprint(self, sprint: Sprint) -> Sprint:
-        self.sprints[sprint.id] = sprint
-        return sprint
+        return self._put("sprints", sprint)
 
     def add_holiday(self, holiday: Holiday) -> Holiday:
-        self.holidays[holiday.id] = holiday
-        return holiday
+        return self._put("holidays", holiday)
 
     def add_work_log(self, work_log: WorkLog) -> WorkLog:
-        self.work_logs[work_log.id] = work_log
-        return work_log
+        return self._put("work_logs", work_log)
 
     def add_issue(self, issue: Issue) -> Issue:
-        self.issues[issue.id] = issue
-        return issue
+        return self._put("issues", issue)
 
     def save_issue(self, issue: Issue) -> Issue:
-        self.issues[issue.id] = issue
-        return issue
+        return self._put("issues", issue)
 
     def get_issue(self, issue_id: UUID) -> Issue | None:
         return self.issues.get(issue_id)
@@ -81,12 +79,10 @@ class MemoryStore:
         return user
 
     def add_project(self, project: Project) -> Project:
-        self.projects[project.id] = project
-        return project
+        return self._put("projects", project)
 
     def save_project(self, project: Project) -> Project:
-        self.projects[project.id] = project
-        return project
+        return self._put("projects", project)
 
     def get_project(self, project_id: UUID) -> Project | None:
         return self.projects.get(project_id)
@@ -116,15 +112,13 @@ class MemoryStore:
         ]
 
     def add_invitation(self, invitation: Invitation) -> Invitation:
-        self.invitations[invitation.id] = invitation
-        return invitation
+        return self._put("invitations", invitation)
 
     def get_invitation(self, invitation_id: UUID) -> Invitation | None:
         return self.invitations.get(invitation_id)
 
     def save_invitation(self, invitation: Invitation) -> Invitation:
-        self.invitations[invitation.id] = invitation
-        return invitation
+        return self._put("invitations", invitation)
 
     def delete_invitation(self, invitation_id: UUID) -> None:
         self.invitations.pop(invitation_id, None)
@@ -167,33 +161,9 @@ class MongoStore(MemoryStore):
             upsert=True,
         )
 
-    def add_member(self, member: Member) -> Member:
-        self._write("members", member)
-        return super().add_member(member)
-
-    def add_sprint(self, sprint: Sprint) -> Sprint:
-        self._write("sprints", sprint)
-        return super().add_sprint(sprint)
-
-    def save_sprint(self, sprint: Sprint) -> Sprint:
-        self._write("sprints", sprint)
-        return super().save_sprint(sprint)
-
-    def add_holiday(self, holiday: Holiday) -> Holiday:
-        self._write("holidays", holiday)
-        return super().add_holiday(holiday)
-
-    def add_work_log(self, work_log: WorkLog) -> WorkLog:
-        self._write("work_logs", work_log)
-        return super().add_work_log(work_log)
-
-    def add_issue(self, issue: Issue) -> Issue:
-        self._write("issues", issue)
-        return super().add_issue(issue)
-
-    def save_issue(self, issue: Issue) -> Issue:
-        self._write("issues", issue)
-        return super().save_issue(issue)
+    def _put(self, collection_name: str, record):
+        self._write(collection_name, record)
+        return super()._put(collection_name, record)
 
     def add_user(self, user: dict[str, str]) -> dict[str, str]:
         self.database["users"].replace_one(
@@ -202,22 +172,6 @@ class MongoStore(MemoryStore):
             upsert=True,
         )
         return super().add_user(user)
-
-    def add_project(self, project: Project) -> Project:
-        self._write("projects", project)
-        return super().add_project(project)
-
-    def save_project(self, project: Project) -> Project:
-        self._write("projects", project)
-        return super().save_project(project)
-
-    def add_invitation(self, invitation: Invitation) -> Invitation:
-        self._write("invitations", invitation)
-        return super().add_invitation(invitation)
-
-    def save_invitation(self, invitation: Invitation) -> Invitation:
-        self._write("invitations", invitation)
-        return super().save_invitation(invitation)
 
     def delete_invitation(self, invitation_id: UUID) -> None:
         self.database["invitations"].delete_one({"_id": str(invitation_id)})

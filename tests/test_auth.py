@@ -1,11 +1,6 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.store import store
-
-
-def setup_function() -> None:
-    store.users.clear()
 
 
 def test_signup_login_and_current_user() -> None:

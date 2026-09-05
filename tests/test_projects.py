@@ -6,16 +6,6 @@ from app.main import app
 from app.store import store
 
 
-def setup_function() -> None:
-    store.users.clear()
-    store.projects.clear()
-    store.invitations.clear()
-    store.members.clear()
-    store.sprints.clear()
-    store.work_logs.clear()
-    store.issues.clear()
-
-
 def auth(client: TestClient, name: str, email: str) -> tuple[dict, str]:
     response = client.post(
         '/auth/signup',

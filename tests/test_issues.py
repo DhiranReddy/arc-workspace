@@ -1,17 +1,6 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.store import store
-
-
-def setup_function() -> None:
-    store.users.clear()
-    store.projects.clear()
-    store.members.clear()
-    store.sprints.clear()
-    store.holidays.clear()
-    store.work_logs.clear()
-    store.issues.clear()
 
 
 def project_with_sprint(client: TestClient) -> tuple[dict, str, dict, dict]:

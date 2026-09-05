@@ -4,12 +4,6 @@ from pydantic import ValidationError
 
 from app.main import app
 from app.models import MAX_SPRINT_DAYS, HolidayCreate, SprintCreate
-from app.store import store
-
-
-def setup_function() -> None:
-    for collection in (store.users, store.projects, store.members, store.sprints):
-        collection.clear()
 
 
 def project(client: TestClient, key: str = 'ATL') -> tuple[dict, dict]:
