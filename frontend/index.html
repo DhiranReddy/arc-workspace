@@ -4,7 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI Auto Scrum / Sprint Control</title>
-    <meta name="description" content="A calm command center for sprint capacity, progress, and team rhythm." />
+    <meta
+      name="description"
+      content="A calm command center for sprint capacity, progress, and team rhythm."
+    />
     <link rel="stylesheet" href="/static/portal.css" />
     <link rel="stylesheet" href="/static/portal-extra.css" />
   </head>
@@ -18,7 +21,9 @@
           <a href="#worklog">Work log</a>
           <a href="/docs" target="_blank" rel="noreferrer">API docs ↗</a>
         </nav>
-        <button class="profile" type="button" title="Open profile">AR <span>Team lead</span></button>
+        <button class="profile" type="button" title="Open profile">
+          AR <span>Team lead</span>
+        </button>
       </header>
 
       <main>
@@ -26,10 +31,17 @@
           <div class="hero-copy">
             <p class="kicker"><span class="spark">✦</span> Sprint control room</p>
             <h1>Make the work<br /><em>add up.</em></h1>
-            <p class="lede">A clear view of capacity, holidays, and progress so the team can spend less time reporting and more time shipping.</p>
+            <p class="lede">
+              A clear view of capacity, holidays, and progress so the team can spend less time
+              reporting and more time shipping.
+            </p>
             <div class="hero-actions">
-              <button class="button button-dark" type="button" data-scroll="#worklog">Log work <span>↗</span></button>
-              <button class="button button-quiet" type="button" data-scroll="#people">See the team <span>→</span></button>
+              <button class="button button-dark" type="button" data-scroll="#worklog">
+                Log work <span>↗</span>
+              </button>
+              <button class="button button-quiet" type="button" data-scroll="#people">
+                See the team <span>→</span>
+              </button>
             </div>
           </div>
           <div class="hero-art" aria-hidden="true">
@@ -47,36 +59,133 @@
         </section>
 
         <section class="pulse-strip" aria-label="Sprint metrics">
-          <div class="metric metric-people"><div class="avatars"><i>AK</i><i>MJ</i><i>RS</i><i>+</i></div><strong id="member-count">4</strong><span>contributors</span></div>
-          <div class="metric"><strong id="capacity-hours">128</strong><span>available hours</span></div>
+          <div class="metric metric-people">
+            <div class="avatars"><i>AK</i><i>MJ</i><i>RS</i><i>+</i></div>
+            <strong id="member-count">4</strong><span>contributors</span>
+          </div>
+          <div class="metric">
+            <strong id="capacity-hours">128</strong><span>available hours</span>
+          </div>
           <div class="metric"><strong id="points-done">34</strong><span>points shipped</span></div>
-          <div class="metric metric-status"><span class="status-dot"></span><strong>On track</strong><span>3 days left</span></div>
+          <div class="metric metric-status">
+            <span class="status-dot"></span><strong>On track</strong><span>3 days left</span>
+          </div>
         </section>
 
         <section class="workspace-grid">
-          <div class="section-heading"><div><p class="eyebrow">Current sprint</p><h2>Shipping rhythm</h2></div><button class="date-control" type="button">Sep 07 — Sep 18 <span>⌄</span></button></div>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Current sprint</p>
+              <h2>Shipping rhythm</h2>
+            </div>
+            <button class="date-control" type="button">Sep 07 — Sep 18 <span>⌄</span></button>
+          </div>
           <div class="chart-panel">
-            <div class="chart-top"><div><span class="chart-number" id="completion-number">68</span><span class="chart-unit">% complete</span></div><div class="legend"><span><b class="legend-red"></b> actual</span><span><b class="legend-line"></b> capacity</span></div></div>
+            <div class="chart-top">
+              <div>
+                <span class="chart-number" id="completion-number">68</span
+                ><span class="chart-unit">% complete</span>
+              </div>
+              <div class="legend">
+                <span><b class="legend-red"></b> actual</span
+                ><span><b class="legend-line"></b> capacity</span>
+              </div>
+            </div>
             <div class="chart" aria-label="Sprint progress chart">
-              <div class="y-labels"><span>40</span><span>30</span><span>20</span><span>10</span><span>0</span></div>
-              <div class="plot"><div class="grid-line g1"></div><div class="grid-line g2"></div><div class="grid-line g3"></div><div class="grid-line g4"></div><div class="grid-line g5"></div><div class="capacity-line"></div><div class="bars"><i style="height: 33%"></i><i style="height: 49%"></i><i style="height: 44%"></i><i style="height: 67%"></i><i style="height: 72%"></i><i style="height: 86%"></i><i class="future" style="height: 70%"></i><i class="future" style="height: 85%"></i></div><div class="x-labels"><span>Mon 07</span><span>Tue 08</span><span>Wed 09</span><span>Thu 10</span><span>Fri 11</span><span>Mon 14</span><span>Tue 15</span><span>Wed 16</span></div></div>
+              <div class="y-labels">
+                <span>40</span><span>30</span><span>20</span><span>10</span><span>0</span>
+              </div>
+              <div class="plot">
+                <div class="grid-line g1"></div>
+                <div class="grid-line g2"></div>
+                <div class="grid-line g3"></div>
+                <div class="grid-line g4"></div>
+                <div class="grid-line g5"></div>
+                <div class="capacity-line"></div>
+                <div class="bars">
+                  <i style="height: 33%"></i><i style="height: 49%"></i><i style="height: 44%"></i
+                  ><i style="height: 67%"></i><i style="height: 72%"></i><i style="height: 86%"></i
+                  ><i class="future" style="height: 70%"></i
+                  ><i class="future" style="height: 85%"></i>
+                </div>
+                <div class="x-labels">
+                  <span>Mon 07</span><span>Tue 08</span><span>Wed 09</span><span>Thu 10</span
+                  ><span>Fri 11</span><span>Mon 14</span><span>Tue 15</span><span>Wed 16</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <aside class="insight-panel"><div class="insight-mark">✦</div><p class="eyebrow">Auto summary</p><h3>Momentum is healthy.</h3><p class="insight-copy" id="ai-summary">The team has shipped 34 of 50 points while using 71% of available capacity. Alex has two holiday days this sprint.</p><div class="insight-foot"><span>Updated just now</span><button type="button" id="refresh-summary" title="Refresh summary">↻</button></div></aside>
+          <aside class="insight-panel">
+            <div class="insight-mark">✦</div>
+            <p class="eyebrow">Auto summary</p>
+            <h3>Momentum is healthy.</h3>
+            <p class="insight-copy" id="ai-summary">
+              The team has shipped 34 of 50 points while using 71% of available capacity. Alex has
+              two holiday days this sprint.
+            </p>
+            <div class="insight-foot">
+              <span>Updated just now</span
+              ><button type="button" id="refresh-summary" title="Refresh summary">↻</button>
+            </div>
+          </aside>
         </section>
 
         <section class="people-section" id="people">
-          <div class="section-heading"><div><p class="eyebrow">The team</p><h2>Capacity by person</h2></div><button class="outline-button" type="button" id="add-member">+ Add member</button></div>
-          <div class="people-table"><div class="table-head"><span>Contributor</span><span>Focus</span><span>Utilization</span><span>Delivered</span><span></span></div><div id="member-rows"></div></div>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">The team</p>
+              <h2>Capacity by person</h2>
+            </div>
+            <button class="outline-button" type="button" id="add-member">+ Add member</button>
+          </div>
+          <div class="people-table">
+            <div class="table-head">
+              <span>Contributor</span><span>Focus</span><span>Utilization</span
+              ><span>Delivered</span><span></span>
+            </div>
+            <div id="member-rows"></div>
+          </div>
         </section>
 
         <section class="worklog-section" id="worklog">
-          <div class="worklog-intro"><p class="eyebrow">Keep it moving</p><h2>Log a win.</h2><p>Capture the work while it is fresh. AI Auto Scrum will keep the sprint story coherent.</p></div>
-          <form class="worklog-form" id="worklog-form"><label>What did you ship?<input name="title" required placeholder="e.g. Checkout flow QA" /></label><label>Story points<input name="story_points" type="number" min="0" value="3" required /></label><label>Hours<input name="hours_worked" type="number" min="0" step="0.5" value="4" required /></label><button class="button button-dark" type="submit">Add to sprint <span>↗</span></button><p class="form-message" id="form-message" role="status"></p></form>
+          <div class="worklog-intro">
+            <p class="eyebrow">Keep it moving</p>
+            <h2>Log a win.</h2>
+            <p>
+              Capture the work while it is fresh. AI Auto Scrum will keep the sprint story coherent.
+            </p>
+          </div>
+          <form class="worklog-form" id="worklog-form">
+            <label
+              >What did you ship?<input
+                name="title"
+                required
+                placeholder="e.g. Checkout flow QA" /></label
+            ><label
+              >Story points<input
+                name="story_points"
+                type="number"
+                min="0"
+                value="3"
+                required /></label
+            ><label
+              >Hours<input
+                name="hours_worked"
+                type="number"
+                min="0"
+                step="0.5"
+                value="4"
+                required /></label
+            ><button class="button button-dark" type="submit">Add to sprint <span>↗</span></button>
+            <p class="form-message" id="form-message" role="status"></p>
+          </form>
         </section>
       </main>
-      <footer><span>// AI Auto Scrum</span><span>Built for teams that want the signal.</span><a href="/docs">Open API ↗</a></footer>
+      <footer>
+        <span>// AI Auto Scrum</span><span>Built for teams that want the signal.</span
+        ><a href="/docs">Open API ↗</a>
+      </footer>
     </div>
     <script type="module" src="/static/product.js"></script>
   </body>

@@ -8,7 +8,8 @@ export const apiRequest = async (path, options = {}, token = '') => {
   return body;
 };
 
-export const authRequest = (mode, credentials) => apiRequest(`/auth/${mode}`, {
-  method: 'POST',
-  body: JSON.stringify(credentials),
-});
+export const authRequest = (mode, credentials) =>
+  apiRequest(`/auth/${mode}`, {
+    method: 'POST',
+    body: JSON.stringify(credentials),
+  });
