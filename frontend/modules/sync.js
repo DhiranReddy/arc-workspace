@@ -21,7 +21,9 @@ export const syncProjectFromApi = async () => {
         id: member.id,
         name: member.name,
         role: index === 0 ? 'Project lead' : 'Member',
-        focus: 'Team contributor',
+        skills: member.skills || '',
+        capacityPerDay: member.capacity_hours_per_day,
+        focus: member.skills || 'No skills set',
         color: colors[index % colors.length],
       }));
     }

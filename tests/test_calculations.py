@@ -2,7 +2,7 @@ from datetime import date
 from uuid import uuid4
 
 from app.calculations import build_member_summary
-from app.models import Holiday, Member, Sprint, WorkLog
+from app.models import Holiday, Issue, Member, Sprint, WorkLog, WorkStatus
 
 
 def test_member_summary_removes_weekday_holidays_from_capacity() -> None:
@@ -27,7 +27,16 @@ def test_member_summary_removes_weekday_holidays_from_capacity() -> None:
         hours_worked=12,
     )
 
-    summary = build_member_summary(sprint, member, [holiday], [log])
+    # Points are read off the board; the work log supplies the hours.
+    done = Issue(
+        sprint_id=sprint.id,
+        title="Build API",
+        story_points=5,
+        assignee_id=member.id,
+        status=WorkStatus.DONE,
+    )
+
+    summary = build_member_summary(sprint, member, [holiday], [log], [done])
 
     assert summary.working_days == 10
     assert summary.holiday_days == 2

@@ -87,12 +87,14 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
     issues = store.get_sprint_issues(sprint.id)
     today = datetime.now(UTC).date()
     members = [
-        build_member_summary(sprint, member, holidays, work_logs)
+        build_member_summary(sprint, member, holidays, work_logs, issues)
         for member in store.get_project_members(project)
     ]
     total_available = round(sum(member.available_hours for member in members), 2)
     total_worked = round(sum(member.hours_worked for member in members), 2)
-    completed_points = sum(member.story_points_completed for member in members)
+    completed_points = sum(
+        issue.story_points for issue in issues if issue.status is WorkStatus.DONE
+    )
     completion = completed_points / sprint.committed_story_points * 100
     burndown = build_burndown(sprint, issues, today)
     return SprintSummary(
@@ -173,9 +175,12 @@ def update_project_issue(
     project, _ = require_project_sprint(project_id, issue.sprint_id, user)
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Assignee is not part of the project")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    fields = payload.model_dump(exclude_unset=True)
+    for field, value in fields.items():
         setattr(issue, field, value)
-    if issue.status is WorkStatus.DONE and issue.completed_on is None:
+    if "completed_on" in fields:
+        pass  # The caller said when it was finished; do not overwrite it.
+    elif issue.status is WorkStatus.DONE and issue.completed_on is None:
         issue.completed_on = datetime.now(UTC).date()
     elif issue.status is not WorkStatus.DONE:
         issue.completed_on = None
@@ -184,7 +189,10 @@ def update_project_issue(
 
 @router.post("/projects/{project_id}/sprints/{sprint_id}/plan", response_model=AssignmentPlan)
 def plan_project_sprint(
-    project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    sprint_id: UUID,
+    rebalance: bool = False,
+    user: dict[str, str] = Depends(current_user),
 ) -> AssignmentPlan:
     """Propose an owner and an estimate for every unassigned story in the sprint.
 
@@ -200,6 +208,7 @@ def plan_project_sprint(
         work_logs=store.get_project_work_logs(project),
         issues=store.get_sprint_issues(sprint_id),
         today=datetime.now(UTC).date(),
+        rebalance=rebalance,
     )
 
 

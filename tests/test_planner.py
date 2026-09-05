@@ -229,3 +229,52 @@ def test_work_is_spread_by_proportion_not_by_spare_hours() -> None:
     # Both end up loaded to a similar proportion rather than a similar count.
     assert abs(rows['Full'].utilization_percent - rows['Part'].utilization_percent) < 30
     assert all(row.assigned_hours <= row.available_hours for row in result.workload)
+
+
+def test_pre_existing_overload_is_reported_rather_than_blamed_on_the_plan() -> None:
+    """Work assigned before planning is counted but not moved, so it must be
+    distinguishable from what the plan just added."""
+    ada = member('Ada')
+    # 20 points at 6h is 120h against 80h available: already over before we start.
+    already = issue('Legacy pile', points=20, assignee=ada.id)
+
+    result = plan([ada], [already, issue('New thing')])
+    row = result.workload[0]
+
+    assert row.existing_hours == 120.0
+    assert row.over_capacity is True
+    # And nothing new was piled on top.
+    assert result.assignments == []
+    assert len(result.unplanned) == 1
+
+
+def test_rebalance_moves_unfinished_work_off_an_overloaded_teammate() -> None:
+    from unittest.mock import patch as _patch
+
+    from app.models import WorkStatus
+    from app.planner import build_plan
+
+    ada, grace = member('Ada'), member('Grace')
+    finished = issue('Shipped', points=5, assignee=ada.id)
+    finished.status = WorkStatus.DONE
+    in_flight = [issue(f'Open {n}', points=8, assignee=ada.id) for n in range(3)]
+
+    with _patch('app.planner._ask', return_value=None):
+        result = build_plan(
+            SPRINT, [ada, grace], [], [], [finished, *in_flight], TODAY, rebalance=True
+        )
+
+    owners = {a.assignee_name for a in result.assignments}
+    assert owners == {'Ada', 'Grace'}          # spread, not left on Ada
+    rows = {row.member_name: row for row in result.workload}
+    assert rows['Ada'].existing_hours == 30.0   # only the finished story is fixed
+    assert not any(row.over_capacity for row in result.workload)
+
+
+def test_without_rebalance_existing_ownership_is_left_alone() -> None:
+    ada, grace = member('Ada'), member('Grace')
+    mine = issue('Mine', points=5, assignee=ada.id)
+
+    result = plan([ada, grace], [mine, issue('Spare')])
+
+    assert [a.title for a in result.assignments] == ['Spare']

@@ -46,6 +46,8 @@ class IssueUpdate(BaseModel):
     story_points: int | None = Field(default=None, ge=0)
     assignee_id: UUID | None = None
     status: WorkStatus | None = None
+    # Settable so imported or backdated work lands on the right burndown day.
+    completed_on: date | None = None
 
 
 class UserCreate(BaseModel):
@@ -231,9 +233,14 @@ class WorkloadRow(BaseModel):
     member_name: str
     holiday_days: int
     available_hours: float
+    # Work this person already owned before planning ran. The planner counts it
+    # but cannot move it unless asked to rebalance, so it is reported separately:
+    # otherwise a pre-existing overload looks like the plan's doing.
+    existing_hours: float
     assigned_hours: float
     assigned_points: int
     utilization_percent: float
+    over_capacity: bool
 
 
 class AssignmentPlan(BaseModel):

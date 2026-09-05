@@ -182,3 +182,29 @@ def test_unassigned_message_agrees_in_number() -> None:
 
     two = build_signals(SPRINT, [member('Ada')], [issue(8), issue(5)], [], SPRINT.end_date)
     assert '2 issues worth 13 points have no assignee.' in [s.message for s in two]
+
+
+def test_completion_and_burndown_agree_on_the_same_completed_work() -> None:
+    """The headline percentage and the chart must not tell different stories.
+
+    They disagreed while points were counted from work logs and the burndown
+    from the board: a sprint could read 47% complete beside a flat line.
+    """
+    from app.calculations import build_member_summary
+    from app.models import Member
+
+    ada = Member(name='Ada', email='ada@example.com', capacity_hours_per_day=8)
+    issues = [
+        issue(8, WorkStatus.DONE, date(2026, 9, 9)),
+        issue(5, WorkStatus.DONE, date(2026, 9, 11)),
+        issue(7, WorkStatus.IN_PROGRESS),
+    ]
+    for done in issues[:2]:
+        done.assignee_id = ada.id
+
+    row = build_member_summary(SPRINT, ada, [], [], issues)
+    series = build_burndown(SPRINT, issues, today=SPRINT.end_date)
+    committed = SPRINT.committed_story_points
+
+    assert row.story_points_completed == 13
+    assert series[-1].actual_remaining == committed - 13

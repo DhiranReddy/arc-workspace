@@ -183,6 +183,7 @@ const bind = () => {
       (button.onclick = (event) => {
         event.preventDefault();
         state.view = button.dataset.view;
+        persist();
         render();
       }),
   );
@@ -191,6 +192,65 @@ const bind = () => {
   document.querySelector('#invite-team')?.addEventListener('click', () => modal('invite'));
   document.querySelector('#add-holiday')?.addEventListener('click', () => modal('holiday'));
   document.querySelector('#new-issue')?.addEventListener('click', () => modal('issue'));
+  const sprintPath = () => {
+    const sprint = activeSprint();
+    return state.project?.id && sprint?.id && state.sprints.length
+      ? `/projects/${state.project.id}/sprints/${sprint.id}`
+      : null;
+  };
+
+  const requestPlan = async (button) => {
+    const path = sprintPath();
+    if (!path) return notify('Create a sprint before planning it.');
+    button.disabled = true;
+    button.textContent = 'Planning…';
+    try {
+      state.plan = await apiRequest(`${path}/plan`, { method: 'POST' }, state.token);
+      persist();
+      render();
+    } catch (error) {
+      notify(error.message || 'Could not plan this sprint.');
+      render();
+    }
+  };
+  document
+    .querySelector('#make-plan')
+    ?.addEventListener('click', (event) => requestPlan(event.target));
+  document
+    .querySelector('#replan')
+    ?.addEventListener('click', (event) => requestPlan(event.target));
+  document.querySelector('#discard-plan')?.addEventListener('click', () => {
+    state.plan = null;
+    persist();
+    render();
+  });
+  document.querySelector('#apply-plan')?.addEventListener('click', async (event) => {
+    const path = sprintPath();
+    if (!path || !state.plan) return;
+    // Read the rows rather than the plan: the lead may have edited them.
+    const rows = [...document.querySelectorAll('.plan-row[data-issue]')].map((row) => ({
+      issue_id: row.dataset.issue,
+      story_points: Number(row.querySelector('[data-field="points"]').value) || 0,
+      assignee_id: row.querySelector('[data-field="assignee"]').value,
+    }));
+    event.target.disabled = true;
+    event.target.textContent = 'Assigning…';
+    try {
+      await apiRequest(
+        `${path}/plan/apply`,
+        { method: 'POST', body: JSON.stringify(rows) },
+        state.token,
+      );
+      record(`${state.user.name} assigned ${rows.length} stories`, 'success');
+      state.plan = null;
+      state.view = 'work';
+      commit();
+      notify(`${rows.length} stories assigned.`);
+    } catch (error) {
+      notify(error.message || 'Could not apply the plan.');
+      render();
+    }
+  });
   document.querySelector('#refresh-narrative')?.addEventListener('click', (event) => {
     event.target.textContent = 'reading…';
     syncProjectFromApi();

@@ -9,12 +9,13 @@ export const authTemplate = (mode) => {
   return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${signup ? 'Start a workspace' : 'Welcome back'}</p><h2>${signup ? 'Create your account.' : 'Sign in to your sprint.'}</h2><p class="hint">${signup ? 'Set up your team rhythm in less than a minute.' : 'Your team has work to do. Let’s see where it stands.'}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${signup ? '<label>Full name<input name="name" required placeholder="Alex Morgan" /></label>' : ''}<label>Work email<input name="email" type="email" required placeholder="you@company.com" /></label><label>Password<input name="password" type="password" required placeholder="••••••••" /></label><p class="auth-error" id="auth-error"></p><button class="auth-submit" type="submit">${signup ? 'Create workspace' : 'Sign in'} <span>↗</span></button></form><p class="auth-switch">${signup ? 'Already have an account?' : 'New to AI Auto Scrum?'} <button type="button" data-auth="${signup ? 'signin' : 'signup'}">${signup ? 'Sign in' : 'Create an account'}</button></p></div></section></div>`;
 };
 export const appTemplate = () =>
-  `<div class="app"><header class="topbar"><a class="brand" href="#">// <b>AI</b> Auto Scrum</a><nav class="topnav"><a class="active" href="#">Workspace</a><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
-    ['overview', '◫', 'Overview'],
-    ['work', '▦', 'Work board'],
-    ['analytics', '◌', 'Analytics'],
-    ['sprints', '≡', 'Sprints'],
-    ['calendar', '□', 'Calendar'],
+  `<div class="app"><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><nav class="topnav"><a class="active" href="#">Workspace</a><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
+    ['overview', '◈', 'Overview'],
+    ['work', '☰', 'Board'],
+    ['plan', '✦', 'Plan sprint'],
+    ['analytics', '◐', 'Analytics'],
+    ['sprints', '⧉', 'Sprints'],
+    ['calendar', '▦', 'Calendar'],
     ['team', '◎', 'Team'],
   ]
     .map(
@@ -23,7 +24,12 @@ export const appTemplate = () =>
     )
     .join(
       '',
-    )}<div class="side-bottom"><p>${state.invites.length ? `${state.invites.length} invitation${state.invites.length > 1 ? 's' : ''} waiting to send.` : 'Invite your crew and let the sprint tell the story.'}</p><button id="invite-side">+ Invite teammate</button></div></aside><main class="content">${viewTemplate()}</main></div></div>`;
+    )}<div class="side-bottom"><p>${state.invites.length ? `${state.invites.length} invitation${state.invites.length > 1 ? 's' : ''} waiting to send.` : 'Add teammates to plan against their real capacity.'}</p><button id="invite-side">+ Invite teammate</button></div></aside><main class="content">${viewTemplate()}</main></div></div>`;
+export const sprintRange = (sprint) =>
+  sprint.start && sprint.end
+    ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
+    : 'No sprint running yet.';
+
 export const head = (label, title, copy, action = '') =>
   `<div class="page-head"><div><p class="eyebrow">${label}</p><h1>${title}</h1><p class="subhead">${copy}</p></div>${action}</div>`;
 export const stats = () => {
@@ -31,14 +37,34 @@ export const stats = () => {
   const points = pointsFor(sprint.id);
   const hours = hoursFor(sprint.id);
   const capacity = state.members.reduce((sum, member) => sum + memberStats(member).available, 0);
-  return `<div class="stats"><div class="stat"><strong>${sprint.commitment ? Math.round((points / sprint.commitment) * 100) : 0}%</strong><span>Sprint complete</span><small>↑ live from work logs</small></div><div class="stat"><strong>${points} / ${sprint.commitment}</strong><span>Points delivered</span><small>${sprint.status}</small></div><div class="stat"><strong>${Math.round(capacity)}h</strong><span>Team capacity</span><small>${capacity ? Math.round((hours / capacity) * 100) : 0}% used</small></div><div class="stat"><strong>${state.members.length}</strong><span>Contributors</span><small>${state.invites.length ? `${state.invites.length} pending` : 'All active'}</small></div></div>`;
+  const scoped = state.summary?.scoped_story_points ?? 0;
+  const tile = (value, label, note) =>
+    `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
+  return `<div class="stats">${[
+    tile(
+      `${sprint.commitment ? Math.round((points / sprint.commitment) * 100) : 0}%`,
+      'Complete',
+      `${points} of ${sprint.commitment} points`,
+    ),
+    tile(scoped || '—', 'Scoped', `${state.issues.length} issues on the board`),
+    tile(
+      `${Math.round(capacity)}h`,
+      'Capacity',
+      capacity ? `${Math.round((hours / capacity) * 100)}% logged` : 'No sprint yet',
+    ),
+    tile(
+      state.members.length,
+      state.members.length === 1 ? 'Teammate' : 'Teammates',
+      state.invites.length ? `${state.invites.length} invited` : 'All active',
+    ),
+  ].join('')}</div>`;
 };
 export const overview = () => {
   const sprint = activeSprint();
   const action = state.sprints.length
     ? '<button class="button dark" id="log-work">Log work <span>↗</span></button>'
     : '<button class="button dark" id="new-sprint">Create first sprint <span>↗</span></button>';
-  return `${head('Current sprint', 'See the full signal.', 'A shared view of your team\u2019s sprint, changing as work gets logged.', action)}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${insightPanel()}</div>${teamPanel()}${sprintPanel()}${activityPanel()}`;
+  return `${head('Overview', html(sprint.name), sprintRange(sprint), action)}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${insightPanel()}</div>${teamPanel()}${sprintPanel()}${activityPanel()}`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
@@ -81,7 +107,7 @@ export const analytics = () =>
       '',
     )}</div></div><div class="panel insight"><span class="star">✦</span><p class="eyebrow">Pattern found</p><h2>${state.logs.length > 4 ? 'Small batches win.' : 'Your first signal is forming.'}</h2><p>${state.logs.length > 4 ? 'Your work log is building a useful delivery baseline. Keep logging consistently for sharper forecasts.' : 'Log more work items and Auto Scrum will surface delivery patterns for your team.'}</p></div></div>`;
 export const sprints = () =>
-  `${head('Sprints', 'A year of work, in one view.', 'Review commitments, delivery, and velocity across every sprint.', '<button class="button dark" id="new-sprint">+ New sprint</button>')}<div class="panel"><div class="panel-head"><div><h2>${state.year} sprint history</h2><p>${state.sprints.filter((sprint) => sprint.start.startsWith(String(state.year))).length} sprints in this workspace</p></div><div><button class="outline button" id="prev-year">←</button> <button class="outline button" id="next-year">→</button></div></div><div class="sprint-list">${
+  `${head('Sprints', 'Sprint history', 'Commitments and delivery across every sprint.', '<button class="button dark" id="new-sprint">+ New sprint</button>')}<div class="panel"><div class="panel-head"><div><h2>${state.year} sprint history</h2><p>${state.sprints.filter((sprint) => sprint.start.startsWith(String(state.year))).length} sprints in this workspace</p></div><div><button class="outline button" id="prev-year">←</button> <button class="outline button" id="next-year">→</button></div></div><div class="sprint-list">${
     state.sprints
       .filter((sprint) => sprint.start.startsWith(String(state.year)))
       .map(
@@ -101,7 +127,7 @@ export const calendar = () =>
     },
   ).join('')}</div></div>`;
 export const team = () =>
-  `${head('Team', 'The people making the work happen.', 'Roles, capacity, and contribution for everyone in this workspace.', '<button class="button dark" id="invite-team">+ Invite teammate</button>')}<div class="panel"><div class="panel-head"><div><h2>${state.members.length} people in this workspace</h2><p>${state.invites.length} pending invitations</p></div></div>${state.members
+  `${head('Team', 'People and capacity', 'Hours, skills, and contribution across the workspace.', '<button class="button dark" id="invite-team">+ Invite teammate</button>')}<div class="panel"><div class="panel-head"><div><h2>${state.members.length} people in this workspace</h2><p>${state.invites.length} pending invitations</p></div></div>${state.members
     .map((member) => {
       const m = memberStats(member);
       return `<div class="member"><div class="person"><i class="avatar">${initials(m.name)}</i><span>${html(m.name)}<small style="display:block;font-weight:400">${html(m.role)}</small></span></div><small>${html(m.focus)}</small><div class="meter"><i style="width:${Math.min(100, m.utilization)}%"></i></div><span>${m.utilization}% capacity</span></div>`;
@@ -119,7 +145,7 @@ export const work = () => {
     .filter((issue) => issue.status === 'done')
     .reduce((sum, issue) => sum + Number(issue.points), 0);
   const coverage = sprint.commitment ? Math.round((committed / sprint.commitment) * 100) : 0;
-  return `${head('Sprint work', 'Move the work forward.', `A focused board for everything committed to ${html(sprint.name)}.`, '<button class="button dark" id="new-issue">+ Add issue <span>↗</span></button>')}<div class="planning-signal"><div><span class="eyebrow">Planning signal</span><strong>${committed} / ${sprint.commitment} pts scoped</strong><p>${coverage > 100 ? `Overcommitted by ${committed - sprint.commitment} points.` : `${sprint.commitment - committed} points of sprint room remain.`}</p></div><div class="planning-meter"><i style="width:${Math.min(100, coverage)}%"></i></div><span class="planning-status ${coverage > 100 ? 'warning' : ''}">${done} pts done</span></div><div class="board-tools"><label>Find work<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Search issues..." /></label><label>Assignee<select id="issue-assignee"><option value="all">Everyone</option>${state.members.map((member) => `<option value="${member.id}" ${state.issueAssignee === member.id ? 'selected' : ''}>${html(member.name)}</option>`).join('')}</select></label><span>${visible.length} of ${state.issues.length} issues</span></div><div class="board">${[
+  return `${head('Board', 'Sprint work', `Everything committed to ${html(sprint.name)}.`, '<button class="button dark" id="new-issue">+ Add issue <span>↗</span></button>')}<div class="planning-signal"><div><span class="eyebrow">Planning signal</span><strong>${committed} / ${sprint.commitment} pts scoped</strong><p>${coverage > 100 ? `Overcommitted by ${committed - sprint.commitment} points.` : `${sprint.commitment - committed} points of sprint room remain.`}</p></div><div class="planning-meter"><i style="width:${Math.min(100, coverage)}%"></i></div><span class="planning-status ${coverage > 100 ? 'warning' : ''}">${done} pts done</span></div><div class="board-tools"><label>Find work<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Search issues..." /></label><label>Assignee<select id="issue-assignee"><option value="all">Everyone</option>${state.members.map((member) => `<option value="${member.id}" ${state.issueAssignee === member.id ? 'selected' : ''}>${html(member.name)}</option>`).join('')}</select></label><span>${visible.length} of ${state.issues.length} issues</span></div><div class="board">${[
     ['todo', 'Backlog'],
     ['in_progress', 'In progress'],
     ['done', 'Done'],
@@ -139,7 +165,7 @@ export const work = () => {
     .join('')}</div>`;
 };
 export const viewTemplate = () =>
-  (({ overview, work, analytics, sprints, calendar, team })[state.view] || overview)();
+  (({ overview, work, plan, analytics, sprints, calendar, team })[state.view] || overview)();
 
 /**
  * The burndown the server computed, as an inline SVG.
@@ -214,4 +240,102 @@ export const insightPanel = () => {
       ? 'Written from your data'
       : `Written by ${html(narrative.generated_by)}`
   } · <button type="button" id="refresh-narrative">refresh ↻</button></span></div>`;
+};
+
+/**
+ * Review a proposed sprint plan before any of it is written.
+ *
+ * Every estimate and owner is editable here: the plan is a proposal, and what
+ * the lead accepts is what gets saved. The workload bars are the honest part --
+ * they show the capacity each person actually has once their leave is removed.
+ */
+export const plan = () => {
+  const proposal = state.plan;
+  const action = proposal
+    ? '<button class="button" id="replan">Re-plan <span>↻</span></button>'
+    : '<button class="button dark" id="make-plan">Plan this sprint <span>✦</span></button>';
+  const intro = head(
+    'Plan sprint',
+    'Assign the work',
+    'Estimates and owners proposed from each teammate’s real availability.',
+    action,
+  );
+  if (!state.sprints.length) {
+    return `${intro}<div class="chart-empty">Create a sprint first, then add the stories you want planned.</div>`;
+  }
+  if (!proposal) {
+    return `${intro}<div class="chart-empty">Add stories to the board, then plan the sprint. Nothing is saved until you accept it.</div>`;
+  }
+
+  const options = (selected) =>
+    state.members
+      .map(
+        (member) =>
+          `<option value="${member.id}"${member.id === selected ? ' selected' : ''}>${html(member.name)}</option>`,
+      )
+      .join('');
+
+  if (!proposal.assignments.length && !proposal.unplanned.length) {
+    return `${intro}<div class="chart-empty">Every story on this board already has an owner. Use Re-plan to redistribute them.</div>`;
+  }
+
+  const rows = proposal.assignments
+    .map(
+      (row) => `<div class="plan-row" data-issue="${row.issue_id}">
+        <div class="title">${html(row.title)}</div>
+        <input type="number" min="0" step="1" value="${row.story_points}" data-field="points" aria-label="Story points for ${html(row.title)}" />
+        <select data-field="assignee" aria-label="Assignee for ${html(row.title)}">${options(row.assignee_id)}</select>
+        <div class="why">${html(row.reason)}</div>
+      </div>`,
+    )
+    .join('');
+
+  const unplanned = proposal.unplanned.length
+    ? `<div class="plan-unplanned"><p>${proposal.unplanned.length} ${
+        proposal.unplanned.length === 1 ? 'story does' : 'stories do'
+      } not fit this sprint</p><ul>${proposal.unplanned
+        .map((row) => `<li>${html(row.title)} — ${html(row.reason)}</li>`)
+        .join('')}</ul></div>`
+    : '';
+
+  const load = proposal.workload
+    .map((row) => {
+      const width = Math.min(100, Math.round(row.utilization_percent));
+      // The share that was already theirs, so a plan is not blamed for a
+      // backlog someone was carrying before it ran.
+      const existing = row.available_hours
+        ? Math.min(100, Math.round((row.existing_hours / row.available_hours) * 100))
+        : 0;
+      const leave = row.holiday_days ? `<em>${row.holiday_days}d leave</em>` : '';
+      const note = row.over_capacity
+        ? `<em class="over">${Math.round(row.assigned_hours - row.available_hours)}h over</em>`
+        : '';
+      return `<div class="plan-load-row">
+        <span class="name">${html(row.member_name)}${leave}${note}</span>
+        <span class="load-bar${row.over_capacity ? ' over' : ''}"><i style="width:${width}%"></i><b style="width:${existing}%"></b></span>
+        <span class="figure">${row.assigned_hours}h of ${row.available_hours}h · ${row.assigned_points} pts</span>
+      </div>`;
+    })
+    .join('');
+
+  return `${intro}
+    <div class="plan-summary">
+      <span>Estimated by <strong>${proposal.generated_by === 'rules' ? 'capacity rules' : html(proposal.generated_by)}</strong></span>
+      <span>This team averages <strong>${proposal.hours_per_point}h</strong> per point</span>
+      <span><strong>${proposal.assignments.length}</strong> ${proposal.assignments.length === 1 ? 'story' : 'stories'} placed</span>
+    </div>
+    ${
+      proposal.assignments.length
+        ? `<div class="plan-table"><div class="plan-row head"><span>Story</span><span>Points</span><span>Owner</span><span>Why</span></div>${rows}</div>`
+        : ''
+    }
+    ${unplanned}
+    <div class="section-title" style="margin-top:var(--s6)"><h2>Resulting workload</h2></div>
+    <div class="plan-load">${load}</div>
+    <p class="plan-legend"><b class="key-planned"></b> total load <b class="key-existing"></b> already assigned before this plan</p>
+    <div class="plan-actions">
+      <button class="button dark" id="apply-plan">Accept and assign <span>↗</span></button>
+      <button class="button" id="discard-plan">Discard</button>
+      <span class="spacer">Nothing is written until you accept.</span>
+    </div>`;
 };

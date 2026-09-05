@@ -30,6 +30,7 @@ from .models import (
     UnplannedIssue,
     WorkloadRow,
     WorkLog,
+    WorkStatus,
 )
 
 logger = logging.getLogger(__name__)
@@ -81,7 +82,14 @@ def build_plan(
     work_logs: list[WorkLog],
     issues: list[Issue],
     today: date,
+    rebalance: bool = False,
 ) -> AssignmentPlan:
+    """Propose owners and estimates for this sprint's stories.
+
+    By default only unassigned stories are placed and existing ownership is
+    respected. With `rebalance`, everything not already finished goes back in
+    the pot, which is what a lead wants when someone's leave lands late.
+    """
     rate = hours_per_point(work_logs)
     capacity = {}
     for member in members:
@@ -95,15 +103,18 @@ def build_plan(
             "assigned_points": 0,
         }
 
-    # Work already assigned counts against its owner before anything new lands.
+    # Work already assigned counts against its owner before anything new lands,
+    # unless we were asked to rebalance, in which case only finished work is fixed.
     to_place = []
     for issue in issues:
-        if issue.assignee_id in capacity:
+        movable = rebalance and issue.status is not WorkStatus.DONE
+        if issue.assignee_id in capacity and not movable:
             capacity[issue.assignee_id]["assigned_hours"] += issue.story_points * rate
             capacity[issue.assignee_id]["assigned_points"] += issue.story_points
         else:
             to_place.append(issue)
 
+    existing = {member_id: row["assigned_hours"] for member_id, row in capacity.items()}
     proposals, generated_by = _propose(sprint, capacity, to_place, rate, today)
     assignments, unplanned = _allocate(to_place, proposals, capacity, rate)
 
@@ -119,6 +130,7 @@ def build_plan(
                 member_name=row["member"].name,
                 holiday_days=row["holiday_days"],
                 available_hours=row["available_hours"],
+                existing_hours=round(existing[row["member"].id], 1),
                 assigned_hours=round(row["assigned_hours"], 1),
                 assigned_points=row["assigned_points"],
                 utilization_percent=(
@@ -126,6 +138,7 @@ def build_plan(
                     if row["available_hours"]
                     else 0.0
                 ),
+                over_capacity=row["assigned_hours"] > row["available_hours"] + 0.01,
             )
             for row in capacity.values()
         ],

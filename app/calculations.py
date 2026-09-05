@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from .models import Holiday, Member, MemberSprintSummary, Sprint, WorkLog
+from .models import Holiday, Issue, Member, MemberSprintSummary, Sprint, WorkLog, WorkStatus
 
 
 def weekdays_between(start_date: date, end_date: date) -> int:
@@ -38,11 +38,23 @@ def build_member_summary(
     member: Member,
     holidays: list[Holiday],
     work_logs: list[WorkLog],
+    issues: list[Issue],
 ) -> MemberSprintSummary:
+    """One row of the sprint summary.
+
+    Points and hours come from different places on purpose. A story's points
+    live on the story, so completed points are read off the board; counting the
+    points repeated on work logs double-entered them and let the headline
+    figure disagree with the burndown. Work logs carry the hours.
+    """
     working_days, holiday_days, available_hours = member_capacity(sprint, member, holidays)
     member_logs = [log for log in work_logs if log.member_id == member.id]
     hours_worked = sum(log.hours_worked for log in member_logs)
-    story_points = sum(log.story_points for log in member_logs)
+    story_points = sum(
+        issue.story_points
+        for issue in issues
+        if issue.assignee_id == member.id and issue.status is WorkStatus.DONE
+    )
     utilization = (hours_worked / available_hours * 100) if available_hours else 0
     return MemberSprintSummary(
         member_id=member.id,

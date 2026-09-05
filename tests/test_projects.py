@@ -157,7 +157,8 @@ def test_project_member_can_create_and_list_project_sprints() -> None:
         headers=headers,
     )
     assert summary.status_code == 200
-    assert summary.json()['completed_story_points'] == 5
+    # Nothing on the board is done yet, so no points are complete.
+    assert summary.json()['completed_story_points'] == 0
 
     issue = client.post(
         f"/projects/{project['id']}/issues",
@@ -177,6 +178,12 @@ def test_project_member_can_create_and_list_project_sprints() -> None:
     )
     assert updated_issue.status_code == 200
     assert updated_issue.json()['status'] == 'done'
+    assert updated_issue.json()['completed_on'] is not None
+    # Completing the story is what moves the sprint total.
+    done_summary = client.get(
+        f"/projects/{project['id']}/sprints/{sprint_id}/summary", headers=headers
+    ).json()
+    assert done_summary['completed_story_points'] == 3
 
 
 def test_member_invited_after_a_sprint_started_can_work_in_it() -> None:
@@ -228,7 +235,7 @@ def test_member_invited_after_a_sprint_started_can_work_in_it() -> None:
         f"/projects/{project['id']}/sprints/{sprint['id']}/summary", headers=owner_headers
     ).json()
     assert {member['member_name'] for member in summary['members']} == {'Lead', 'Late Joiner'}
-    assert summary['completed_story_points'] == 3
+    assert summary['total_hours_worked'] == 6
 
 
 def test_project_work_logs_are_listed_for_members_only() -> None:

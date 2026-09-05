@@ -16,8 +16,10 @@ export const state = {
   issues: storage('issues', []),
   summary: storage('summary', null),
   narrative: storage('narrative', null),
+  plan: storage('plan', null),
   activities: storage('activities', []),
-  view: 'overview',
+  // Remembered so a reload does not throw you back to the overview.
+  view: storage('view', 'overview'),
   year: 2026,
   issueQuery: '',
   issueAssignee: 'all',
@@ -37,6 +39,8 @@ export const persist = () => {
     'issues',
     'summary',
     'narrative',
+    'plan',
+    'view',
     'activities',
   ].forEach((key) => localStorage.setItem(`aas_${key}`, JSON.stringify(state[key])));
   if (state.token) localStorage.setItem('aas_token', state.token);
