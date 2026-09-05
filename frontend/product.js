@@ -171,13 +171,40 @@ const syncProjectsFromApi = async () => {
     /* Local project list remains available when the API is offline. */
   }
 };
+// Every render replaces the whole document, which drops focus and the caret.
+// Anything with an id is restored afterwards, so typing survives a re-render.
+// ponytail: a full-body rewrite per keystroke. Scope renders to the panel that
+// changed if the board ever grows large enough for this to feel slow.
+const captureFocus = () => {
+  const active = document.activeElement;
+  if (!active?.id || active === document.body) return null;
+  try {
+    return { id: active.id, start: active.selectionStart, end: active.selectionEnd };
+  } catch {
+    return { id: active.id, start: null, end: null }; // number inputs throw on selectionStart
+  }
+};
+const restoreFocus = (captured) => {
+  if (!captured) return;
+  const element = document.getElementById(captured.id);
+  if (!element) return;
+  element.focus();
+  if (captured.start === null) return;
+  try {
+    element.setSelectionRange(captured.start, captured.end);
+  } catch {
+    /* Not a field that carries a selection. */
+  }
+};
 const render = () => {
+  const captured = captureFocus();
   document.body.innerHTML = state.user
     ? state.inviteId
       ? invitationTemplate()
       : appTemplate()
     : authTemplate('signin');
   bind();
+  restoreFocus(captured);
   syncProjectsFromApi();
   syncProjectFromApi();
 };
@@ -441,9 +468,6 @@ const bind = () => {
   document.querySelector('#issue-search')?.addEventListener('input', (event) => {
     state.issueQuery = event.target.value;
     render();
-    const input = document.querySelector('#issue-search');
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
   });
   document.querySelector('#issue-assignee')?.addEventListener('change', (event) => {
     state.issueAssignee = event.target.value;
