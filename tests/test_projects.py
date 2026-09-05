@@ -239,3 +239,80 @@ def test_member_invited_after_a_sprint_started_can_work_in_it() -> None:
     ).json()
     assert {member['member_name'] for member in summary['members']} == {'Lead', 'Late Joiner'}
     assert summary['completed_story_points'] == 3
+
+
+def test_project_work_logs_are_listed_for_members_only() -> None:
+    client = TestClient(app)
+    owner, owner_token = auth(client, 'Owner', 'logs-owner@example.com')
+    _, outsider_token = auth(client, 'Outsider', 'logs-outsider@example.com')
+    headers = {'Authorization': f'Bearer {owner_token}'}
+    project = client.post('/projects', headers=headers, json={'name': 'Logs', 'key': 'LOG'}).json()
+    sprint = client.post(
+        f"/projects/{project['id']}/sprints",
+        headers=headers,
+        json={
+            'name': 'Sprint 1',
+            'start_date': '2026-09-07',
+            'end_date': '2026-09-18',
+            'committed_story_points': 20,
+        },
+    ).json()
+    client.post(
+        f"/projects/{project['id']}/work-logs",
+        headers=headers,
+        json={
+            'sprint_id': sprint['id'],
+            'member_id': owner['id'],
+            'title': 'API foundations',
+            'story_points': 5,
+            'hours_worked': 30,
+        },
+    )
+
+    listed = client.get(f"/projects/{project['id']}/work-logs", headers=headers)
+    assert listed.status_code == 200
+    assert [log['title'] for log in listed.json()] == ['API foundations']
+    assert listed.json()[0]['sprint_id'] == sprint['id']
+
+    assert client.get(f"/projects/{project['id']}/work-logs").status_code == 401
+    assert client.get(
+        f"/projects/{project['id']}/work-logs",
+        headers={'Authorization': f'Bearer {outsider_token}'},
+    ).status_code == 404
+
+
+def test_project_work_logs_exclude_other_projects() -> None:
+    client = TestClient(app)
+    owner, token = auth(client, 'Owner', 'two-projects@example.com')
+    headers = {'Authorization': f'Bearer {token}'}
+    for key in ('ONE', 'TWO'):
+        created = client.post(
+            '/projects', headers=headers, json={'name': key, 'key': key}
+        ).json()
+        sprint = client.post(
+            f"/projects/{created['id']}/sprints",
+            headers=headers,
+            json={
+                'name': f'{key} sprint',
+                'start_date': '2026-09-07',
+                'end_date': '2026-09-18',
+                'committed_story_points': 20,
+            },
+        ).json()
+        client.post(
+            f"/projects/{created['id']}/work-logs",
+            headers=headers,
+            json={
+                'sprint_id': sprint['id'],
+                'member_id': owner['id'],
+                'title': f'{key} work',
+                'story_points': 1,
+                'hours_worked': 1,
+            },
+        )
+        if key == 'ONE':
+            first = created
+
+    assert [log['title'] for log in client.get(
+        f"/projects/{first['id']}/work-logs", headers=headers
+    ).json()] == ['ONE work']

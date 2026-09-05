@@ -12,6 +12,7 @@ const state = {
   logs: storage('logs', []),
   invites: storage('invites', []),
   issues: storage('issues', []),
+  summary: storage('summary', null),
   activities: storage('activities', []),
   view: 'overview',
   year: 2026,
@@ -32,6 +33,7 @@ const persist = () => {
     'logs',
     'invites',
     'issues',
+    'summary',
     'activities',
   ].forEach((key) => localStorage.setItem(`aas_${key}`, JSON.stringify(state[key])));
   if (state.token) localStorage.setItem('aas_token', state.token);
@@ -58,33 +60,18 @@ const activeSprint = () =>
 const logsFor = (sprintId) => state.logs.filter((log) => log.sprintId === sprintId);
 const pointsFor = (sprintId) => logsFor(sprintId).reduce((sum, log) => sum + Number(log.points), 0);
 const hoursFor = (sprintId) => logsFor(sprintId).reduce((sum, log) => sum + Number(log.hours), 0);
-const workingDays = (start, end) => {
-  let total = 0;
-  for (
-    let day = new Date(`${start}T12:00:00`);
-    day <= new Date(`${end}T12:00:00`);
-    day.setDate(day.getDate() + 1)
-  )
-    if (day.getDay() > 0 && day.getDay() < 6) total += 1;
-  return total;
-};
-const holidayDays = (memberId, sprint) =>
-  state.holidays
-    .filter(
-      (holiday) =>
-        holiday.memberId === memberId && holiday.start <= sprint.end && holiday.end >= sprint.start,
-    )
-    .reduce((sum, holiday) => sum + Math.min(workingDays(holiday.start, holiday.end), 5), 0);
-const memberStats = (member, sprint = activeSprint()) => {
-  const available = Math.max(0, (member.capacity || 40) - holidayDays(member.id, sprint) * 8);
-  const logs = logsFor(sprint.id).filter((log) => log.memberId === member.id);
-  const hours = logs.reduce((sum, log) => sum + Number(log.hours), 0);
+// Capacity, holidays and utilisation are computed by the server in
+// app/calculations.py. This reads the numbers it sends back rather than
+// recomputing them: the previous local model used a weekly capacity figure
+// against a whole sprint and reported roughly double the real utilisation.
+const memberStats = (member) => {
+  const row = (state.summary?.members || []).find((entry) => entry.member_id === member.id);
   return {
     ...member,
-    points: logs.reduce((sum, log) => sum + Number(log.points), 0),
-    hours,
-    available,
-    utilization: available ? Math.round((hours / available) * 100) : 0,
+    points: row?.story_points_completed ?? 0,
+    hours: row?.hours_worked ?? 0,
+    available: row?.available_hours ?? 0,
+    utilization: Math.round(row?.utilization_percent ?? 0),
   };
 };
 const notify = (message) => {
@@ -109,23 +96,25 @@ const html = (value) =>
 const syncProjectFromApi = async () => {
   if (syncInFlight || !state.token || !state.project?.id) return;
   syncInFlight = true;
+  const base = `/projects/${state.project.id}`;
+  const headers = { Authorization: `Bearer ${state.token}` };
+  const get = async (path) => {
+    const response = await fetch(`${base}${path}`, { headers });
+    return response.ok ? response.json() : null;
+  };
   try {
-    const headers = { Authorization: `Bearer ${state.token}` };
-    const membersResponse = await fetch(`/projects/${state.project.id}/members`, { headers });
-    if (membersResponse.ok) {
-      const members = await membersResponse.json();
+    const members = await get('/members');
+    if (members) {
       state.members = members.map((member, index) => ({
         id: member.id,
         name: member.name,
         role: index === 0 ? 'Project lead' : 'Member',
         focus: 'Team contributor',
-        capacity: member.capacity_hours_per_day * 5,
         color: colors[index % colors.length],
       }));
     }
-    const sprintsResponse = await fetch(`/projects/${state.project.id}/sprints`, { headers });
-    if (sprintsResponse.ok) {
-      const sprints = await sprintsResponse.json();
+    const sprints = await get('/sprints');
+    if (sprints) {
       state.sprints = sprints.map((sprint) => ({
         ...sprint,
         start: sprint.start_date,
@@ -133,30 +122,36 @@ const syncProjectFromApi = async () => {
         commitment: sprint.committed_story_points,
         status: sprint.status || 'Current',
       }));
+      const logs = await get('/work-logs');
+      state.logs = (logs || []).map((log) => ({
+        id: log.id,
+        sprintId: log.sprint_id,
+        memberId: log.member_id,
+        title: log.title,
+        points: log.story_points,
+        hours: log.hours_worked,
+        date: log.logged_at.slice(0, 10),
+      }));
       state.issues = [];
+      state.summary = null;
       if (state.sprints.length) {
         const current = state.sprints[0];
-        const issuesResponse = await fetch(
-          `/projects/${state.project.id}/sprints/${current.id}/issues`,
-          { headers },
-        );
-        if (issuesResponse.ok) {
-          const issues = await issuesResponse.json();
-          state.issues = issues.map((issue) => ({
-            id: issue.id,
-            title: issue.title,
-            type: issue.issue_type,
-            points: issue.story_points,
-            status: issue.status,
-            assignee: issue.assignee_id,
-          }));
-        }
+        const issues = await get(`/sprints/${current.id}/issues`);
+        state.issues = (issues || []).map((issue) => ({
+          id: issue.id,
+          title: issue.title,
+          type: issue.issue_type,
+          points: issue.story_points,
+          status: issue.status,
+          assignee: issue.assignee_id,
+        }));
+        state.summary = await get(`/sprints/${current.id}/summary`);
       }
       persist();
       render();
     }
   } catch {
-    /* Local prototype data remains available when the API is offline. */
+    /* The last synced workspace stays on screen when the API is unreachable. */
   } finally {
     syncInFlight = false;
   }

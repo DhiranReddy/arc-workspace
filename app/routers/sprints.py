@@ -57,6 +57,13 @@ def create_project_work_log(
     return store.add_work_log(WorkLog(**payload.model_dump()))
 
 
+@router.get("/projects/{project_id}/work-logs", response_model=list[WorkLog])
+def list_project_work_logs(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[WorkLog]:
+    return store.get_project_work_logs(require_project_member(project_id, user))
+
+
 @router.get("/projects/{project_id}/sprints/{sprint_id}/summary", response_model=SprintSummary)
 def get_project_sprint_summary(
     project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
