@@ -104,8 +104,10 @@ class SprintCreate(BaseModel):
 
 class Sprint(SprintCreate):
     id: UUID = Field(default_factory=uuid4)
-    project_id: UUID | None = None
-    member_ids: list[UUID] = Field(default_factory=list)
+    # Membership is the project's, read live. A sprint-local copy only ever went stale.
+    # ponytail: no per-sprint roster, so a member who leaves disappears from past sprint
+    # summaries. Add a frozen roster when sprints need to stay historically accurate.
+    project_id: UUID
 
 
 class HolidayCreate(BaseModel):

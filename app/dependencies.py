@@ -25,9 +25,11 @@ def require_project_member(project_id: UUID, user: dict[str, str]) -> Project:
     return project
 
 
-def require_project_sprint(project_id: UUID, sprint_id: UUID, user: dict[str, str]) -> Sprint:
-    require_project_member(project_id, user)
+def require_project_sprint(
+    project_id: UUID, sprint_id: UUID, user: dict[str, str]
+) -> tuple[Project, Sprint]:
+    project = require_project_member(project_id, user)
     sprint = store.get_sprint(sprint_id)
     if not sprint or sprint.project_id != project_id:
         raise HTTPException(status_code=404, detail="Sprint not found")
-    return sprint
+    return project, sprint

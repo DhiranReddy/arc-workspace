@@ -10,6 +10,10 @@ def setup_function() -> None:
     store.users.clear()
     store.projects.clear()
     store.invitations.clear()
+    store.members.clear()
+    store.sprints.clear()
+    store.work_logs.clear()
+    store.issues.clear()
 
 
 def auth(client: TestClient, name: str, email: str) -> tuple[dict, str]:
@@ -183,3 +187,55 @@ def test_project_member_can_create_and_list_project_sprints() -> None:
     )
     assert updated_issue.status_code == 200
     assert updated_issue.json()['status'] == 'done'
+
+
+def test_member_invited_after_a_sprint_started_can_work_in_it() -> None:
+    client = TestClient(app)
+    _, owner_token = auth(client, 'Lead', 'late-owner@example.com')
+    joiner, joiner_token = auth(client, 'Late Joiner', 'late-joiner@example.com')
+    owner_headers = {'Authorization': f'Bearer {owner_token}'}
+    joiner_headers = {'Authorization': f'Bearer {joiner_token}'}
+    project = client.post(
+        '/projects', headers=owner_headers, json={'name': 'Atlas', 'key': 'ATL'}
+    ).json()
+    sprint = client.post(
+        f"/projects/{project['id']}/sprints",
+        headers=owner_headers,
+        json={
+            'name': 'Sprint 6',
+            'start_date': '2026-09-07',
+            'end_date': '2026-09-18',
+            'committed_story_points': 20,
+        },
+    ).json()
+
+    # The sprint already exists when the invitation is accepted.
+    invitation = client.post(
+        f"/projects/{project['id']}/invitations",
+        headers=owner_headers,
+        json={'email': 'late-joiner@example.com'},
+    ).json()
+    client.post(f"/invitations/{invitation['id']}/accept", headers=joiner_headers)
+
+    assert client.post(
+        f"/projects/{project['id']}/issues",
+        headers=owner_headers,
+        json={'sprint_id': sprint['id'], 'title': 'Onboard task', 'assignee_id': joiner['id']},
+    ).status_code == 201
+    assert client.post(
+        f"/projects/{project['id']}/work-logs",
+        headers=joiner_headers,
+        json={
+            'sprint_id': sprint['id'],
+            'member_id': joiner['id'],
+            'title': 'First PR',
+            'story_points': 3,
+            'hours_worked': 6,
+        },
+    ).status_code == 201
+
+    summary = client.get(
+        f"/projects/{project['id']}/sprints/{sprint['id']}/summary", headers=owner_headers
+    ).json()
+    assert {member['member_name'] for member in summary['members']} == {'Lead', 'Late Joiner'}
+    assert summary['completed_story_points'] == 3

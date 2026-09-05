@@ -54,18 +54,11 @@ class MemoryStore:
     def get_sprint(self, sprint_id: UUID) -> Sprint | None:
         return self.sprints.get(sprint_id)
 
-    def get_sprint_members(self, sprint: Sprint) -> list[Member]:
-        return [
-            self.members[member_id]
-            for member_id in sprint.member_ids
-            if member_id in self.members
-        ]
-
-    def get_sprint_holidays(self, sprint: Sprint) -> list[Holiday]:
+    def get_project_holidays(self, project: Project) -> list[Holiday]:
         return [
             holiday
             for holiday in self.holidays.values()
-            if holiday.member_id in sprint.member_ids
+            if holiday.member_id in project.member_ids
         ]
 
     def get_sprint_work_logs(self, sprint: Sprint) -> list[WorkLog]:

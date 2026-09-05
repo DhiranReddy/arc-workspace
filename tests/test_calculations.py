@@ -1,4 +1,5 @@
 from datetime import date
+from uuid import uuid4
 
 from app.calculations import build_member_summary
 from app.models import Holiday, Member, Sprint, WorkLog
@@ -11,7 +12,7 @@ def test_member_summary_removes_weekday_holidays_from_capacity() -> None:
         start_date=date(2026, 9, 7),
         end_date=date(2026, 9, 18),
         committed_story_points=20,
-        member_ids=[member.id],
+        project_id=uuid4(),
     )
     holiday = Holiday(
         member_id=member.id,

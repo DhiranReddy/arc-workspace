@@ -25,12 +25,10 @@ router = APIRouter(tags=["sprints"])
 def create_project_sprint(
     project_id: UUID, payload: SprintCreate, user: dict[str, str] = Depends(current_user)
 ) -> Sprint:
-    project = require_project_member(project_id, user)
+    require_project_member(project_id, user)
     if payload.end_date < payload.start_date:
         raise HTTPException(status_code=400, detail="end_date must be on or after start_date")
-    return store.add_sprint(
-        Sprint(project_id=project_id, member_ids=project.member_ids.copy(), **payload.model_dump())
-    )
+    return store.add_sprint(Sprint(project_id=project_id, **payload.model_dump()))
 
 
 @router.get("/projects/{project_id}/sprints", response_model=list[Sprint])
@@ -57,10 +55,9 @@ def create_project_holiday(
 def create_project_work_log(
     project_id: UUID, payload: WorkLogCreate, user: dict[str, str] = Depends(current_user)
 ) -> WorkLog:
-    project = require_project_member(project_id, user)
-    sprint = require_project_sprint(project_id, payload.sprint_id, user)
-    if payload.member_id not in project.member_ids or payload.member_id not in sprint.member_ids:
-        raise HTTPException(status_code=400, detail="Member is not part of the sprint")
+    project, _ = require_project_sprint(project_id, payload.sprint_id, user)
+    if payload.member_id not in project.member_ids:
+        raise HTTPException(status_code=400, detail="Member is not part of the project")
     return store.add_work_log(WorkLog(**payload.model_dump()))
 
 
@@ -68,12 +65,12 @@ def create_project_work_log(
 def get_project_sprint_summary(
     project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> SprintSummary:
-    sprint = require_project_sprint(project_id, sprint_id, user)
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    holidays = store.get_project_holidays(project)
+    work_logs = store.get_sprint_work_logs(sprint)
     members = [
-        build_member_summary(
-            sprint, member, store.get_sprint_holidays(sprint), store.get_sprint_work_logs(sprint)
-        )
-        for member in store.get_sprint_members(sprint)
+        build_member_summary(sprint, member, holidays, work_logs)
+        for member in store.get_project_members(project)
     ]
     total_available = round(sum(member.available_hours for member in members), 2)
     total_worked = round(sum(member.hours_worked for member in members), 2)
@@ -106,13 +103,9 @@ def list_project_sprint_issues(
 def create_project_issue(
     project_id: UUID, payload: IssueCreate, user: dict[str, str] = Depends(current_user)
 ) -> Issue:
-    project = require_project_member(project_id, user)
-    sprint = require_project_sprint(project_id, payload.sprint_id, user)
-    if payload.assignee_id and (
-        payload.assignee_id not in project.member_ids
-        or payload.assignee_id not in sprint.member_ids
-    ):
-        raise HTTPException(status_code=400, detail="Assignee is not part of the sprint")
+    project, _ = require_project_sprint(project_id, payload.sprint_id, user)
+    if payload.assignee_id and payload.assignee_id not in project.member_ids:
+        raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     return store.add_issue(Issue(**payload.model_dump()))
 
 
@@ -127,9 +120,9 @@ def update_project_issue(
     issue = store.get_issue(issue_id)
     if not issue:
         raise HTTPException(status_code=404, detail="Issue not found")
-    sprint = require_project_sprint(project_id, issue.sprint_id, user)
-    if payload.assignee_id and payload.assignee_id not in sprint.member_ids:
-        raise HTTPException(status_code=400, detail="Assignee is not part of the sprint")
+    project, _ = require_project_sprint(project_id, issue.sprint_id, user)
+    if payload.assignee_id and payload.assignee_id not in project.member_ids:
+        raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(issue, field, value)
     return store.save_issue(issue)
