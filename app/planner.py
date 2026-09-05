@@ -1,0 +1,313 @@
+"""Assign sprint stories to people, respecting who is actually available.
+
+The division of labour is deliberate:
+
+- Deterministic (here): how many hours each person has after their booked leave,
+  how many hours a story point costs this team, and the guarantee that nobody is
+  assigned beyond their capacity. These are arithmetic and must never be guessed.
+- The model (app/narrator.py's client): how large a story is, and who is the
+  right person for it. These need to read prose and cannot be computed.
+
+So a wrong model answer produces a suboptimal plan, never an impossible one: the
+allocator re-checks every proposal against real capacity and moves or drops what
+does not fit. Without a model the planner still works, balancing on capacity
+alone and leaving existing estimates untouched.
+"""
+
+import json
+import logging
+from datetime import date
+
+from .calculations import member_capacity
+from .config import settings
+from .models import (
+    AssignmentPlan,
+    Holiday,
+    Issue,
+    Member,
+    PlannedAssignment,
+    Sprint,
+    UnplannedIssue,
+    WorkloadRow,
+    WorkLog,
+)
+
+logger = logging.getLogger(__name__)
+
+MODEL = "claude-opus-5"
+# Used until a team has logged enough work to measure its own rate.
+DEFAULT_HOURS_PER_POINT = 6.0
+# Sprint points are conventionally drawn from this scale, so the model cannot
+# invent a 7 and the fallback has something sane to round to.
+POINT_SCALE = [1, 2, 3, 5, 8, 13]
+
+SYSTEM = """You are planning one sprint for an engineering team.
+
+You get the team, each person's real available hours for this sprint (already
+reduced by their booked leave), their skills, and the stories to place.
+
+For every story, return:
+- points: from 1, 2, 3, 5, 8, 13. Judge the work described, not the wording.
+- assignee_id: exactly one id from the team list, or null if nobody suits it.
+- reason: one short clause naming why that person, no more than 12 words.
+
+Rules you must follow:
+- Match skills to the work first, then prefer whoever has more room left.
+- Someone with zero available hours is on leave. Never assign to them.
+- Do not restate the hours back to the user. Just choose well.
+- Split nothing. One story, one assignee, one estimate.
+
+Return only JSON: {"assignments": [{"issue_id": "...", "points": N,
+"assignee_id": "..." or null, "reason": "..."}]}"""
+
+
+def hours_per_point(work_logs: list[WorkLog]) -> float:
+    """What a point has actually cost this team, from their own logged work."""
+    points = sum(log.story_points for log in work_logs)
+    hours = sum(log.hours_worked for log in work_logs)
+    if points <= 0 or hours <= 0:
+        return DEFAULT_HOURS_PER_POINT
+    return round(hours / points, 2)
+
+
+def _nearest_point(value: float) -> int:
+    return min(POINT_SCALE, key=lambda point: abs(point - value))
+
+
+def build_plan(
+    sprint: Sprint,
+    members: list[Member],
+    holidays: list[Holiday],
+    work_logs: list[WorkLog],
+    issues: list[Issue],
+    today: date,
+) -> AssignmentPlan:
+    rate = hours_per_point(work_logs)
+    capacity = {}
+    for member in members:
+        working_days, holiday_days, available = member_capacity(sprint, member, holidays)
+        capacity[member.id] = {
+            "member": member,
+            "working_days": working_days,
+            "holiday_days": holiday_days,
+            "available_hours": round(available, 1),
+            "assigned_hours": 0.0,
+            "assigned_points": 0,
+        }
+
+    # Work already assigned counts against its owner before anything new lands.
+    to_place = []
+    for issue in issues:
+        if issue.assignee_id in capacity:
+            capacity[issue.assignee_id]["assigned_hours"] += issue.story_points * rate
+            capacity[issue.assignee_id]["assigned_points"] += issue.story_points
+        else:
+            to_place.append(issue)
+
+    proposals, generated_by = _propose(sprint, capacity, to_place, rate, today)
+    assignments, unplanned = _allocate(to_place, proposals, capacity, rate)
+
+    return AssignmentPlan(
+        sprint_id=sprint.id,
+        generated_by=generated_by,
+        hours_per_point=rate,
+        assignments=assignments,
+        unplanned=unplanned,
+        workload=[
+            WorkloadRow(
+                member_id=row["member"].id,
+                member_name=row["member"].name,
+                holiday_days=row["holiday_days"],
+                available_hours=row["available_hours"],
+                assigned_hours=round(row["assigned_hours"], 1),
+                assigned_points=row["assigned_points"],
+                utilization_percent=(
+                    round(row["assigned_hours"] / row["available_hours"] * 100, 1)
+                    if row["available_hours"]
+                    else 0.0
+                ),
+            )
+            for row in capacity.values()
+        ],
+    )
+
+
+def _propose(
+    sprint: Sprint, capacity: dict, issues: list[Issue], rate: float, today: date
+) -> tuple[dict, str]:
+    """Ask the model for an estimate and an owner per story. Empty dict if unavailable."""
+    if not issues or not capacity:
+        return {}, "rules"
+    facts = {
+        "sprint": {
+            "name": sprint.name,
+            "goal": sprint.goal,
+            "runs": f"{sprint.start_date} to {sprint.end_date}",
+            "hours_per_point_for_this_team": rate,
+        },
+        "team": [
+            {
+                "assignee_id": str(row["member"].id),
+                "name": row["member"].name,
+                "skills": row["member"].skills or "not recorded",
+                "available_hours": row["available_hours"],
+                "already_assigned_hours": round(row["assigned_hours"], 1),
+                "on_leave_days": row["holiday_days"],
+            }
+            for row in capacity.values()
+        ],
+        "stories": [
+            {
+                "issue_id": str(issue.id),
+                "title": issue.title,
+                "description": issue.description or "",
+                "type": issue.issue_type.value,
+                "existing_estimate": issue.story_points or None,
+            }
+            for issue in issues
+        ],
+    }
+    raw = _ask(json.dumps(facts, sort_keys=True, default=str))
+    if raw is None:
+        return {}, "rules"
+    try:
+        parsed = json.loads(raw)
+        by_issue = {}
+        valid_ids = {str(member_id) for member_id in capacity}
+        for entry in parsed["assignments"]:
+            assignee = entry.get("assignee_id")
+            by_issue[str(entry["issue_id"])] = {
+                "points": _nearest_point(float(entry["points"])),
+                # A hallucinated id is dropped rather than trusted.
+                "assignee_id": assignee if assignee in valid_ids else None,
+                "reason": str(entry.get("reason", ""))[:140],
+            }
+        return by_issue, MODEL
+    except (KeyError, TypeError, ValueError) as error:
+        logger.warning("Could not read the planner response: %s", error)
+        return {}, "rules"
+
+
+def _allocate(
+    issues: list[Issue], proposals: dict, capacity: dict, rate: float
+) -> tuple[list[PlannedAssignment], list[UnplannedIssue]]:
+    """Turn proposals into assignments nobody's capacity can refuse.
+
+    The model's choice is honoured when the person has room. Otherwise the story
+    goes to whoever has the most hours left, and if nobody does it is returned
+    unplanned rather than quietly overloading someone.
+    """
+    assignments: list[PlannedAssignment] = []
+    unplanned: list[UnplannedIssue] = []
+
+    def room(member_id):
+        row = capacity[member_id]
+        return row["available_hours"] - row["assigned_hours"]
+
+    def least_loaded(cost):
+        """Whoever is proportionally freest and can still take the work.
+
+        Proportionally, not in absolute hours: picking the largest number of
+        spare hours quietly starves part-time people and anyone just back from
+        leave, because they never hold the biggest slack even when idle.
+        """
+        able = [member_id for member_id in capacity if room(member_id) >= cost]
+        if not able:
+            return None
+        return min(
+            able,
+            key=lambda member_id: (
+                capacity[member_id]["assigned_hours"] / capacity[member_id]["available_hours"]
+                if capacity[member_id]["available_hours"]
+                else 1.0
+            ),
+        )
+
+    # Largest stories first: they are the hardest to fit once capacity is eaten.
+    ordered = sorted(
+        issues,
+        key=lambda issue: proposals.get(str(issue.id), {}).get("points", issue.story_points or 3),
+        reverse=True,
+    )
+    for issue in ordered:
+        proposal = proposals.get(str(issue.id), {})
+        points = proposal.get("points") or issue.story_points or _nearest_point(3)
+        cost = points * rate
+        reason = proposal.get("reason", "")
+
+        chosen = proposal.get("assignee_id")
+        chosen = type(issue.id)(chosen) if chosen else None
+        # _propose already drops ids that are not on the team; checked again here
+        # because this function is what promises the plan is possible.
+        if chosen not in capacity:
+            chosen = None
+        if chosen is None or room(chosen) < cost:
+            fallback = least_loaded(cost)
+            if fallback is not None:
+                if chosen is not None:
+                    reason = (
+                        f"{capacity[chosen]['member'].name} is full this sprint; "
+                        f"moved to {capacity[fallback]['member'].name}."
+                    )
+                elif not reason:
+                    reason = f"{capacity[fallback]['member'].name} is the freest right now."
+                chosen = fallback
+            else:
+                unplanned.append(
+                    UnplannedIssue(
+                        issue_id=issue.id,
+                        title=issue.title,
+                        story_points=points,
+                        reason=(
+                            f"No one has {round(cost, 1)}h free. Cut scope, move it to the "
+                            f"next sprint, or raise the commitment."
+                        ),
+                    )
+                )
+                continue
+
+        row = capacity[chosen]
+        row["assigned_hours"] += cost
+        row["assigned_points"] += points
+        assignments.append(
+            PlannedAssignment(
+                issue_id=issue.id,
+                title=issue.title,
+                story_points=points,
+                estimated_hours=round(cost, 1),
+                assignee_id=chosen,
+                assignee_name=row["member"].name,
+                reason=reason or f"Fits {row['member'].name}'s remaining capacity.",
+            )
+        )
+    return assignments, unplanned
+
+
+def _ask(facts_json: str) -> str | None:
+    if not settings.anthropic_api_key:
+        return None
+    try:
+        import anthropic
+    except ImportError:
+        return None
+    try:
+        client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60.0)
+        response = client.messages.create(
+            model=MODEL,
+            max_tokens=4000,
+            system=SYSTEM,
+            # Sizing work and matching it to people is judgement, not recall, so
+            # unlike the narrative this one is worth thinking about.
+            thinking={"type": "adaptive"},
+            messages=[{"role": "user", "content": facts_json}],
+        )
+    except Exception:
+        logger.warning("Sprint planning call failed; balancing on capacity alone", exc_info=True)
+        return None
+    if response.stop_reason == "refusal":
+        return None
+    text = "".join(block.text for block in response.content if block.type == "text").strip()
+    # Models often wrap JSON in a fenced block even when told not to.
+    if text.startswith("```"):
+        text = text.split("```")[1].removeprefix("json").strip()
+    return text or None

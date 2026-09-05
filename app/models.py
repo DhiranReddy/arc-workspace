@@ -25,6 +25,8 @@ class IssueType(StrEnum):
 class IssueCreate(BaseModel):
     sprint_id: UUID
     title: str = Field(min_length=1, max_length=200)
+    # What the lead writes about the story. The planner estimates from this.
+    description: str = Field(default="", max_length=4000)
     issue_type: IssueType = IssueType.STORY
     story_points: int = Field(default=0, ge=0)
     assignee_id: UUID | None = None
@@ -40,6 +42,7 @@ class Issue(IssueCreate):
 
 class IssueUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
     story_points: int | None = Field(default=None, ge=0)
     assignee_id: UUID | None = None
     status: WorkStatus | None = None
@@ -96,6 +99,14 @@ class MemberCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr
     capacity_hours_per_day: float = Field(default=8, gt=0, le=24)
+    # Free text: "React, design systems" or "Postgres, data pipelines". The
+    # planner matches stories against it.
+    skills: str = Field(default="", max_length=300)
+
+
+class MemberUpdate(BaseModel):
+    capacity_hours_per_day: float | None = Field(default=None, gt=0, le=24)
+    skills: str | None = Field(default=None, max_length=300)
 
 
 class Member(MemberCreate):
@@ -194,6 +205,54 @@ class SprintNarrative(BaseModel):
     signals: list[Signal]
     # "claude-opus-5" when written by the model, "rules" when it was unavailable.
     generated_by: str
+
+
+class PlannedAssignment(BaseModel):
+    issue_id: UUID
+    title: str
+    story_points: int
+    estimated_hours: float
+    assignee_id: UUID
+    assignee_name: str
+    reason: str
+
+
+class UnplannedIssue(BaseModel):
+    """A story the team has no room for. Surfaced, never silently dropped."""
+
+    issue_id: UUID
+    title: str
+    story_points: int
+    reason: str
+
+
+class WorkloadRow(BaseModel):
+    member_id: UUID
+    member_name: str
+    holiday_days: int
+    available_hours: float
+    assigned_hours: float
+    assigned_points: int
+    utilization_percent: float
+
+
+class AssignmentPlan(BaseModel):
+    sprint_id: UUID
+    # "claude-opus-5" when the model estimated and matched, "rules" when the
+    # plan was balanced on capacity alone.
+    generated_by: str
+    hours_per_point: float
+    assignments: list[PlannedAssignment]
+    unplanned: list[UnplannedIssue]
+    workload: list[WorkloadRow]
+
+
+class PlanApply(BaseModel):
+    """Only the fields a lead may change before accepting a plan."""
+
+    issue_id: UUID
+    story_points: int = Field(ge=0)
+    assignee_id: UUID
 
 
 class SprintSummary(BaseModel):

@@ -1,0 +1,231 @@
+"""The planner's promises hold whatever the model returns."""
+
+import json
+from datetime import date
+from unittest.mock import patch
+from uuid import uuid4
+
+import pytest
+
+from app.models import Holiday, Issue, Member, Sprint, WorkLog
+from app.planner import DEFAULT_HOURS_PER_POINT, build_plan, hours_per_point
+
+TODAY = date(2026, 9, 4)
+SPRINT = Sprint(
+    project_id=uuid4(),
+    name='Sprint 06',
+    goal='Atlas launch',
+    start_date=date(2026, 9, 7),
+    end_date=date(2026, 9, 18),   # 10 working days
+    committed_story_points=40,
+)
+
+
+def member(name: str, hours: float = 8, skills: str = '') -> Member:
+    return Member(
+        name=name, email=f'{name.lower()}@example.com',
+        capacity_hours_per_day=hours, skills=skills,
+    )
+
+
+def issue(title: str, points: int = 0, assignee=None) -> Issue:
+    return Issue(sprint_id=SPRINT.id, title=title, story_points=points, assignee_id=assignee)
+
+
+def plan(members, issues, holidays=(), logs=(), proposals=None):
+    """Run the planner against a stubbed model reply.
+
+    `proposals` is keyed by issue id and stands in for the model's JSON, so the
+    real parsing, id checking and point snapping all still run.
+    """
+    reply = None
+    if proposals is not None:
+        reply = json.dumps({
+            'assignments': [
+                {'issue_id': issue_id, **fields} for issue_id, fields in proposals.items()
+            ]
+        })
+    with patch('app.planner._ask', return_value=reply):
+        return build_plan(SPRINT, list(members), list(holidays), list(logs), list(issues), TODAY)
+
+
+# --- the team's own rate -------------------------------------------------
+
+def test_hours_per_point_is_measured_from_logged_work() -> None:
+    logs = [
+        WorkLog(
+            sprint_id=SPRINT.id, member_id=uuid4(), title='a',
+            story_points=5, hours_worked=30,
+        ),
+        WorkLog(
+            sprint_id=SPRINT.id, member_id=uuid4(), title='b',
+            story_points=5, hours_worked=20,
+        ),
+    ]
+    assert hours_per_point(logs) == 5.0
+
+
+@pytest.mark.parametrize(
+    'logs',
+    [
+        [],
+        [WorkLog(
+            sprint_id=SPRINT.id, member_id=uuid4(), title='a',
+            story_points=0, hours_worked=9,
+        )],
+    ],
+    ids=['no-history', 'hours-but-no-points'],
+)
+def test_hours_per_point_falls_back_when_there_is_nothing_to_measure(logs) -> None:
+    assert hours_per_point(logs) == DEFAULT_HOURS_PER_POINT
+
+
+# --- leave is respected --------------------------------------------------
+
+def test_booked_leave_reduces_available_hours() -> None:
+    ada, grace = member('Ada'), member('Grace')
+    holidays = [Holiday(member_id=ada.id, start_date=date(2026, 9, 7), end_date=date(2026, 9, 11))]
+
+    result = plan([ada, grace], [], holidays=holidays)
+    rows = {row.member_name: row for row in result.workload}
+
+    assert rows['Grace'].available_hours == 80.0   # 10 days x 8h
+    assert rows['Ada'].available_hours == 40.0     # a full week off
+    assert rows['Ada'].holiday_days == 5
+
+
+def test_nobody_on_leave_for_the_whole_sprint_is_given_work() -> None:
+    away = member('Away')
+    around = member('Around')
+    holidays = [Holiday(member_id=away.id, start_date=date(2026, 9, 1), end_date=date(2026, 9, 30))]
+
+    result = plan([away, around], [issue('Ship it')], holidays=holidays)
+
+    assert [a.assignee_name for a in result.assignments] == ['Around']
+    assert {row.member_name: row.available_hours for row in result.workload}['Away'] == 0.0
+
+
+# --- capacity is never exceeded -----------------------------------------
+
+def test_nobody_is_assigned_beyond_capacity_and_the_overflow_is_reported() -> None:
+    # One person, 80 hours, at the default 6h per point: room for about 13 points.
+    solo = member('Solo')
+    issues = [issue(f'Story {n}') for n in range(6)]
+
+    result = plan([solo], issues, proposals={
+        str(i.id): {'points': 8, 'assignee_id': str(solo.id), 'reason': 'only person'}
+        for i in issues
+    })
+
+    row = result.workload[0]
+    assert row.assigned_hours <= row.available_hours
+    assert row.utilization_percent <= 100
+    assert len(result.assignments) == 1          # 8 points = 48h, a second would overflow
+    assert len(result.unplanned) == 5
+    assert 'No one has' in result.unplanned[0].reason
+
+
+def test_work_the_model_piles_on_one_person_is_moved_to_someone_free() -> None:
+    ada, grace = member('Ada'), member('Grace')
+    issues = [issue('First'), issue('Second')]
+    # The model wants both 13-pointers on Ada; only one fits in 80 hours.
+    result = plan([ada, grace], issues, proposals={
+        str(i.id): {'points': 13, 'assignee_id': str(ada.id), 'reason': 'Ada knows this area'}
+        for i in issues
+    })
+
+    owners = sorted(a.assignee_name for a in result.assignments)
+    assert owners == ['Ada', 'Grace']
+    assert result.unplanned == []
+    moved = next(a for a in result.assignments if a.assignee_name == 'Grace')
+    assert 'Ada is full this sprint' in moved.reason
+
+
+def test_existing_assignments_are_counted_before_new_work_is_placed() -> None:
+    ada, grace = member('Ada'), member('Grace')
+    already = issue('In flight', points=13, assignee=ada.id)   # 78 of Ada's 80 hours
+
+    result = plan([ada, grace], [already, issue('New work')], proposals={
+        str(already.id): {'points': 13, 'assignee_id': str(ada.id), 'reason': 'x'},
+    })
+
+    rows = {row.member_name: row for row in result.workload}
+    assert rows['Ada'].assigned_points == 13
+    # Ada has 2 hours left, so the new story cannot land on her.
+    assert [a.assignee_name for a in result.assignments] == ['Grace']
+
+
+# --- the model is never trusted blindly ---------------------------------
+
+def test_an_invented_assignee_id_is_ignored() -> None:
+    ada = member('Ada')
+    story = issue('Ship it')
+
+    result = plan([ada], [story], proposals={
+        str(story.id): {'points': 3, 'assignee_id': str(uuid4()), 'reason': 'someone'},
+    })
+
+    assert result.assignments[0].assignee_id == ada.id
+
+
+def test_off_scale_estimates_are_snapped_to_the_point_scale() -> None:
+    ada = member('Ada')
+    story = issue('Ship it')
+
+    result = plan([ada], [story], proposals={
+        str(story.id): {'points': 7, 'assignee_id': str(ada.id), 'reason': 'x'},
+    })
+
+    assert result.assignments[0].story_points == 8
+
+
+def test_without_a_model_the_plan_still_balances_on_capacity() -> None:
+    ada, grace = member('Ada'), member('Grace')
+    result = plan([ada, grace], [issue('One', 5), issue('Two', 5), issue('Three', 5)])
+
+    assert result.generated_by == 'rules'
+    assert len(result.assignments) == 3
+    # Spread across both rather than dumped on whoever came first.
+    assert len({a.assignee_name for a in result.assignments}) == 2
+    assert all(row.assigned_hours <= row.available_hours for row in result.workload)
+
+
+def test_estimated_hours_follow_the_team_rate() -> None:
+    ada = member('Ada')
+    logs = [WorkLog(
+        sprint_id=SPRINT.id, member_id=ada.id, title='a', story_points=10, hours_worked=20,
+    )]
+    story = issue('Ship it')
+
+    result = plan([ada], [story], logs=logs, proposals={
+        str(story.id): {'points': 5, 'assignee_id': str(ada.id), 'reason': 'x'},
+    })
+
+    assert result.hours_per_point == 2.0
+    assert result.assignments[0].estimated_hours == 10.0
+
+
+def test_a_team_with_no_members_plans_nothing_rather_than_crashing() -> None:
+    result = plan([], [issue('Orphan')])
+    assert result.assignments == []
+    assert len(result.unplanned) == 1
+
+
+def test_work_is_spread_by_proportion_not_by_spare_hours() -> None:
+    """A part-timer, or someone just back from leave, must not be starved.
+
+    Balancing on absolute spare hours always favours the largest capacity, so a
+    six-hour-a-day teammate never holds the biggest slack even while idle.
+    """
+    full = member('Full', hours=8)      # 80 hours
+    part = member('Part', hours=4)      # 40 hours
+    issues = [issue(f'Story {n}') for n in range(4)]   # 3 points each at 6h = 18h
+
+    result = plan([full, part], issues)
+    rows = {row.member_name: row for row in result.workload}
+
+    assert result.unplanned == []
+    assert rows['Part'].assigned_points > 0
+    # Both end up loaded to a similar proportion rather than a similar count.
+    assert abs(rows['Full'].utilization_percent - rows['Part'].utilization_percent) < 30
+    assert all(row.assigned_hours <= row.available_hours for row in result.workload)

@@ -20,15 +20,26 @@ def holiday_weekdays(sprint: Sprint, holidays: list[Holiday], member_id) -> int:
     return total
 
 
+def member_capacity(
+    sprint: Sprint, member: Member, holidays: list[Holiday]
+) -> tuple[int, int, float]:
+    """Working days, holiday days, and the hours left after leave.
+
+    The single definition of "how much time does this person actually have",
+    shared by the sprint summary and the assignment planner.
+    """
+    working_days = weekdays_between(sprint.start_date, sprint.end_date)
+    holiday_days = min(working_days, holiday_weekdays(sprint, holidays, member.id))
+    return working_days, holiday_days, (working_days - holiday_days) * member.capacity_hours_per_day
+
+
 def build_member_summary(
     sprint: Sprint,
     member: Member,
     holidays: list[Holiday],
     work_logs: list[WorkLog],
 ) -> MemberSprintSummary:
-    working_days = weekdays_between(sprint.start_date, sprint.end_date)
-    holiday_days = min(working_days, holiday_weekdays(sprint, holidays, member.id))
-    available_hours = (working_days - holiday_days) * member.capacity_hours_per_day
+    working_days, holiday_days, available_hours = member_capacity(sprint, member, holidays)
     member_logs = [log for log in work_logs if log.member_id == member.id]
     hours_worked = sum(log.hours_worked for log in member_logs)
     story_points = sum(log.story_points for log in member_logs)

@@ -7,11 +7,15 @@ from ..calculations import build_member_summary
 from ..dependencies import current_user, require_project_member, require_project_sprint
 from ..insights import build_burndown, build_signals
 from ..models import (
+    AssignmentPlan,
     Holiday,
     HolidayCreate,
     Issue,
     IssueCreate,
     IssueUpdate,
+    Member,
+    MemberUpdate,
+    PlanApply,
     Sprint,
     SprintCreate,
     SprintNarrative,
@@ -21,6 +25,7 @@ from ..models import (
     WorkStatus,
 )
 from ..narrator import narrate
+from ..planner import build_plan
 from ..store import store
 
 router = APIRouter(tags=["sprints"])
@@ -175,3 +180,74 @@ def update_project_issue(
     elif issue.status is not WorkStatus.DONE:
         issue.completed_on = None
     return store.save_issue(issue)
+
+
+@router.post("/projects/{project_id}/sprints/{sprint_id}/plan", response_model=AssignmentPlan)
+def plan_project_sprint(
+    project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> AssignmentPlan:
+    """Propose an owner and an estimate for every unassigned story in the sprint.
+
+    A preview: nothing is written. Work already assigned counts against its
+    owner's capacity first, so re-planning after a partial assignment fills the
+    gaps rather than starting over. Apply it with the endpoint below.
+    """
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    return build_plan(
+        sprint=sprint,
+        members=store.get_project_members(project),
+        holidays=store.get_project_holidays(project),
+        work_logs=store.get_project_work_logs(project),
+        issues=store.get_sprint_issues(sprint_id),
+        today=datetime.now(UTC).date(),
+    )
+
+
+@router.post(
+    "/projects/{project_id}/sprints/{sprint_id}/plan/apply", response_model=list[Issue]
+)
+def apply_project_sprint_plan(
+    project_id: UUID,
+    sprint_id: UUID,
+    payload: list[PlanApply],
+    user: dict[str, str] = Depends(current_user),
+) -> list[Issue]:
+    """Write an approved plan onto the issues.
+
+    Takes what the lead accepted rather than re-running the planner, so edits
+    made while reviewing are what get saved.
+    """
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    members = set(project.member_ids)
+    issues = {issue.id: issue for issue in store.get_sprint_issues(sprint_id)}
+    for row in payload:
+        if row.issue_id not in issues:
+            raise HTTPException(
+                status_code=404, detail=f"Issue {row.issue_id} is not in this sprint"
+            )
+        if row.assignee_id not in members:
+            raise HTTPException(status_code=400, detail="Assignee is not part of the project")
+    saved = []
+    for row in payload:
+        issue = issues[row.issue_id]
+        issue.assignee_id = row.assignee_id
+        issue.story_points = row.story_points
+        saved.append(store.save_issue(issue))
+    return saved
+
+
+@router.patch("/projects/{project_id}/members/{member_id}", response_model=Member)
+def update_project_member(
+    project_id: UUID,
+    member_id: UUID,
+    payload: MemberUpdate,
+    user: dict[str, str] = Depends(current_user),
+) -> Member:
+    """Set a teammate's daily hours and skills, which is what the planner reads."""
+    project = require_project_member(project_id, user)
+    member = store.members.get(member_id)
+    if not member or member_id not in project.member_ids:
+        raise HTTPException(status_code=404, detail="Member not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(member, field, value)
+    return store.add_member(member)
