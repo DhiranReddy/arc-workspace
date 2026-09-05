@@ -101,6 +101,7 @@ class Member(MemberCreate):
 
 class SprintCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    goal: str = Field(default="", max_length=200)
     start_date: date
     end_date: date
     committed_story_points: int = Field(gt=0)

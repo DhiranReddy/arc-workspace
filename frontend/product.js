@@ -21,150 +21,6 @@ const state = {
 };
 let syncInFlight = false;
 const colors = ['red', 'gold', 'blue', 'green'];
-const seedMembers = [
-  {
-    id: 'lead',
-    name: 'Alex Kim',
-    role: 'Project lead',
-    focus: 'Product + API',
-    capacity: 40,
-    color: 'red',
-  },
-  {
-    id: 'maya',
-    name: 'Maya Jones',
-    role: 'Engineer',
-    focus: 'Frontend systems',
-    capacity: 32,
-    color: 'gold',
-  },
-  {
-    id: 'ravi',
-    name: 'Ravi Shah',
-    role: 'Engineer',
-    focus: 'Data + platform',
-    capacity: 32,
-    color: 'blue',
-  },
-  {
-    id: 'sam',
-    name: 'Sam Lee',
-    role: 'QA lead',
-    focus: 'Quality + release',
-    capacity: 24,
-    color: 'green',
-  },
-];
-const seedSprints = [
-  {
-    id: 's6',
-    name: 'Sprint 06',
-    goal: 'Atlas launch',
-    start: '2026-09-07',
-    end: '2026-09-18',
-    commitment: 50,
-    status: 'Current',
-  },
-  {
-    id: 's5',
-    name: 'Sprint 05',
-    goal: 'Foundations',
-    start: '2026-08-24',
-    end: '2026-09-04',
-    commitment: 42,
-    status: 'Complete',
-  },
-  {
-    id: 's4',
-    name: 'Sprint 04',
-    goal: 'First pass',
-    start: '2026-08-10',
-    end: '2026-08-21',
-    commitment: 40,
-    status: 'Complete',
-  },
-  {
-    id: 's3',
-    name: 'Sprint 03',
-    goal: 'Discovery',
-    start: '2026-07-27',
-    end: '2026-08-07',
-    commitment: 35,
-    status: 'Complete',
-  },
-];
-const seedLogs = [
-  {
-    id: 'l1',
-    sprintId: 's6',
-    memberId: 'lead',
-    title: 'API foundations',
-    points: 13,
-    hours: 28,
-    date: '2026-09-11',
-  },
-  {
-    id: 'l2',
-    sprintId: 's6',
-    memberId: 'maya',
-    title: 'Sprint workspace',
-    points: 9,
-    hours: 24,
-    date: '2026-09-11',
-  },
-  {
-    id: 'l3',
-    sprintId: 's6',
-    memberId: 'ravi',
-    title: 'Capacity engine',
-    points: 8,
-    hours: 22,
-    date: '2026-09-11',
-  },
-  {
-    id: 'l4',
-    sprintId: 's6',
-    memberId: 'sam',
-    title: 'Release checks',
-    points: 4,
-    hours: 17,
-    date: '2026-09-11',
-  },
-];
-const seedIssues = [
-  {
-    id: 'i1',
-    title: 'Create sprint workspace',
-    type: 'Feature',
-    points: 8,
-    status: 'in_progress',
-    assignee: 'maya',
-  },
-  {
-    id: 'i2',
-    title: 'Capacity calculation API',
-    type: 'Story',
-    points: 5,
-    status: 'todo',
-    assignee: 'ravi',
-  },
-  {
-    id: 'i3',
-    title: 'QA release checklist',
-    type: 'Task',
-    points: 3,
-    status: 'done',
-    assignee: 'sam',
-  },
-  {
-    id: 'i4',
-    title: 'Invite flow polish',
-    type: 'Story',
-    points: 5,
-    status: 'todo',
-    assignee: 'lead',
-  },
-];
 const persist = () => {
   [
     'user',
@@ -230,39 +86,6 @@ const memberStats = (member, sprint = activeSprint()) => {
     available,
     utilization: available ? Math.round((hours / available) * 100) : 0,
   };
-};
-const ensureDemoData = () => {
-  if (state.user) {
-    if (!state.members.length) state.members = seedMembers;
-    state.members = state.members.map((member, index) => ({
-      ...member,
-      id: member.id || `member-${index + 1}`,
-      capacity: member.capacity || 40,
-    }));
-    if (!state.sprints.length) state.sprints = seedSprints;
-    const hasValidLogs = state.logs.some((log) =>
-      state.members.some((member) => member.id === log.memberId),
-    );
-    if (
-      !hasValidLogs ||
-      state.members.some((member) => !state.logs.some((log) => log.memberId === member.id))
-    )
-      state.logs = state.members.map((member, index) => ({
-        ...seedLogs[index % seedLogs.length],
-        id: uid('log'),
-        memberId: member.id,
-        sprintId: state.sprints[0].id,
-      }));
-    if (!state.issues.length) state.issues = seedIssues;
-    const validMemberIds = state.members.map((member) => member.id);
-    state.issues = state.issues.map((issue, index) => ({
-      ...issue,
-      assignee: validMemberIds.includes(issue.assignee)
-        ? issue.assignee
-        : validMemberIds[index % validMemberIds.length],
-    }));
-    persist();
-  }
 };
 const notify = (message) => {
   const toast = document.createElement('div');
@@ -354,7 +177,6 @@ const syncProjectsFromApi = async () => {
   }
 };
 const render = () => {
-  ensureDemoData();
   document.body.innerHTML = state.user
     ? state.inviteId
       ? invitationTemplate()
@@ -453,7 +275,7 @@ const sprintPanel = () =>
     .slice(0, 2)
     .map(
       (sprint) =>
-        `<div class="sprint-row"><strong>${html(sprint.name)} · ${html(sprint.goal)}</strong><span>${sprint.start.slice(5)} — ${sprint.end.slice(5)}</span><span>${pointsFor(sprint.id)} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
+        `<div class="sprint-row"><strong>${html(sprint.name)}${sprint.goal ? ` · ${html(sprint.goal)}` : ''}</strong><span>${sprint.start.slice(5)} — ${sprint.end.slice(5)}</span><span>${pointsFor(sprint.id)} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
     )
     .join('')}</div></section>`;
 const analytics = () =>
@@ -462,7 +284,7 @@ const analytics = () =>
     .reverse()
     .map(
       (sprint) =>
-        `<i class="bar" style="--height:${Math.max(10, Math.min(100, (pointsFor(sprint.id) / sprint.commitment) * 100))}%"></i>`,
+        `<i class="bar" style="--height:${sprint.commitment ? Math.max(10, Math.min(100, (pointsFor(sprint.id) / sprint.commitment) * 100)) : 10}%"></i>`,
     )
     .join('')}</div><div class="bar-labels">${state.sprints
     .slice()
@@ -477,7 +299,7 @@ const sprints = () =>
       .filter((sprint) => sprint.start.startsWith(String(state.year)))
       .map(
         (sprint) =>
-          `<div class="sprint-row"><strong>${html(sprint.name)} · ${html(sprint.goal)}</strong><span>${sprint.start} — ${sprint.end}</span><span>${pointsFor(sprint.id)} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
+          `<div class="sprint-row"><strong>${html(sprint.name)}${sprint.goal ? ` · ${html(sprint.goal)}` : ''}</strong><span>${sprint.start} — ${sprint.end}</span><span>${pointsFor(sprint.id)} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
       )
       .join('') || '<p class="subhead">No sprints recorded for this year yet.</p>'
   }</div></div>`;
