@@ -56,3 +56,36 @@ test('an invitation link renders the accept page instead of the workspace', asyn
 
   expect(document.querySelector('#accept-invite')).not.toBeNull();
 });
+
+test('signing out revokes the token and clears the cached workspace', async () => {
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
+  localStorage.setItem('aas_token', 'token');
+  localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
+  localStorage.setItem('aas_summary', JSON.stringify({ members: [], burndown: [] }));
+  globalThis.fetch.mockResolvedValue({ ok: true, status: 204, json: async () => null });
+  await freshShell();
+
+  document.querySelector('#logout').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(globalThis.fetch).toHaveBeenCalledWith(
+    '/auth/logout',
+    expect.objectContaining({ method: 'POST' }),
+  );
+  expect(localStorage.getItem('aas_token')).toBeNull();
+  expect(JSON.parse(localStorage.getItem('aas_summary'))).toBeNull();
+  expect(document.querySelector('#auth-form')).not.toBeNull();
+});
+
+test('signing out still ends the session when the revoke call fails', async () => {
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
+  localStorage.setItem('aas_token', 'token');
+  globalThis.fetch.mockRejectedValue(new Error('offline'));
+  await freshShell();
+
+  document.querySelector('#logout').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(localStorage.getItem('aas_token')).toBeNull();
+  expect(document.querySelector('#auth-form')).not.toBeNull();
+});

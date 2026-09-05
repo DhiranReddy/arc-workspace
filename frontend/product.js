@@ -2,7 +2,7 @@ import { html, notify, uid } from './modules/format.js';
 import { activeSprint, persist, record, state } from './modules/state.js';
 import { SYNCED, syncProjectFromApi, syncProjectsFromApi } from './modules/sync.js';
 import { appTemplate, authTemplate, invitationTemplate } from './modules/views.js';
-import { authRequest } from './modules/api.js';
+import { apiRequest, authRequest } from './modules/api.js';
 
 // The shell: renders the current state, wires the DOM to actions, and owns
 // the actions themselves.
@@ -155,9 +155,28 @@ const bind = () => {
       if (!state.project) modal('project');
       else commit();
     };
-  document.querySelector('#logout')?.addEventListener('click', () => {
+  document.querySelector('#logout')?.addEventListener('click', async () => {
+    // Revoke server-side first, while the token is still valid. If that fails
+    // the local session still ends -- a signed-out user must not stay signed in
+    // because the network did not cooperate.
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' }, state.token);
+    } catch {
+      /* The token expires on its own within the week. */
+    }
     state.user = null;
-    commit();
+    state.token = '';
+    state.project = null;
+    state.projects = [];
+    state.members = [];
+    state.sprints = [];
+    state.issues = [];
+    state.logs = [];
+    state.summary = null;
+    state.narrative = null;
+    state.activities = [];
+    persist();
+    render();
   });
   document.querySelectorAll('[data-view]').forEach(
     (button) =>

@@ -152,8 +152,9 @@ def build_signals(
                 level=SignalLevel.WATCH,
                 code="unassigned_work",
                 message=(
-                    f"{len(unassigned)} issues worth "
-                    f"{sum(issue.story_points for issue in unassigned)} points have no assignee."
+                    f"{len(unassigned)} issue{'s' if len(unassigned) > 1 else ''} worth "
+                    f"{sum(issue.story_points for issue in unassigned)} points "
+                    f"{'have' if len(unassigned) > 1 else 'has'} no assignee."
                 ),
             )
         )

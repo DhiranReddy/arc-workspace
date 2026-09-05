@@ -174,3 +174,11 @@ def test_risks_sort_above_watches_and_good_news() -> None:
     )
     levels = [signal.level for signal in signals]
     assert levels == sorted(levels, key=lambda level: ['risk', 'watch', 'good'].index(level.value))
+
+
+def test_unassigned_message_agrees_in_number() -> None:
+    one = build_signals(SPRINT, [member('Ada')], [issue(13)], [], SPRINT.end_date)
+    assert '1 issue worth 13 points has no assignee.' in [s.message for s in one]
+
+    two = build_signals(SPRINT, [member('Ada')], [issue(8), issue(5)], [], SPRINT.end_date)
+    assert '2 issues worth 13 points have no assignee.' in [s.message for s in two]
