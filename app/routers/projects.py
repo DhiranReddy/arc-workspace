@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse
 
+from ..config import FRONTEND
 from ..dependencies import current_user, require_project_member
 from ..emailer import send_invitation
 from ..models import Invitation, InvitationCreate, Member, Project, ProjectCreate
@@ -129,4 +130,4 @@ def accept_invitation(
 def invitation_page(invitation_id: UUID):
     if not store.get_invitation(invitation_id):
         raise HTTPException(status_code=404, detail="Invitation not found")
-    return FileResponse("frontend/index.html")
+    return FileResponse(FRONTEND / "index.html")

@@ -1,7 +1,11 @@
+from pathlib import Path
+
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PLACEHOLDER_SECRET = "replace-with-a-long-random-secret"
+# Resolved from this file, not the working directory, so the app runs from anywhere.
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
 
 class Settings(BaseSettings):
