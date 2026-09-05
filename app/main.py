@@ -6,6 +6,7 @@ from .config import settings
 from .routers.auth import router as auth_router
 from .routers.projects import router as projects_router
 from .routers.sprints import router as sprints_router
+from .store import MongoStore, store
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 app.mount("/static", StaticFiles(directory="frontend"), name="static")
@@ -21,4 +22,5 @@ def frontend():
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "database": "mongodb-configured" if settings.mongodb_url else "memory"}
+    # Reports the store that was actually built, not the one that was configured.
+    return {"status": "ok", "database": "mongodb" if isinstance(store, MongoStore) else "memory"}

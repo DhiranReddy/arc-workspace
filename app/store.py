@@ -1,7 +1,6 @@
 from uuid import UUID
 
 from pymongo import MongoClient
-from pymongo.errors import PyMongoError
 
 from .config import settings
 from .models import Holiday, Invitation, Issue, Member, Project, Sprint, WorkLog
@@ -217,12 +216,14 @@ class MongoStore(MemoryStore):
 
 
 def build_store() -> MemoryStore:
+    """Build the configured store.
+
+    A configured MONGODB_URL that cannot be reached is fatal on purpose: falling
+    back to memory would accept writes and lose them on the next restart.
+    """
     if not settings.mongodb_url:
         return MemoryStore()
-    try:
-        return MongoStore()
-    except PyMongoError:
-        return MemoryStore()
+    return MongoStore()
 
 
 store = build_store()
