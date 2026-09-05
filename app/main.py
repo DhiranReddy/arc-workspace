@@ -4,7 +4,6 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .routers.auth import router as auth_router
-from .routers.legacy import router as legacy_router
 from .routers.projects import router as projects_router
 from .routers.sprints import router as sprints_router
 
@@ -13,7 +12,6 @@ app.mount("/static", StaticFiles(directory="frontend"), name="static")
 app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(sprints_router)
-app.include_router(legacy_router)
 
 
 @app.get("/", include_in_schema=False)
