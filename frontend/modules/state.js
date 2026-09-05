@@ -15,6 +15,7 @@ export const state = {
   invites: storage('invites', []),
   issues: storage('issues', []),
   summary: storage('summary', null),
+  narrative: storage('narrative', null),
   activities: storage('activities', []),
   view: 'overview',
   year: 2026,
@@ -35,6 +36,7 @@ export const persist = () => {
     'invites',
     'issues',
     'summary',
+    'narrative',
     'activities',
   ].forEach((key) => localStorage.setItem(`aas_${key}`, JSON.stringify(state[key])));
   if (state.token) localStorage.setItem('aas_token', state.token);

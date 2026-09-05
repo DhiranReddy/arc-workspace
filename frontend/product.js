@@ -42,6 +42,17 @@ const render = () => {
     : authTemplate('signin');
   bind();
   restoreFocus(captured);
+};
+
+/**
+ * Data changed: cache it, repaint, and ask the API for the authoritative version.
+ *
+ * Use this after anything that mutates the workspace. Use render() alone when
+ * only the view changed -- a tab, a filter, a closed modal -- so switching tabs
+ * or typing in the search box does not refetch the whole workspace.
+ */
+const commit = () => {
+  commit();
   syncProjectsFromApi();
   syncProjectFromApi();
 };
@@ -67,9 +78,8 @@ const projectPicker = () => {
         state.members = [];
         state.sprints = [];
         state.issues = [];
-        persist();
         document.querySelector('#project-picker').remove();
-        render();
+        commit();
       }),
   );
 };
@@ -143,12 +153,11 @@ const bind = () => {
       };
       persist();
       if (!state.project) modal('project');
-      else render();
+      else commit();
     };
   document.querySelector('#logout')?.addEventListener('click', () => {
     state.user = null;
-    persist();
-    render();
+    commit();
   });
   document.querySelectorAll('[data-view]').forEach(
     (button) =>
@@ -163,6 +172,10 @@ const bind = () => {
   document.querySelector('#invite-team')?.addEventListener('click', () => modal('invite'));
   document.querySelector('#add-holiday')?.addEventListener('click', () => modal('holiday'));
   document.querySelector('#new-issue')?.addEventListener('click', () => modal('issue'));
+  document.querySelector('#refresh-narrative')?.addEventListener('click', (event) => {
+    event.target.textContent = 'reading…';
+    syncProjectFromApi();
+  });
   document.querySelector('#issue-search')?.addEventListener('input', (event) => {
     state.issueQuery = event.target.value;
     render();
@@ -266,8 +279,7 @@ const newSprint = async () => {
     });
   }
   record(`${state.user.name} started ${name}`, 'success');
-  persist();
-  render();
+  commit();
   notify(`${name} created. You are ready to plan.`);
 };
 document.addEventListener(
@@ -288,7 +300,7 @@ document.addEventListener(
       state.token = body.access_token;
       persist();
       if (!state.project) modal('project');
-      else render();
+      else commit();
     } catch (requestError) {
       error.textContent = requestError.message;
       button.disabled = false;
@@ -315,9 +327,8 @@ document.addEventListener(
       return;
     }
     state.project = await response.json();
-    persist();
     document.querySelector('#modal').remove();
-    render();
+    commit();
     notify(`${state.project.name} created. You are project lead.`);
   },
   true,
@@ -341,9 +352,8 @@ document.addEventListener(
       return;
     }
     state.invites.push(await response.json());
-    persist();
     document.querySelector('#modal').remove();
-    render();
+    commit();
     notify(`Invitation queued for ${data.email}.`);
   },
   true,
@@ -413,8 +423,7 @@ document.addEventListener(
       return;
     }
     issue.status = select.value;
-    persist();
-    render();
+    commit();
     notify('Issue status updated.');
   },
   true,
@@ -435,8 +444,7 @@ document.addEventListener(
     state.project = await response.json();
     state.inviteId = '';
     window.history.replaceState({}, '', '/');
-    persist();
-    render();
+    commit();
     notify('You joined the project.');
   },
   true,
@@ -452,3 +460,5 @@ document.addEventListener(
   true,
 );
 render();
+syncProjectsFromApi();
+syncProjectFromApi();

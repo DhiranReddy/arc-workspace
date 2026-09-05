@@ -35,11 +35,10 @@ export const stats = () => {
 };
 export const overview = () => {
   const sprint = activeSprint();
-  const points = pointsFor(sprint.id);
   const action = state.sprints.length
     ? '<button class="button dark" id="log-work">Log work <span>↗</span></button>'
     : '<button class="button dark" id="new-sprint">Create first sprint <span>↗</span></button>';
-  return `${head('Current sprint', 'See the full signal.', 'A shared view of your team’s sprint, changing as work gets logged.', action)}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Shipping rhythm</h2><p>Live work logs by day</p></div><span class="pill">${html(sprint.name)}</span></div><div class="chart">${[33, 49, 44, 67, 72, 86, 70, 85].map((height, index) => `<i class="bar ${index > 5 ? 'future' : ''}" style="--height:${Math.min(100, height + points - 34)}%"></i>`).join('')}</div><div class="bar-labels"><span>Mon 07</span><span>Wed 09</span><span>Fri 11</span><span>Tue 15</span><span>Wed 16</span></div></div><div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>${state.sprints.length ? (points >= sprint.commitment * 0.7 ? 'Momentum is healthy.' : 'A little focus will help.') : 'Your workspace is ready.'}</h2><p>${state.sprints.length ? `The team has shipped ${points} of ${sprint.commitment} points while using ${stats().match(/(\d+)% used/)?.[1] || 0}% of available capacity.` : 'Create your first sprint to begin turning capacity into a shared plan.'}</p><span class="refresh">Updated just now ↻</span></div></div>${teamPanel()}${sprintPanel()}${activityPanel()}`;
+  return `${head('Current sprint', 'See the full signal.', 'A shared view of your team\u2019s sprint, changing as work gets logged.', action)}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${insightPanel()}</div>${teamPanel()}${sprintPanel()}${activityPanel()}`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
@@ -141,3 +140,78 @@ export const work = () => {
 };
 export const viewTemplate = () =>
   (({ overview, work, analytics, sprints, calendar, team })[state.view] || overview)();
+
+/**
+ * The burndown the server computed, as an inline SVG.
+ *
+ * Points outstanding per working day against a straight ideal line. The actual
+ * line stops at today because the server sends null for days that have not
+ * happened, and drawing a guess there would be the same lie the old hardcoded
+ * bar chart told.
+ */
+export const burndownChart = () => {
+  const series = state.summary?.burndown || [];
+  if (series.length < 2) {
+    return '<p class="chart-empty">A burndown appears once the sprint has working days and a commitment.</p>';
+  }
+  const width = 560;
+  const height = 200;
+  const pad = { top: 12, right: 12, bottom: 26, left: 32 };
+  const ceiling = Math.max(...series.map((point) => point.ideal_remaining), 1);
+  const x = (index) =>
+    pad.left + (index * (width - pad.left - pad.right)) / Math.max(1, series.length - 1);
+  const y = (value) => pad.top + (1 - value / ceiling) * (height - pad.top - pad.bottom);
+  const path = (pick) =>
+    series
+      .map((point, index) => [index, pick(point)])
+      .filter(([, value]) => value !== null && value !== undefined)
+      .map(([index, value], position) => `${position ? 'L' : 'M'}${x(index)} ${y(value)}`)
+      .join(' ');
+
+  const elapsed = series.filter((point) => point.actual_remaining !== null);
+  const last = elapsed[elapsed.length - 1];
+  const label = (day) => day.slice(5).replace('-', '/');
+
+  return `<svg class="burndown" viewBox="0 0 ${width} ${height}" role="img" aria-label="Sprint burndown: ${
+    last ? `${last.actual_remaining} points remaining` : 'not started'
+  }">
+    <line class="axis" x1="${pad.left}" y1="${y(0)}" x2="${width - pad.right}" y2="${y(0)}" />
+    <text class="tick" x="${pad.left - 8}" y="${y(ceiling) + 4}">${Math.round(ceiling)}</text>
+    <text class="tick" x="${pad.left - 8}" y="${y(0) + 4}">0</text>
+    <path class="ideal" d="${path((point) => point.ideal_remaining)}" />
+    <path class="actual" d="${path((point) => point.actual_remaining)}" />
+    ${elapsed
+      .map(
+        (point, index) =>
+          `<circle class="dot" cx="${x(index)}" cy="${y(point.actual_remaining)}" r="3"><title>${point.day}: ${point.actual_remaining} points left</title></circle>`,
+      )
+      .join('')}
+    <text class="tick" x="${pad.left}" y="${height - 8}">${label(series[0].day)}</text>
+    <text class="tick end" x="${width - pad.right}" y="${height - 8}">${label(series[series.length - 1].day)}</text>
+  </svg>
+  <p class="chart-key"><b class="key-actual"></b> outstanding <b class="key-ideal"></b> ideal</p>`;
+};
+
+/** The written read on the sprint, with the signals it was written from. */
+export const insightPanel = () => {
+  const narrative = state.narrative;
+  if (!state.sprints.length) {
+    return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>Your workspace is ready.</h2><p>Create your first sprint to begin turning capacity into a shared plan.</p></div>`;
+  }
+  if (!narrative) {
+    return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>Reading the sprint…</h2><p>Gathering capacity, burndown, and board state.</p></div>`;
+  }
+  const signals = (narrative.signals || [])
+    .map(
+      (signal) =>
+        `<li class="signal ${signal.level}"><b>${signal.level}</b>${html(signal.message)}</li>`,
+    )
+    .join('');
+  return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>${html(narrative.headline)}</h2><p>${html(narrative.narrative)}</p>${
+    signals ? `<ul class="signals">${signals}</ul>` : ''
+  }<span class="refresh">${
+    narrative.generated_by === 'rules'
+      ? 'Written from your data'
+      : `Written by ${html(narrative.generated_by)}`
+  } · <button type="button" id="refresh-narrative">refresh ↻</button></span></div>`;
+};

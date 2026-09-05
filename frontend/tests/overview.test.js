@@ -1,0 +1,132 @@
+/** The overview panel: a burndown drawn from server data, and the narrative. */
+import { beforeEach, expect, test, vi } from 'vitest';
+
+const SUMMARY = {
+  members: [
+    {
+      member_id: 'u1',
+      member_name: 'Ada',
+      available_hours: 80,
+      hours_worked: 40,
+      story_points_completed: 8,
+      utilization_percent: 50,
+      holiday_days: 0,
+    },
+  ],
+  burndown: [
+    { day: '2026-09-07', ideal_remaining: 20, actual_remaining: 20 },
+    { day: '2026-09-08', ideal_remaining: 15, actual_remaining: 17 },
+    { day: '2026-09-09', ideal_remaining: 10, actual_remaining: 12 },
+    { day: '2026-09-10', ideal_remaining: 5, actual_remaining: null },
+    { day: '2026-09-11', ideal_remaining: 0, actual_remaining: null },
+  ],
+};
+
+const NARRATIVE = {
+  headline: 'Needs attention',
+  narrative: 'The team is two points behind the line.',
+  signals: [
+    { level: 'risk', code: 'behind_pace', message: 'Burndown is 2 points behind.' },
+    { level: 'watch', code: 'unassigned_work', message: '1 issue has no assignee.' },
+  ],
+  generated_by: 'claude-opus-5',
+};
+
+const seed = (extra = {}) => {
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
+  localStorage.setItem('aas_token', 'token');
+  localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
+  localStorage.setItem(
+    'aas_sprints',
+    JSON.stringify([
+      {
+        id: 's1',
+        name: 'Sprint 06',
+        commitment: 20,
+        status: 'Current',
+        start: '2026-09-07',
+        end: '2026-09-11',
+      },
+    ]),
+  );
+  localStorage.setItem('aas_members', JSON.stringify([{ id: 'u1', name: 'Ada', focus: 'API' }]));
+  for (const [key, value] of Object.entries(extra)) {
+    localStorage.setItem(`aas_${key}`, JSON.stringify(value));
+  }
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  document.body.innerHTML = '';
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: false,
+    status: 401,
+    json: async () => ({}),
+  });
+});
+
+test('the burndown is drawn from the server series, not invented', async () => {
+  seed({ summary: SUMMARY });
+  vi.resetModules();
+  await import('../product.js');
+
+  const chart = document.querySelector('svg.burndown');
+  expect(chart).not.toBeNull();
+  // Ideal is dashed across all five days; actual stops at the three elapsed ones.
+  expect(chart.querySelectorAll('circle.dot')).toHaveLength(3);
+  expect(chart.querySelector('path.actual').getAttribute('d').split('L')).toHaveLength(3);
+  expect(chart.querySelector('path.ideal').getAttribute('d').split('L')).toHaveLength(5);
+  expect(chart.textContent).toContain('09/07');
+  expect(chart.textContent).toContain('09/11');
+});
+
+test('a sprint with no burndown says so instead of drawing a flat line', async () => {
+  seed({ summary: { ...SUMMARY, burndown: [] } });
+  vi.resetModules();
+  await import('../product.js');
+
+  expect(document.querySelector('svg.burndown')).toBeNull();
+  expect(document.querySelector('.chart-empty')).not.toBeNull();
+});
+
+test('the narrative and its signals render, attributed to their source', async () => {
+  seed({ summary: SUMMARY, narrative: NARRATIVE });
+  vi.resetModules();
+  await import('../product.js');
+
+  const panel = document.querySelector('.panel.insight');
+  expect(panel.textContent).toContain('Needs attention');
+  expect(panel.textContent).toContain('two points behind the line');
+  expect(panel.textContent).toContain('Written by claude-opus-5');
+  const levels = [...panel.querySelectorAll('.signal')].map((el) => el.className);
+  expect(levels).toEqual(['signal risk', 'signal watch']);
+});
+
+test('a rule-written narrative is labelled as coming from the data', async () => {
+  seed({ summary: SUMMARY, narrative: { ...NARRATIVE, generated_by: 'rules' } });
+  vi.resetModules();
+  await import('../product.js');
+
+  expect(document.querySelector('.panel.insight').textContent).toContain('Written from your data');
+});
+
+test('a hostile sprint name cannot inject markup', async () => {
+  seed({
+    sprints: [
+      {
+        id: 's1',
+        name: '<img src=x onerror=alert(1)>',
+        commitment: 20,
+        status: 'Current',
+        start: '2026-09-07',
+        end: '2026-09-11',
+      },
+    ],
+    summary: SUMMARY,
+  });
+  vi.resetModules();
+  await import('../product.js');
+
+  expect(document.querySelector('img')).toBeNull();
+  expect(document.body.textContent).toContain('<img src=x onerror=alert(1)>');
+});

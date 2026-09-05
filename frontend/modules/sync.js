@@ -46,6 +46,7 @@ export const syncProjectFromApi = async () => {
       }));
       state.issues = [];
       state.summary = null;
+      state.narrative = null;
       if (state.sprints.length) {
         const current = state.sprints[0];
         const issues = await get(`/sprints/${current.id}/issues`);
@@ -58,6 +59,7 @@ export const syncProjectFromApi = async () => {
           assignee: issue.assignee_id,
         }));
         state.summary = await get(`/sprints/${current.id}/summary`);
+        state.narrative = await get(`/sprints/${current.id}/narrative`);
       }
       persist();
       announce();

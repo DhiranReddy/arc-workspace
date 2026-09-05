@@ -329,3 +329,114 @@
     min-width: 130px;
   }
 }
+
+/* Burndown chart --------------------------------------------------------- */
+.burndown {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.burndown .axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.burndown .ideal {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.burndown .actual {
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.burndown .dot {
+  fill: var(--red);
+}
+.burndown .tick {
+  fill: var(--muted);
+  font: 10px var(--sans);
+  text-anchor: middle;
+}
+.burndown .tick.end {
+  text-anchor: end;
+}
+.chart-key {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.chart-key b {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.chart-key .key-actual {
+  border-top: 2.5px solid var(--red);
+}
+.chart-key .key-ideal {
+  border-top: 1.5px dashed var(--muted);
+}
+.chart-empty {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 24px 0;
+}
+
+/* Sprint signals --------------------------------------------------------- */
+.signals {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+.signal {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.signal b {
+  flex: none;
+  min-width: 44px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--white);
+}
+.signal.risk b {
+  background: var(--red);
+}
+.signal.watch b {
+  background: var(--yellow);
+  color: var(--ink);
+}
+.signal.good b {
+  background: var(--green);
+}
+.insight .refresh button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
