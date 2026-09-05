@@ -1,0 +1,185 @@
+from datetime import UTC, datetime, timedelta
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.store import store
+
+
+def setup_function() -> None:
+    store.users.clear()
+    store.projects.clear()
+    store.invitations.clear()
+
+
+def auth(client: TestClient, name: str, email: str) -> tuple[dict, str]:
+    response = client.post(
+        '/auth/signup',
+        json={'name': name, 'email': email, 'password': 'correct horse battery staple'},
+    )
+    body = response.json()
+    return body['user'], body['access_token']
+
+
+def test_project_creator_owns_project_and_can_invite() -> None:
+    client = TestClient(app)
+    owner, owner_token = auth(client, 'Owner One', 'owner@example.com')
+    other, other_token = auth(client, 'Other Two', 'other@example.com')
+    owner_headers = {'Authorization': f'Bearer {owner_token}'}
+    other_headers = {'Authorization': f'Bearer {other_token}'}
+
+    created = client.post('/projects', headers=owner_headers, json={'name': 'Atlas', 'key': 'atl'})
+    assert created.status_code == 201
+    project = created.json()
+    assert project['owner_id'] == owner['id']
+    assert project['member_ids'] == [owner['id']]
+    assert client.get('/projects', headers=owner_headers).json()[0]['id'] == project['id']
+    members = client.get(f"/projects/{project['id']}/members", headers=owner_headers)
+    assert members.status_code == 200
+    assert members.json()[0]['email'] == owner['email']
+
+    invitation = client.post(
+        f"/projects/{project['id']}/invitations",
+        headers=owner_headers,
+        json={'email': 'other@example.com'},
+    )
+    assert invitation.status_code == 201
+    assert invitation.json()['status'] == 'pending'
+    assert invitation.json()['acceptance_path'].startswith('/invitations/')
+    invitation_id = invitation.json()['id']
+    accepted = client.post(
+        f'/invitations/{invitation_id}/accept', headers=other_headers
+    )
+    assert accepted.status_code == 200
+    assert other['id'] in accepted.json()['member_ids']
+    project_members = client.get(
+        f"/projects/{project['id']}/members", headers=other_headers
+    ).json()
+    assert {member['email'] for member in project_members} == {
+        'owner@example.com',
+        'other@example.com',
+    }
+    assert client.post(
+        f'/invitations/{invitation_id}/accept', headers=other_headers
+    ).status_code == 200
+    assert client.post(
+        f"/projects/{project['id']}/invitations",
+        headers=other_headers,
+        json={'email': 'intruder@example.com'},
+    ).status_code == 404
+
+
+def test_owner_can_list_and_cancel_invitation() -> None:
+    client = TestClient(app)
+    _, token = auth(client, 'Owner', 'cancel-owner@example.com')
+    headers = {'Authorization': f'Bearer {token}'}
+    project = client.post(
+        '/projects', headers=headers, json={'name': 'Cancel', 'key': 'CAN'}
+    ).json()
+    invitation = client.post(
+        f"/projects/{project['id']}/invitations",
+        headers=headers,
+        json={'email': 'cancel@example.com'},
+    ).json()
+
+    listed = client.get(f"/projects/{project['id']}/invitations", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]['id'] == invitation['id']
+    assert client.delete(
+        f"/projects/{project['id']}/invitations/{invitation['id']}", headers=headers
+    ).status_code == 204
+    assert client.get(f"/projects/{project['id']}/invitations", headers=headers).json() == []
+
+
+def test_expired_invitation_cannot_be_accepted() -> None:
+    client = TestClient(app)
+    _, owner_token = auth(client, 'Owner', 'expiry-owner@example.com')
+    _, member_token = auth(client, 'Member', 'expiry-member@example.com')
+    owner_headers = {'Authorization': f'Bearer {owner_token}'}
+    member_headers = {'Authorization': f'Bearer {member_token}'}
+    project = client.post(
+        '/projects', headers=owner_headers, json={'name': 'Expiry', 'key': 'EXP'}
+    ).json()
+    invitation = client.post(
+        f"/projects/{project['id']}/invitations",
+        headers=owner_headers,
+        json={'email': 'expiry-member@example.com'},
+    ).json()
+    store.invitations[next(iter(store.invitations))].expires_at = (
+        datetime.now(UTC) - timedelta(minutes=1)
+    )
+    response = client.post(f"/invitations/{invitation['id']}/accept", headers=member_headers)
+    assert response.status_code == 410
+
+
+def test_project_member_can_create_and_list_project_sprints() -> None:
+    client = TestClient(app)
+    _, token = auth(client, 'Sprint Owner', 'sprint-owner@example.com')
+    headers = {'Authorization': f'Bearer {token}'}
+    project = client.post('/projects', headers=headers, json={'name': 'Orbit', 'key': 'ORB'}).json()
+
+    created = client.post(
+        f"/projects/{project['id']}/sprints",
+        headers=headers,
+        json={
+            'name': 'Sprint 01',
+            'start_date': '2026-09-07',
+            'end_date': '2026-09-18',
+            'committed_story_points': 20,
+        },
+    )
+
+    assert created.status_code == 201
+    assert created.json()['project_id'] == project['id']
+    listed = client.get(f"/projects/{project['id']}/sprints", headers=headers)
+    assert listed.json()[0]['name'] == 'Sprint 01'
+
+    sprint_id = created.json()['id']
+    owner_id = project['owner_id']
+    holiday = client.post(
+        f"/projects/{project['id']}/holidays",
+        headers=headers,
+        json={
+            'member_id': owner_id,
+            'start_date': '2026-09-10',
+            'end_date': '2026-09-11',
+        },
+    )
+    assert holiday.status_code == 201
+    work_log = client.post(
+        f"/projects/{project['id']}/work-logs",
+        headers=headers,
+        json={
+            'sprint_id': sprint_id,
+            'member_id': owner_id,
+            'title': 'Project API',
+            'story_points': 5,
+            'hours_worked': 12,
+        },
+    )
+    assert work_log.status_code == 201
+    summary = client.get(
+        f"/projects/{project['id']}/sprints/{sprint_id}/summary",
+        headers=headers,
+    )
+    assert summary.status_code == 200
+    assert summary.json()['completed_story_points'] == 5
+
+    issue = client.post(
+        f"/projects/{project['id']}/issues",
+        headers=headers,
+        json={
+            'sprint_id': sprint_id,
+            'title': 'Project issue',
+            'story_points': 3,
+            'assignee_id': owner_id,
+        },
+    )
+    assert issue.status_code == 201
+    updated_issue = client.patch(
+        f"/projects/{project['id']}/issues/{issue.json()['id']}",
+        headers=headers,
+        json={'status': 'done'},
+    )
+    assert updated_issue.status_code == 200
+    assert updated_issue.json()['status'] == 'done'
