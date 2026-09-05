@@ -2,7 +2,11 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
+
+# Scrum sprints run one to four weeks. The cap is generous, but bounded: every
+# summary walks the sprint day by day for each member.
+MAX_SPRINT_DAYS = 90
 
 
 class WorkStatus(StrEnum):
@@ -40,19 +44,19 @@ class IssueUpdate(BaseModel):
 
 class UserCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    email: str = Field(min_length=3, max_length=200)
+    email: EmailStr
     password: str = Field(min_length=8, max_length=200)
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=200)
+    email: EmailStr
     password: str = Field(min_length=8, max_length=200)
 
 
 class UserPublic(BaseModel):
     id: UUID
     name: str
-    email: str
+    email: EmailStr
 
 
 class ProjectCreate(BaseModel):
@@ -67,7 +71,7 @@ class Project(ProjectCreate):
 
 
 class InvitationCreate(BaseModel):
-    email: str = Field(min_length=3, max_length=200)
+    email: EmailStr
 
 
 class Invitation(InvitationCreate):
@@ -87,7 +91,7 @@ class AuthResponse(BaseModel):
 
 class MemberCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    email: str = Field(min_length=3, max_length=200)
+    email: EmailStr
     capacity_hours_per_day: float = Field(default=8, gt=0, le=24)
 
 
@@ -100,6 +104,14 @@ class SprintCreate(BaseModel):
     start_date: date
     end_date: date
     committed_story_points: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def check_dates(self) -> "SprintCreate":
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date")
+        if (self.end_date - self.start_date).days + 1 > MAX_SPRINT_DAYS:
+            raise ValueError(f"a sprint may not run longer than {MAX_SPRINT_DAYS} days")
+        return self
 
 
 class Sprint(SprintCreate):
@@ -115,6 +127,12 @@ class HolidayCreate(BaseModel):
     start_date: date
     end_date: date
     reason: str = Field(default="Holiday", max_length=120)
+
+    @model_validator(mode="after")
+    def check_dates(self) -> "HolidayCreate":
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date")
+        return self
 
 
 class Holiday(HolidayCreate):

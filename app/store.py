@@ -85,6 +85,16 @@ class MemoryStore:
     def get_project(self, project_id: UUID) -> Project | None:
         return self.projects.get(project_id)
 
+    def find_project_by_key(self, owner_id: UUID, key: str) -> Project | None:
+        return next(
+            (
+                project
+                for project in self.projects.values()
+                if project.owner_id == owner_id and project.key == key
+            ),
+            None,
+        )
+
     def get_user_projects(self, user_id: UUID) -> list[Project]:
         return [
             project

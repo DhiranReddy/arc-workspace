@@ -18,10 +18,13 @@ def create_project(
     user: dict[str, str] = Depends(current_user),
 ) -> Project:
     user_id = UUID(user["id"])
+    key = payload.key.upper()
+    if store.find_project_by_key(user_id, key):
+        raise HTTPException(status_code=409, detail=f"You already have a project with key {key}")
     store.add_member(Member(id=user_id, name=user["name"], email=user["email"]))
     project = Project(
         name=payload.name,
-        key=payload.key.upper(),
+        key=key,
         owner_id=user_id,
         member_ids=[user_id],
     )
@@ -55,7 +58,7 @@ def invite_to_project(
     invitation = Invitation(
         project_id=project_id,
         invited_by=user_id,
-        email=payload.email.lower(),
+        email=payload.email.lower().strip(),
         acceptance_path="",
     )
     invitation.acceptance_path = f"/invitations/{invitation.id}/accept"

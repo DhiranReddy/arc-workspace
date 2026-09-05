@@ -26,8 +26,6 @@ def create_project_sprint(
     project_id: UUID, payload: SprintCreate, user: dict[str, str] = Depends(current_user)
 ) -> Sprint:
     require_project_member(project_id, user)
-    if payload.end_date < payload.start_date:
-        raise HTTPException(status_code=400, detail="end_date must be on or after start_date")
     return store.add_sprint(Sprint(project_id=project_id, **payload.model_dump()))
 
 
@@ -44,8 +42,6 @@ def create_project_holiday(
     project_id: UUID, payload: HolidayCreate, user: dict[str, str] = Depends(current_user)
 ) -> Holiday:
     project = require_project_member(project_id, user)
-    if payload.end_date < payload.start_date:
-        raise HTTPException(status_code=400, detail="end_date must be on or after start_date")
     if payload.member_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Member is not part of the project")
     return store.add_holiday(Holiday(**payload.model_dump()))
