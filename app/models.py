@@ -61,6 +61,15 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordReset(BaseModel):
+    token: str = Field(min_length=1, max_length=2000)
+    password: str = Field(min_length=8, max_length=200)
+
+
 class UserPublic(BaseModel):
     id: UUID
     name: str

@@ -48,6 +48,46 @@ def _encode(value: dict[str, str]) -> str:
     return f"{payload.decode()}.{base64.urlsafe_b64encode(signature).decode().rstrip('=')}"
 
 
+def _fingerprint(password_hash: str) -> str:
+    """A short digest of the stored password hash.
+
+    Binding a reset token to this makes it single-use for free: the moment the
+    password changes the hash changes, the fingerprint stops matching, and the
+    token is dead. No table of spent tokens to store or expire.
+    """
+    return hashlib.sha256(password_hash.encode()).hexdigest()[:16]
+
+
+def create_reset_token(user: dict[str, str], minutes: int = 60) -> str:
+    expires = datetime.now(UTC) + timedelta(minutes=minutes)
+    return _encode(
+        {
+            "sub": user["id"],
+            "exp": str(int(expires.timestamp())),
+            "purpose": "reset",
+            "fp": _fingerprint(user["password_hash"]),
+        }
+    )
+
+
+def decode_reset_token(token: str, lookup) -> dict[str, str] | None:
+    """The user this token resets, or None if it is invalid, expired or spent.
+
+    `lookup` takes a UUID and returns the stored user, so this stays unaware of
+    the store.
+    """
+    data = _verified_payload(token)
+    if not data or data.get("purpose") != "reset":
+        return None
+    try:
+        user = lookup(UUID(data["sub"]))
+    except (KeyError, ValueError):
+        return None
+    if not user or data.get("fp") != _fingerprint(user["password_hash"]):
+        return None
+    return user
+
+
 def create_access_token(user_id: UUID, token_version: str = "1") -> str:
     expires = datetime.now(UTC) + timedelta(days=7)
     return _encode(
@@ -55,12 +95,8 @@ def create_access_token(user_id: UUID, token_version: str = "1") -> str:
     )
 
 
-def decode_access_token(token: str) -> tuple[UUID, str] | None:
-    """Returns the user id and the token version it was signed with, or None.
-
-    The version is what makes revocation possible: bumping a user's stored
-    version invalidates every token already issued to them.
-    """
+def _verified_payload(token: str) -> dict[str, str] | None:
+    """Signature and expiry check, shared by every kind of token we issue."""
     try:
         payload_text, signature_text = token.split(".", 1)
         payload = payload_text.encode()
@@ -71,6 +107,21 @@ def decode_access_token(token: str) -> tuple[UUID, str] | None:
         data = json.loads(base64.urlsafe_b64decode(payload + b"===").decode())
         if int(data["exp"]) < int(datetime.now(UTC).timestamp()):
             return None
-        return UUID(data["sub"]), data.get("ver", "1")
+        return data
     except (KeyError, ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def decode_access_token(token: str) -> tuple[UUID, str] | None:
+    """Returns the user id and the token version it was signed with, or None.
+
+    The version is what makes revocation possible: bumping a user's stored
+    version invalidates every token already issued to them.
+    """
+    data = _verified_payload(token)
+    if not data or data.get("purpose"):
+        return None  # A reset token is not a session.
+    try:
+        return UUID(data["sub"]), data.get("ver", "1")
+    except (KeyError, ValueError):
         return None

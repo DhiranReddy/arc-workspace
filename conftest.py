@@ -9,6 +9,7 @@ os.environ["MONGODB_URL"] = ""
 
 import pytest  # noqa: E402
 
+from app import ratelimit  # noqa: E402
 from app.store import store  # noqa: E402
 
 
@@ -19,6 +20,7 @@ def reset_store() -> None:
     Every collection is cleared, rather than the subset each test file happened to
     remember, which is what made the suite order-dependent.
     """
+    ratelimit.reset()
     for collection in vars(store).values():
         if isinstance(collection, dict):
             collection.clear()

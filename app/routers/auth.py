@@ -1,10 +1,25 @@
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
-from ..auth import create_access_token, hash_password, verify_password
+from .. import ratelimit
+from ..auth import (
+    create_access_token,
+    create_reset_token,
+    decode_reset_token,
+    hash_password,
+    verify_password,
+)
 from ..dependencies import current_user
-from ..models import AuthResponse, LoginRequest, UserCreate, UserPublic
+from ..emailer import send_password_reset
+from ..models import (
+    AuthResponse,
+    LoginRequest,
+    PasswordReset,
+    PasswordResetRequest,
+    UserCreate,
+    UserPublic,
+)
 from ..store import store
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -19,7 +34,8 @@ def public_user(user: dict[str, str]) -> UserPublic:
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=201)
-def signup(payload: UserCreate) -> AuthResponse:
+def signup(payload: UserCreate, request: Request) -> AuthResponse:
+    ratelimit.check(ratelimit.client_key(request, "signup"), limit=5, window_seconds=3600)
     email = payload.email.lower().strip()
     if store.find_user_by_email(email):
         raise HTTPException(status_code=409, detail="An account with this email already exists")
@@ -35,10 +51,51 @@ def signup(payload: UserCreate) -> AuthResponse:
 
 
 @router.post("/login", response_model=AuthResponse)
-def login(payload: LoginRequest) -> AuthResponse:
-    user = store.find_user_by_email(payload.email.lower().strip())
+def login(payload: LoginRequest, request: Request) -> AuthResponse:
+    email = payload.email.lower().strip()
+    # Keyed on the account as well as the address, so one attacker on a shared
+    # network cannot lock everyone else out of their own account.
+    ratelimit.check(ratelimit.client_key(request, "login", email), limit=10, window_seconds=900)
+    user = store.find_user_by_email(email)
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    return AuthResponse(access_token=_token_for(user), user=public_user(user))
+
+
+@router.post("/forgot-password", status_code=202)
+def forgot_password(
+    payload: PasswordResetRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict[str, str]:
+    """Send a reset link, if that address has an account.
+
+    Always answers the same way. Saying whether an address is registered turns
+    this into a way to enumerate a customer list.
+    """
+    email = payload.email.lower().strip()
+    ratelimit.check(ratelimit.client_key(request, "forgot", email), limit=5, window_seconds=3600)
+    user = store.find_user_by_email(email)
+    if user:
+        token = create_reset_token(user)
+        background_tasks.add_task(
+            send_password_reset, user["email"], user["name"], f"/reset-password?token={token}"
+        )
+    return {"status": "If that address has an account, a reset link is on its way."}
+
+
+@router.post("/reset-password", response_model=AuthResponse)
+def reset_password(payload: PasswordReset, request: Request) -> AuthResponse:
+    """Set a new password and sign every existing session out.
+
+    Bumping the token version is the point: whoever prompted the reset should
+    not still be holding a working session afterwards.
+    """
+    ratelimit.check(ratelimit.client_key(request, "reset"), limit=10, window_seconds=900)
+    user = decode_reset_token(payload.token, store.get_user)
+    if not user:
+        raise HTTPException(status_code=400, detail="That reset link is invalid or has expired")
+    user["password_hash"] = hash_password(payload.password)
+    user["token_version"] = str(int(user.get("token_version", "1")) + 1)
+    store.add_user(user)
     return AuthResponse(access_token=_token_for(user), user=public_user(user))
 
 
