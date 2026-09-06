@@ -231,16 +231,63 @@ export const analytics = () => {
     </div>`;
 };
 
-export const sprints = () =>
-  `${head('Sprints', 'Sprint history', 'Commitments and delivery across every sprint.', '<button class="button dark" id="new-sprint">+ New sprint</button>')}<div class="panel"><div class="panel-head"><div><h2>${state.year} sprint history</h2><p>${state.sprints.filter((sprint) => sprint.start.startsWith(String(state.year))).length} sprints in this workspace</p></div><div><button class="outline button" id="prev-year">←</button> <button class="outline button" id="next-year">→</button></div></div><div class="sprint-list">${
-    state.sprints
-      .filter((sprint) => sprint.start.startsWith(String(state.year)))
-      .map(
-        (sprint) =>
-          `<div class="sprint-row"><strong>${html(sprint.name)}${sprint.goal ? ` · ${html(sprint.goal)}` : ''}</strong><span>${sprint.start} — ${sprint.end}</span><span>${pointsFor(sprint.id)} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
-      )
-      .join('') || '<p class="subhead">No sprints recorded for this year yet.</p>'
-  }</div></div>`;
+export const sprints = () => {
+  const inYear = state.sprints
+    .filter((sprint) => (sprint.start || '').startsWith(String(state.year)))
+    .sort((a, b) => (b.start || '').localeCompare(a.start || ''));
+  const current = activeSprint();
+
+  const row = (sprint) => {
+    const stories = state.issues.filter((issue) => issue.sprintId === sprint.id);
+    const delivered = stories
+      .filter((issue) => issue.status === 'done')
+      .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+    const open = stories.length - stories.filter((issue) => issue.status === 'done').length;
+    const share = sprint.commitment
+      ? Math.min(100, Math.round((delivered / sprint.commitment) * 100))
+      : 0;
+    const closed = Boolean(sprint.closed_at);
+    const isCurrent = sprint.id === current.id && !closed;
+    return `<article class="sprint-card${isCurrent ? ' current' : ''}${closed ? ' closed' : ''}">
+      <div class="sprint-card-head">
+        <div>
+          <h3>${html(sprint.name)}</h3>
+          <p>${sprint.goal ? html(sprint.goal) : 'No goal set'}</p>
+        </div>
+        <span class="pill${isCurrent ? ' marked' : ''}">${html(sprint.status)}</span>
+      </div>
+      <div class="sprint-figures">
+        <span><b>${delivered}</b> of ${sprint.commitment} pts</span>
+        <span>${html(sprint.start)} → ${html(sprint.end)}</span>
+        <span>${open} open ${open === 1 ? 'story' : 'stories'}</span>
+      </div>
+      <div class="meter"><i style="width:${share}%"></i></div>
+      ${
+        closed
+          ? '<p class="sprint-note">Closed. Kept as history.</p>'
+          : `<div class="sprint-card-actions">
+              <button class="button outline" data-edit-sprint="${sprint.id}">Edit</button>
+              <button class="button outline" data-close-sprint="${sprint.id}">Close sprint</button>
+              ${stories.length ? '' : `<button class="button outline danger" data-delete-sprint="${sprint.id}">Delete</button>`}
+            </div>`
+      }
+    </article>`;
+  };
+
+  return `${head('Sprints', 'Sprint history', 'Every sprint this team has run, and how each one landed.', '<button class="button dark" id="new-sprint">+ New sprint</button>')}
+    <div class="year-nav">
+      <button class="button outline" id="prev-year" aria-label="Previous year">←</button>
+      <strong>${state.year}</strong>
+      <button class="button outline" id="next-year" aria-label="Next year">→</button>
+      <span>${inYear.length} ${inYear.length === 1 ? 'sprint' : 'sprints'}</span>
+    </div>
+    ${
+      inYear.length
+        ? `<div class="sprint-grid">${inYear.map(row).join('')}</div>`
+        : '<div class="chart-empty">No sprints ran in ' + state.year + '.</div>'
+    }`;
+};
+
 export const calendar = () => {
   const cursor = new Date(`${state.month}-01T12:00:00`);
   const year = cursor.getFullYear();

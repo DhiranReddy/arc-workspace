@@ -1,4 +1,4 @@
-import { html, notify, uid } from './modules/format.js';
+import { html, notify, paintToasts, uid } from './modules/format.js';
 import { activeSprint, persist, record, state } from './modules/state.js';
 import { SYNCED, syncProjectFromApi, syncProjectsFromApi } from './modules/sync.js';
 import { appTemplate, authTemplate, invitationTemplate } from './modules/views.js';
@@ -43,6 +43,7 @@ const render = () => {
     : authTemplate('signin');
   bind();
   restoreFocus(captured);
+  paintToasts(); // The rewrite above removed them.
 };
 
 /**
@@ -271,6 +272,68 @@ const MODALS = {
       return 'Story added to the sprint.';
     },
   },
+  closeSprint: {
+    eyebrow: 'End of sprint',
+    title: 'Close this sprint',
+    blurb: 'Unfinished stories move where you send them, or stay put and are reported.',
+    submit: 'Close it',
+    fields: (options = {}) => {
+      // Only sprints still to come. Carrying work backwards into one that has
+      // already ended would rewrite history rather than reschedule the work.
+      const today = new Date().toISOString().slice(0, 10);
+      const others = state.sprints.filter(
+        (sprint) =>
+          sprint.id !== options.sprintId &&
+          !sprint.closed_at &&
+          (!sprint.end || sprint.end >= today),
+      );
+      return `
+      <label>Move unfinished work to<select name="carry_over_to">
+        <option value="">Leave it where it is</option>
+        ${others.map((sprint) => `<option value="${sprint.id}">${html(sprint.name)}</option>`).join('')}
+      </select></label>`;
+    },
+    run: async (data, options) => {
+      const report = await apiRequest(
+        `/projects/${state.project.id}/sprints/${options.sprintId}/close`,
+        { method: 'POST', body: JSON.stringify({ carry_over_to: data.carry_over_to || null }) },
+        state.token,
+      );
+      record(`${state.user.name} closed ${report.sprint.name}`, 'success');
+      return report.carried_story_points
+        ? `Closed. ${report.delivered_story_points} pts delivered, ${report.carried_story_points} carried${report.carried_to ? ` to ${report.carried_to}` : ' over'}.`
+        : `Closed with all ${report.delivered_story_points} points delivered.`;
+    },
+  },
+  editSprint: {
+    eyebrow: 'Sprint',
+    title: 'Edit this sprint',
+    blurb: 'Dates, goal and commitment.',
+    submit: 'Save',
+    fields: (options = {}) => {
+      const sprint = state.sprints.find((item) => item.id === options.sprintId) || {};
+      return `
+      <label>Name<input name="name" required value="${html(sprint.name || '')}" /></label>
+      <label>Goal<input name="goal" maxlength="200" value="${html(sprint.goal || '')}" /></label>
+      <label>First day<input name="start_date" type="date" required value="${sprint.start || ''}" /></label>
+      <label>Last day<input name="end_date" type="date" required value="${sprint.end || ''}" /></label>
+      <label>Committed points<input name="committed_story_points" type="number" min="1" required value="${sprint.commitment || 20}" /></label>`;
+    },
+    run: async (data, options) => {
+      await apiRequest(
+        `/projects/${state.project.id}/sprints/${options.sprintId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            ...data,
+            committed_story_points: Number(data.committed_story_points),
+          }),
+        },
+        state.token,
+      );
+      return 'Sprint updated.';
+    },
+  },
   invite: {
     eyebrow: 'Grow the team',
     title: 'Invite a teammate',
@@ -320,7 +383,7 @@ const modal = (type, options = {}) => {
     button.disabled = true;
     button.textContent = 'Saving…';
     try {
-      const message = await spec.run(Object.fromEntries(new FormData(event.target)));
+      const message = await spec.run(Object.fromEntries(new FormData(event.target)), options);
       close();
       commit();
       notify(message);
@@ -469,6 +532,29 @@ const bind = () => {
         'new-issue': () => modal('issue'),
         'go-plan': () => go('plan'),
       })[button.dataset.setup]?.();
+  });
+  document.querySelectorAll('[data-close-sprint]').forEach((button) => {
+    button.onclick = () => modal('closeSprint', { sprintId: button.dataset.closeSprint });
+  });
+  document.querySelectorAll('[data-edit-sprint]').forEach((button) => {
+    button.onclick = () => modal('editSprint', { sprintId: button.dataset.editSprint });
+  });
+  document.querySelectorAll('[data-delete-sprint]').forEach((button) => {
+    button.onclick = async () => {
+      const sprint = state.sprints.find((item) => item.id === button.dataset.deleteSprint);
+      if (!window.confirm(`Delete ${sprint?.name || 'this sprint'}? It holds no stories.`)) return;
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/sprints/${button.dataset.deleteSprint}`,
+          { method: 'DELETE' },
+          state.token,
+        );
+        commit();
+        notify('Sprint deleted.');
+      } catch (error) {
+        notify(error.message || 'Could not delete that sprint.');
+      }
+    };
   });
   document.querySelector('#open-palette')?.addEventListener('click', () => openPalette());
   document.querySelector('#book-leave-team')?.addEventListener('click', () => modal('holiday'));
@@ -672,7 +758,12 @@ const logWork = () => {
   };
 };
 const newSprint = async () => {
-  const name = `Sprint ${String(state.sprints.length + 1).padStart(2, '0')}`;
+  // Numbering from the count collides after a sprint is deleted, or when a
+  // team names sprints themselves. Take the next number nothing is using.
+  const used = new Set(state.sprints.map((sprint) => sprint.name));
+  let next = state.sprints.length + 1;
+  while (used.has(`Sprint ${String(next).padStart(2, '0')}`)) next += 1;
+  const name = `Sprint ${String(next).padStart(2, '0')}`;
   const start = new Date();
   const end = new Date(start);
   end.setDate(start.getDate() + 13);

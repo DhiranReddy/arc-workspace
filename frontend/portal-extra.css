@@ -1037,3 +1037,93 @@ body.syncing .sync-bar {
     background-size: 100% 100%;
   }
 }
+
+/* Sprint history --------------------------------------------------------- */
+
+.year-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+}
+.year-nav strong {
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+.year-nav span {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.sprint-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--s3);
+}
+.sprint-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.sprint-card.current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.sprint-card.closed {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.sprint-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.sprint-card h3 {
+  font-size: var(--text-md);
+}
+.sprint-card-head p {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.sprint-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.sprint-figures b {
+  color: var(--text);
+  font-weight: 650;
+}
+.sprint-card-actions {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s1);
+}
+.sprint-card-actions .button {
+  flex: 1;
+  justify-content: center;
+  box-shadow: none;
+}
+.button.danger {
+  color: var(--risk);
+  border-color: var(--border);
+}
+.button.danger:hover {
+  border-color: var(--risk);
+  background: var(--risk-soft);
+}
+.sprint-note {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}

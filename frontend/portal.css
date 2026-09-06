@@ -1116,11 +1116,17 @@ textarea {
 
 /* Toast ------------------------------------------------------------------ */
 
-.toast {
+#toasts {
   position: fixed;
   right: var(--s5);
   bottom: var(--s5);
   z-index: 80;
+  display: grid;
+  gap: var(--s2);
+  justify-items: end;
+  pointer-events: none;
+}
+.toast {
   max-width: 340px;
   padding: var(--s3) var(--s4);
   border: 1px solid var(--border);
