@@ -801,3 +801,115 @@
     padding-right: calc(min(420px, 100%) + var(--s5));
   }
 }
+
+/* First-run checklist ---------------------------------------------------- */
+
+.setup {
+  padding: var(--s5);
+  margin-bottom: var(--s5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.setup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s5);
+  margin-bottom: var(--s4);
+}
+.setup-head h2 {
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.setup-bar {
+  flex: 1;
+  max-width: 240px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.setup-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 240ms ease;
+}
+.setup-steps {
+  display: grid;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: setup;
+}
+.setup-step {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+.setup-step.next {
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+.setup-tick {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.setup-step.done .setup-tick {
+  border-color: transparent;
+  background: var(--good);
+}
+.setup-copy b {
+  display: block;
+  font-size: var(--text-base);
+  font-weight: 550;
+}
+.setup-copy small {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.setup-step.done .setup-copy b {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.setup-step.done .setup-copy small {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-bar i {
+    transition: none;
+  }
+}
+
+.setup-side {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+}
+.link-quiet {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.link-quiet:hover {
+  color: var(--text);
+}

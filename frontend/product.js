@@ -448,6 +448,28 @@ const bind = () => {
       render();
     }
   });
+  document.querySelector('#dismiss-setup')?.addEventListener('click', () => {
+    state.setupDismissed = true;
+    persist();
+    render();
+    notify('Setup checklist hidden.');
+  });
+  document.querySelectorAll('[data-setup]').forEach((button) => {
+    const go = (view) => {
+      state.view = view;
+      persist();
+      render();
+    };
+    button.onclick = () =>
+      ({
+        'new-project': () => modal('project'),
+        'go-team': () => go('team'),
+        invite: () => modal('invite'),
+        'new-sprint': () => newSprint(),
+        'new-issue': () => modal('issue'),
+        'go-plan': () => go('plan'),
+      })[button.dataset.setup]?.();
+  });
   document.querySelector('#open-palette')?.addEventListener('click', () => openPalette());
   document.querySelector('#book-leave-team')?.addEventListener('click', () => modal('holiday'));
   document.querySelectorAll('[data-save-member]').forEach((button) => {

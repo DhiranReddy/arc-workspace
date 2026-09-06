@@ -20,6 +20,7 @@ export const state = {
   activities: storage('activities', []),
   // Remembered so a reload does not throw you back to the overview.
   view: storage('view', 'overview'),
+  setupDismissed: storage('setupDismissed', false),
   // The month the calendar is showing, as YYYY-MM.
   month: storage('month', new Date().toISOString().slice(0, 7)),
   year: 2026,
@@ -46,6 +47,7 @@ export const persist = () => {
     'narrative',
     'plan',
     'view',
+    'setupDismissed',
     'month',
     'activities',
   ].forEach((key) => localStorage.setItem(`aas_${key}`, JSON.stringify(state[key])));

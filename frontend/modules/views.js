@@ -1,5 +1,6 @@
 import { activeSprint, hoursFor, memberStats, pointsFor, state } from './state.js';
 import { html, initials } from './format.js';
+import { setupPending, setupSteps } from './setup.js';
 
 // Every export here returns an HTML string and touches nothing else.
 export const invitationTemplate = () =>
@@ -29,6 +30,38 @@ export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
     : 'No sprint running yet.';
+
+export const onboarding = () => {
+  const steps = setupSteps();
+  if (!setupPending(steps)) return '';
+  const done = steps.filter((step) => step.done).length;
+  const next = steps.find((step) => !step.done);
+  return `<section class="setup">
+    <div class="setup-head">
+      <div>
+        <p class="eyebrow">Getting started</p>
+        <h2>${done} of ${steps.length} done</h2>
+      </div>
+      <div class="setup-side">
+        <div class="setup-bar"><i style="width:${Math.round((done / steps.length) * 100)}%"></i></div>
+        <button class="link-quiet" id="dismiss-setup">Hide this</button>
+      </div>
+    </div>
+    <ol class="setup-steps">
+      ${steps
+        .map(
+          (
+            step,
+          ) => `<li class="setup-step${step.done ? ' done' : ''}${step === next ? ' next' : ''}">
+        <span class="setup-tick" aria-hidden="true">${step.done ? '✓' : ''}</span>
+        <span class="setup-copy"><b>${html(step.label)}</b><small>${html(step.hint)}</small></span>
+        ${step.done ? '' : `<button class="button${step === next ? ' dark' : ''}" data-setup="${step.action}">${html(step.cta)}</button>`}
+      </li>`,
+        )
+        .join('')}
+    </ol>
+  </section>`;
+};
 
 export const head = (label, title, copy, action = '') =>
   `<div class="page-head"><div><p class="eyebrow">${label}</p><h1>${title}</h1><p class="subhead">${copy}</p></div>${action}</div>`;
@@ -64,7 +97,7 @@ export const overview = () => {
   const action = state.sprints.length
     ? '<button class="button dark" id="log-work">Log work <span>↗</span></button>'
     : '<button class="button dark" id="new-sprint">Create first sprint <span>↗</span></button>';
-  return `${head('Overview', html(sprint.name), sprintRange(sprint), action)}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${insightPanel()}</div>${teamPanel()}${sprintPanel()}${activityPanel()}`;
+  return `${onboarding()}${head('Overview', html(sprint.name), sprintRange(sprint), action)}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${insightPanel()}</div>${teamPanel()}${state.sprints.length ? sprintPanel() : ''}${state.activities.length ? activityPanel() : ''}`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
