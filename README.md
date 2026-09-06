@@ -26,11 +26,15 @@ itself against who is actually available.
 - Create a project; the creator becomes its owner.
 - Invite teammates by email, with expiry, owner listing, and cancellation.
 - Create sprints with a goal and a story-point commitment.
-- Book holidays, which reduce a person's available hours for the sprint.
+- Book leave on a calendar that shows who is away and shades the sprint days.
+  Leave reduces the hours the planner has to work with.
+- Set each teammate's daily hours and skills, which is what the planner assigns
+  against.
 - Plan a sprint: every unassigned story gets an estimate and an owner, chosen
   against real availability. Review and edit it before anything is written.
 - Log completed work with story points and hours.
-- Track issues on a backlog / in-progress / done board with assignees.
+- Track stories on a drag-and-drop board, and open any of them in a side panel
+  to edit the title, description, points, owner and status.
 - Read per-person capacity, contribution, and sprint progress from one summary
   endpoint, which also carries a burndown and the sprint's risk signals.
 - Get a written read on the sprint from `GET .../narrative`.
@@ -120,6 +124,12 @@ assembled from the same signals. Check `generated_by` to see which you got.
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `EMAIL_FROM`
 to send real invitation emails. Without `SMTP_HOST`, invitations are logged.
 
+### Keyboard
+
+`⌘K` (or `/`) opens a command palette over the whole product: jump to any view,
+run any action, or open any story by name. Arrow keys move, Enter opens, Escape
+closes. Everything reachable by mouse is reachable from there.
+
 ## Frontend
 
 The portal in `frontend/` is dependency-free and served by FastAPI. It renders
@@ -128,6 +138,11 @@ into an empty shell, so `index.html` holds only a `noscript` message.
 `portal.css` is a small design system: every colour, space, radius and type
 size is a custom property, which is what makes the dark theme a token swap
 rather than a second stylesheet. Add colours as tokens, not as literals.
+
+Modals are declared one per entry in `MODALS` — fields plus an async submit —
+and every one writes through the API. Drag-and-drop is native HTML5, the
+palette is a filtered list over a plain input, and the burndown is inline SVG:
+the portal still has no runtime dependencies.
 
 Workspace UI state is cached in browser local storage so a reload has something
 to draw immediately, but the API is the source of truth: members, sprints,
@@ -162,6 +177,9 @@ serves is built or bundled -- the portal is still plain ES modules.
   finished before this was introduced have no date and do not appear on it;
   `PATCH` an issue's `completed_on` to place them.
 - The planner does not split stories or account for dependencies between them.
+- Dragging a card writes immediately and rolls back on failure; there is no
+  undo beyond dragging it back.
+- The board shows the active sprint only. Older sprints are read-only history.
 - Story points come from the board. `WorkLog.story_points` is still accepted
   but no longer counts toward completion, which is what let the headline
   percentage disagree with the burndown.
