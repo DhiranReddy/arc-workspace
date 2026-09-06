@@ -9,7 +9,7 @@ export const authTemplate = (mode) => {
   return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${signup ? 'Start a workspace' : 'Welcome back'}</p><h2>${signup ? 'Create your account.' : 'Sign in to your sprint.'}</h2><p class="hint">${signup ? 'Set up your team rhythm in less than a minute.' : 'Your team has work to do. Let’s see where it stands.'}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${signup ? '<label>Full name<input name="name" required placeholder="Alex Morgan" /></label>' : ''}<label>Work email<input name="email" type="email" required placeholder="you@company.com" /></label><label>Password<input name="password" type="password" required placeholder="••••••••" /></label><p class="auth-error" id="auth-error"></p><button class="auth-submit" type="submit">${signup ? 'Create workspace' : 'Sign in'} <span>↗</span></button></form><p class="auth-switch">${signup ? 'Already have an account?' : 'New to AI Auto Scrum?'} <button type="button" data-auth="${signup ? 'signin' : 'signup'}">${signup ? 'Sign in' : 'Create an account'}</button></p></div></section></div>`;
 };
 export const appTemplate = () =>
-  `<div class="app"><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><nav class="topnav"><a class="active" href="#">Workspace</a><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
+  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette"><span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
     ['overview', '◈', 'Overview'],
     ['work', '☰', 'Board'],
     ['plan', '✦', 'Plan sprint'],
@@ -246,37 +246,107 @@ export const team = () => {
     </div>`;
 };
 
+const COLUMNS = [
+  ['todo', 'Backlog'],
+  ['in_progress', 'In progress'],
+  ['done', 'Done'],
+];
+
+const issueCard = (issue) => {
+  const owner = state.members.find((member) => member.id === issue.assignee);
+  return `<article class="issue-card" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
+    <div class="issue-type">${html(issue.type || 'story')}<span>${issue.points} pts</span></div>
+    <h3>${html(issue.title)}</h3>
+    <div class="issue-foot">
+      ${
+        owner
+          ? `<i class="avatar" title="${html(owner.name)}">${initials(owner.name)}</i><small>${html(owner.name.split(' ')[0])}</small>`
+          : '<i class="avatar none" title="Unassigned">–</i><small class="muted">Unassigned</small>'
+      }
+      ${issue.description ? '<span class="has-note" title="Has a description">≡</span>' : ''}
+    </div>
+  </article>`;
+};
+
 export const work = () => {
   const sprint = activeSprint();
+  const query = state.issueQuery.toLowerCase();
   const visible = state.issues.filter(
     (issue) =>
-      (!state.issueQuery || issue.title.toLowerCase().includes(state.issueQuery.toLowerCase())) &&
-      (state.issueAssignee === 'all' || issue.assignee === state.issueAssignee),
+      (!query ||
+        issue.title.toLowerCase().includes(query) ||
+        (issue.description || '').toLowerCase().includes(query)) &&
+      (state.issueAssignee === 'all' ||
+        (state.issueAssignee === 'none'
+          ? !issue.assignee
+          : issue.assignee === state.issueAssignee)),
   );
   const committed = state.issues.reduce((sum, issue) => sum + Number(issue.points), 0);
   const done = state.issues
     .filter((issue) => issue.status === 'done')
     .reduce((sum, issue) => sum + Number(issue.points), 0);
   const coverage = sprint.commitment ? Math.round((committed / sprint.commitment) * 100) : 0;
-  return `${head('Board', 'Sprint work', `Everything committed to ${html(sprint.name)}.`, '<button class="button dark" id="new-issue">+ Add issue <span>↗</span></button>')}<div class="planning-signal"><div><span class="eyebrow">Planning signal</span><strong>${committed} / ${sprint.commitment} pts scoped</strong><p>${coverage > 100 ? `Overcommitted by ${committed - sprint.commitment} points.` : `${sprint.commitment - committed} points of sprint room remain.`}</p></div><div class="planning-meter"><i style="width:${Math.min(100, coverage)}%"></i></div><span class="planning-status ${coverage > 100 ? 'warning' : ''}">${done} pts done</span></div><div class="board-tools"><label>Find work<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Search issues..." /></label><label>Assignee<select id="issue-assignee"><option value="all">Everyone</option>${state.members.map((member) => `<option value="${member.id}" ${state.issueAssignee === member.id ? 'selected' : ''}>${html(member.name)}</option>`).join('')}</select></label><span>${visible.length} of ${state.issues.length} issues</span></div><div class="board">${[
-    ['todo', 'Backlog'],
-    ['in_progress', 'In progress'],
-    ['done', 'Done'],
-  ]
-    .map(
-      ([status, label]) =>
-        `<section class="board-column"><div class="board-column-head"><h2>${label}</h2><span>${visible.filter((issue) => issue.status === status).length}</span></div>${
-          visible
-            .filter((issue) => issue.status === status)
-            .map(
-              (issue) =>
-                `<article class="issue-card"><div class="issue-type">${issue.type}<span>${issue.points} pts</span></div><h3>${html(issue.title)}</h3><div class="issue-foot"><i class="avatar">${initials(state.members.find((member) => member.id === issue.assignee)?.name || 'Unassigned')}</i><select class="issue-status" data-issue="${issue.id}" aria-label="Move issue"><option value="todo" ${issue.status === 'todo' ? 'selected' : ''}>Backlog</option><option value="in_progress" ${issue.status === 'in_progress' ? 'selected' : ''}>In progress</option><option value="done" ${issue.status === 'done' ? 'selected' : ''}>Done</option></select></div></article>`,
-            )
-            .join('') || '<p class="empty-column">Nothing here yet.</p>'
-        }</section>`,
-    )
-    .join('')}</div>`;
+
+  const columns = COLUMNS.map(([status, label]) => {
+    const cards = visible.filter((issue) => issue.status === status);
+    const points = cards.reduce((sum, issue) => sum + Number(issue.points), 0);
+    return `<section class="board-column" data-column="${status}">
+      <div class="board-column-head"><h2>${label}</h2><span>${cards.length} · ${points} pts</span></div>
+      <div class="board-drop" data-drop="${status}">
+        ${cards.map(issueCard).join('') || '<p class="empty-column">Drop work here.</p>'}
+      </div>
+    </section>`;
+  }).join('');
+
+  return `${head('Board', 'Sprint work', `Everything committed to ${html(sprint.name)}.`, '<button class="button dark" id="new-issue">+ Add story <span>↗</span></button>')}
+    <div class="planning-signal">
+      <div><span class="eyebrow">Planning signal</span><strong>${committed} / ${sprint.commitment} pts scoped</strong><p>${coverage > 100 ? `Overcommitted by ${committed - sprint.commitment} points.` : `${sprint.commitment - committed} points of sprint room remain.`}</p></div>
+      <div class="planning-meter"><i style="width:${Math.min(100, coverage)}%"></i></div>
+      <span class="planning-status ${coverage > 100 ? 'warning' : ''}">${done} pts done</span>
+    </div>
+    <div class="board-tools">
+      <label>Find work<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Title or description…" /></label>
+      <label>Assignee<select id="issue-assignee"><option value="all">Everyone</option><option value="none"${state.issueAssignee === 'none' ? ' selected' : ''}>Unassigned</option>${state.members
+        .map(
+          (member) =>
+            `<option value="${member.id}"${state.issueAssignee === member.id ? ' selected' : ''}>${html(member.name)}</option>`,
+        )
+        .join('')}</select></label>
+      <span>${visible.length} of ${state.issues.length} issues</span>
+    </div>
+    <div class="board">${columns}</div>
+    ${issuePanel()}`;
 };
+
+/** The open story, as a side panel. Nothing else on the board moves. */
+export const issuePanel = () => {
+  const issue = state.issues.find((item) => item.id === state.openIssue);
+  if (!issue) return '';
+  const options = state.members
+    .map(
+      (member) =>
+        `<option value="${member.id}"${member.id === issue.assignee ? ' selected' : ''}>${html(member.name)}</option>`,
+    )
+    .join('');
+  return `<aside class="drawer" id="issue-drawer" role="dialog" aria-modal="true" aria-label="${html(issue.title)}">
+    <div class="drawer-head">
+      <span class="pill">${html(issue.type || 'story')}</span>
+      <button class="drawer-close" id="close-issue" aria-label="Close">✕</button>
+    </div>
+    <label class="drawer-title">Title<input id="issue-title" value="${html(issue.title)}" /></label>
+    <label>Description<textarea id="issue-description" rows="6" placeholder="What needs to happen, and anything that makes it tricky.">${html(issue.description || '')}</textarea></label>
+    <div class="drawer-grid">
+      <label>Story points<input id="issue-points" type="number" min="0" value="${issue.points}" /></label>
+      <label>Status<select id="issue-state">${COLUMNS.map(([status, label]) => `<option value="${status}"${issue.status === status ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+    </div>
+    <label>Assignee<select id="issue-owner"><option value="">Unassigned</option>${options}</select></label>
+    <div class="drawer-actions">
+      <button class="button dark" id="save-issue" data-issue="${issue.id}">Save changes</button>
+      <button class="button" id="cancel-issue">Cancel</button>
+    </div>
+  </aside>`;
+};
+
 export const viewTemplate = () =>
   (({ overview, work, plan, analytics, sprints, calendar, team })[state.view] || overview)();
 

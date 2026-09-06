@@ -1141,3 +1141,40 @@ textarea {
     animation: none;
   }
 }
+
+/* The palette is the fastest path through the product, so say it exists. */
+.kbd-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-width: 260px;
+  margin-left: var(--s5);
+  padding: var(--s1) var(--s2) var(--s1) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.kbd-hint:hover {
+  border-color: var(--border-strong);
+  color: var(--text-2);
+}
+.kbd-hint span {
+  flex: 1;
+}
+.kbd-hint kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+@media (max-width: 860px) {
+  .kbd-hint {
+    display: none;
+  }
+}

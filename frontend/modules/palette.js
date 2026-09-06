@@ -1,0 +1,129 @@
+/**
+ * ⌘K command palette.
+ *
+ * Every action in the product is reachable from the keyboard through one list,
+ * which is also the fastest way to jump between views and stories. Built on a
+ * plain input and a filtered list -- no library, no fuzzy-match dependency.
+ */
+import { html, initials } from './format.js';
+import { state } from './state.js';
+
+const VIEWS = [
+  ['overview', 'Overview'],
+  ['work', 'Board'],
+  ['plan', 'Plan sprint'],
+  ['analytics', 'Analytics'],
+  ['sprints', 'Sprints'],
+  ['calendar', 'Calendar'],
+  ['team', 'Team'],
+];
+
+/** Commands available right now. Actions run when chosen. */
+export const commands = (actions) => {
+  const list = VIEWS.map(([id, label]) => ({
+    id: `view:${id}`,
+    group: 'Go to',
+    label,
+    hint: state.view === id ? 'current' : '',
+    run: () => actions.goTo(id),
+  }));
+
+  list.push(
+    {
+      id: 'new:issue',
+      group: 'Create',
+      label: 'Add a story',
+      hint: 'on this sprint',
+      run: () => actions.modal('issue'),
+    },
+    {
+      id: 'new:leave',
+      group: 'Create',
+      label: 'Book leave',
+      hint: '',
+      run: () => actions.modal('holiday'),
+    },
+    {
+      id: 'new:invite',
+      group: 'Create',
+      label: 'Invite a teammate',
+      hint: '',
+      run: () => actions.modal('invite'),
+    },
+    {
+      id: 'new:sprint',
+      group: 'Create',
+      label: 'Start a new sprint',
+      hint: '',
+      run: actions.newSprint,
+    },
+    {
+      id: 'do:plan',
+      group: 'Actions',
+      label: 'Plan this sprint',
+      hint: 'assign the open work',
+      run: actions.plan,
+    },
+    {
+      id: 'do:switch',
+      group: 'Actions',
+      label: 'Switch project',
+      hint: '',
+      run: actions.switchProject,
+    },
+    {
+      id: 'do:logout',
+      group: 'Actions',
+      label: 'Sign out',
+      hint: 'everywhere',
+      run: actions.logout,
+    },
+  );
+
+  for (const issue of state.issues.slice(0, 40)) {
+    const owner = state.members.find((member) => member.id === issue.assignee);
+    list.push({
+      id: `issue:${issue.id}`,
+      group: 'Stories',
+      label: issue.title,
+      hint: `${issue.points} pts${owner ? ` · ${owner.name}` : ' · unassigned'}`,
+      run: () => actions.openIssue(issue.id),
+    });
+  }
+  return list;
+};
+
+/** Substring match on the label, then the hint. Good enough, and predictable. */
+export const filterCommands = (all, query) => {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return all.slice(0, 12);
+  return all
+    .filter(
+      (command) =>
+        command.label.toLowerCase().includes(needle) ||
+        command.group.toLowerCase().includes(needle) ||
+        command.hint.toLowerCase().includes(needle),
+    )
+    .slice(0, 12);
+};
+
+export const paletteTemplate = (matches, active) => {
+  if (!matches.length) {
+    return `<div class="palette-empty">Nothing matches that.</div>`;
+  }
+  let lastGroup = '';
+  return matches
+    .map((command, index) => {
+      const header =
+        command.group === lastGroup ? '' : `<p class="palette-group">${command.group}</p>`;
+      lastGroup = command.group;
+      const avatar = command.id.startsWith('issue:')
+        ? `<i class="avatar">${initials(command.label)}</i>`
+        : '';
+      return `${header}<button class="palette-item${index === active ? ' active' : ''}" data-command="${command.id}" data-index="${index}">
+        ${avatar}<span class="palette-label">${html(command.label)}</span>
+        ${command.hint ? `<span class="palette-hint">${html(command.hint)}</span>` : ''}
+      </button>`;
+    })
+    .join('');
+};

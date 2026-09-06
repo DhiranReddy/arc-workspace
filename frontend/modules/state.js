@@ -25,6 +25,9 @@ export const state = {
   year: 2026,
   issueQuery: '',
   issueAssignee: 'all',
+  // Id of the story open in the side panel, if any. Not persisted: a reload
+  // should land you on the board, not inside a half-finished edit.
+  openIssue: null,
   inviteId: location.pathname.match(/^\/invitations\/([^/]+)\/accept$/)?.[1] || '',
 };
 export const colors = ['red', 'gold', 'blue', 'green'];

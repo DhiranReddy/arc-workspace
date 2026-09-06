@@ -3,6 +3,7 @@ import { activeSprint, persist, record, state } from './modules/state.js';
 import { SYNCED, syncProjectFromApi, syncProjectsFromApi } from './modules/sync.js';
 import { appTemplate, authTemplate, invitationTemplate } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
+import { commands, filterCommands, paletteTemplate } from './modules/palette.js';
 
 // The shell: renders the current state, wires the DOM to actions, and owns
 // the actions themselves.
@@ -57,6 +58,98 @@ const commit = () => {
   syncProjectsFromApi();
   syncProjectFromApi();
 };
+const openPalette = () => {
+  if (document.querySelector('#palette')) return;
+  const actions = {
+    goTo: (view) => {
+      state.view = view;
+      persist();
+      render();
+    },
+    modal,
+    newSprint: () => newSprint(),
+    plan: () => {
+      state.view = 'plan';
+      persist();
+      render();
+      document.querySelector('#make-plan')?.click();
+    },
+    switchProject: () => projectPicker(),
+    logout: () => document.querySelector('#logout')?.click(),
+    openIssue: (id) => {
+      state.view = 'work';
+      state.openIssue = id;
+      persist();
+      render();
+    },
+  };
+  const all = commands(actions);
+  let active = 0;
+  let matches = filterCommands(all, '');
+
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<div class="palette-backdrop" id="palette"><div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <input id="palette-input" placeholder="Search views, stories and actions…" autocomplete="off" aria-label="Command palette" />
+      <div class="palette-list" id="palette-list">${paletteTemplate(matches, active)}</div>
+      <p class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>↵</kbd> open <kbd>esc</kbd> close</p>
+    </div></div>`,
+  );
+  const backdrop = document.querySelector('#palette');
+  const input = document.querySelector('#palette-input');
+  const list = document.querySelector('#palette-list');
+  const close = () => backdrop.remove();
+  const choose = (index) => {
+    const command = matches[index];
+    if (!command) return;
+    close();
+    command.run();
+  };
+  const repaint = () => {
+    list.innerHTML = paletteTemplate(matches, active);
+    list.querySelectorAll('[data-index]').forEach((item) => {
+      item.onclick = () => choose(Number(item.dataset.index));
+    });
+    list.querySelector('.palette-item.active')?.scrollIntoView({ block: 'nearest' });
+  };
+  repaint();
+
+  input.oninput = () => {
+    matches = filterCommands(all, input.value);
+    active = 0;
+    repaint();
+  };
+  input.onkeydown = (event) => {
+    if (event.key === 'ArrowDown' || (event.key === 'n' && event.ctrlKey)) {
+      event.preventDefault();
+      active = (active + 1) % Math.max(1, matches.length);
+      repaint();
+    } else if (event.key === 'ArrowUp' || (event.key === 'p' && event.ctrlKey)) {
+      event.preventDefault();
+      active = (active - 1 + matches.length) % Math.max(1, matches.length);
+      repaint();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      choose(active);
+    } else if (event.key === 'Escape') {
+      close();
+    }
+  };
+  backdrop.onclick = (event) => {
+    if (event.target === backdrop) close();
+  };
+  input.focus();
+};
+
+document.addEventListener('keydown', (event) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+  if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !typing)) {
+    if (!state.user) return;
+    event.preventDefault();
+    openPalette();
+  }
+});
+
 const projectPicker = () => {
   const projects = state.projects.length ? state.projects : state.project ? [state.project] : [];
   document.body.insertAdjacentHTML(
@@ -355,6 +448,7 @@ const bind = () => {
       render();
     }
   });
+  document.querySelector('#open-palette')?.addEventListener('click', () => openPalette());
   document.querySelector('#book-leave-team')?.addEventListener('click', () => modal('holiday'));
   document.querySelectorAll('[data-save-member]').forEach((button) => {
     button.onclick = async () => {
@@ -427,18 +521,95 @@ const bind = () => {
     state.issueAssignee = event.target.value;
     render();
   });
-  document.querySelectorAll('.issue-status').forEach((select) =>
-    select.addEventListener('change', () => {
-      const issue = state.issues.find((item) => item.id === select.dataset.issue);
-      issue.status = select.value;
-      record(
-        `${state.user.name} moved ${issue.title} to ${select.value.replace('_', ' ')}`,
-        'success',
+  const moveIssue = async (issueId, status) => {
+    const issue = state.issues.find((item) => item.id === issueId);
+    if (!issue || issue.status === status) return;
+    const previous = issue.status;
+    issue.status = status; // Optimistic: the card moves now, not after the round trip.
+    persist();
+    render();
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/issues/${issueId}`,
+        { method: 'PATCH', body: JSON.stringify({ status }) },
+        state.token,
       );
+      commit();
+    } catch (error) {
+      issue.status = previous;
+      persist();
       render();
-      notify('Issue status updated.');
-    }),
-  );
+      notify(error.message || 'Could not move that story.');
+    }
+  };
+
+  document.querySelectorAll('.issue-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      state.openIssue = card.dataset.issue;
+      render();
+    });
+    card.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      state.openIssue = card.dataset.issue;
+      render();
+    });
+    card.addEventListener('dragstart', (event) => {
+      event.dataTransfer.setData('text/plain', card.dataset.issue);
+      event.dataTransfer.effectAllowed = 'move';
+      card.classList.add('dragging');
+    });
+    card.addEventListener('dragend', () => card.classList.remove('dragging'));
+  });
+
+  document.querySelectorAll('[data-drop]').forEach((zone) => {
+    zone.addEventListener('dragover', (event) => {
+      event.preventDefault(); // Without this the drop never fires.
+      event.dataTransfer.dropEffect = 'move';
+      zone.classList.add('drop-target');
+    });
+    zone.addEventListener('dragleave', () => zone.classList.remove('drop-target'));
+    zone.addEventListener('drop', (event) => {
+      event.preventDefault();
+      zone.classList.remove('drop-target');
+      moveIssue(event.dataTransfer.getData('text/plain'), zone.dataset.drop);
+    });
+  });
+
+  const closeIssue = () => {
+    state.openIssue = null;
+    render();
+  };
+  document.querySelector('#close-issue')?.addEventListener('click', closeIssue);
+  document.querySelector('#cancel-issue')?.addEventListener('click', closeIssue);
+  document.querySelector('#save-issue')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = 'Saving…';
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/issues/${button.dataset.issue}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            title: document.querySelector('#issue-title').value.trim(),
+            description: document.querySelector('#issue-description').value,
+            story_points: Number(document.querySelector('#issue-points').value) || 0,
+            status: document.querySelector('#issue-state').value,
+            assignee_id: document.querySelector('#issue-owner').value || null,
+          }),
+        },
+        state.token,
+      );
+      state.openIssue = null;
+      commit();
+      notify('Story updated.');
+    } catch (error) {
+      notify(error.message || 'Could not save that story.');
+      button.disabled = false;
+      button.textContent = 'Save changes';
+    }
+  });
   document.querySelector('#log-work')?.addEventListener('click', () => logWork());
   document.querySelector('#new-sprint')?.addEventListener('click', () => newSprint());
   document.querySelector('#prev-year')?.addEventListener('click', () => {
