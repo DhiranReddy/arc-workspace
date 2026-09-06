@@ -371,3 +371,68 @@ def close_project_sprint(
         carried_titles=[issue.title for issue in unfinished],
         carried_to=target.name if target else None,
     )
+
+
+@router.delete("/projects/{project_id}/issues/{issue_id}", status_code=204)
+def delete_project_issue(
+    project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> None:
+    require_project_member(project_id, user)
+    issue = store.get_issue(issue_id)
+    if not issue:
+        raise HTTPException(status_code=404, detail="Issue not found")
+    _, sprint = require_project_sprint(project_id, issue.sprint_id, user)
+    if sprint.closed_at:
+        raise HTTPException(status_code=409, detail="This sprint is closed")
+    store.delete_issue(issue_id)
+
+
+@router.delete("/projects/{project_id}/sprints/{sprint_id}", status_code=204)
+def delete_project_sprint(
+    project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> None:
+    """Discard a sprint that was created by mistake.
+
+    Refuses while it still holds work, rather than deleting stories as a side
+    effect. Move or delete them first, or close the sprint to keep it as
+    history.
+    """
+    _, sprint = require_project_sprint(project_id, sprint_id, user)
+    if sprint.closed_at:
+        raise HTTPException(
+            status_code=409, detail="Closed sprints are history and cannot be deleted"
+        )
+    issues = store.get_sprint_issues(sprint_id)
+    if issues:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This sprint still holds {len(issues)} stories. Move or delete them first.",
+        )
+    store.delete_sprint(sprint_id)
+
+
+@router.delete("/projects/{project_id}/members/{member_id}", status_code=204)
+def remove_project_member(
+    project_id: UUID, member_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> None:
+    """Take someone off the project.
+
+    Their finished work and their name on it stay: removing a person should not
+    rewrite what the team delivered. Open stories are unassigned so they show up
+    as needing an owner rather than pointing at somebody who has left.
+    """
+    project = store.get_project(project_id)
+    user_id = UUID(user["id"])
+    if not project or project.owner_id != user_id:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if member_id == project.owner_id:
+        raise HTTPException(status_code=400, detail="The project owner cannot be removed")
+    if member_id not in project.member_ids:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    for issue in store.get_project_issues(project):
+        if issue.assignee_id == member_id and issue.status is not WorkStatus.DONE:
+            issue.assignee_id = None
+            store.save_issue(issue)
+    project.member_ids.remove(member_id)
+    store.save_project(project)

@@ -132,6 +132,12 @@ class MemoryStore:
     def delete_holiday(self, holiday_id: UUID) -> None:
         self.holidays.pop(holiday_id, None)
 
+    def delete_issue(self, issue_id: UUID) -> None:
+        self.issues.pop(issue_id, None)
+
+    def delete_sprint(self, sprint_id: UUID) -> None:
+        self.sprints.pop(sprint_id, None)
+
 
 class MongoStore(MemoryStore):
     collections = {
@@ -189,6 +195,14 @@ class MongoStore(MemoryStore):
     def delete_holiday(self, holiday_id: UUID) -> None:
         self.database["holidays"].delete_one({"_id": str(holiday_id)})
         super().delete_holiday(holiday_id)
+
+    def delete_issue(self, issue_id: UUID) -> None:
+        self.database["issues"].delete_one({"_id": str(issue_id)})
+        super().delete_issue(issue_id)
+
+    def delete_sprint(self, sprint_id: UUID) -> None:
+        self.database["sprints"].delete_one({"_id": str(sprint_id)})
+        super().delete_sprint(sprint_id)
 
 
 def build_store() -> MemoryStore:
