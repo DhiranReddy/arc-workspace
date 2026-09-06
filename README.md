@@ -37,6 +37,8 @@ itself against who is actually available.
   to edit the title, description, points, owner and status.
 - Read per-person capacity, contribution, and sprint progress from one summary
   endpoint, which also carries a burndown and the sprint's risk signals.
+- See velocity, predictability and hours-per-point across every sprint — the
+  last of which is what the planner calibrates its estimates with.
 - Get a written read on the sprint from `GET .../narrative`.
 
 Project membership is live: someone invited midway through a sprint can be
@@ -124,6 +126,13 @@ assembled from the same signals. Check `generated_by` to see which you got.
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `EMAIL_FROM`
 to send real invitation emails. Without `SMTP_HOST`, invitations are logged.
 
+### First run
+
+A new workspace opens with a checklist of the six steps in the order they have
+to happen, each reading real state so it cannot claim progress that is not
+there. It disappears once the workspace is running, and can be hidden before
+then.
+
 ### Keyboard
 
 `⌘K` (or `/`) opens a command palette over the whole product: jump to any view,
@@ -141,8 +150,12 @@ rather than a second stylesheet. Add colours as tokens, not as literals.
 
 Modals are declared one per entry in `MODALS` — fields plus an async submit —
 and every one writes through the API. Drag-and-drop is native HTML5, the
-palette is a filtered list over a plain input, and the burndown is inline SVG:
-the portal still has no runtime dependencies.
+palette is a filtered list over a plain input, and the burndown and velocity
+charts are inline SVG: the portal still has no runtime dependencies.
+
+It works down to 390px: below 900px the sidebar becomes a scrolling tab strip
+and the grid collapses to one column. Anything that cannot usefully reflow
+scrolls inside its own box rather than dragging the page sideways.
 
 Workspace UI state is cached in browser local storage so a reload has something
 to draw immediately, but the API is the source of truth: members, sprints,
