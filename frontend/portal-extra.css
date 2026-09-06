@@ -913,3 +913,52 @@
 .link-quiet:hover {
   color: var(--text);
 }
+
+/* Velocity --------------------------------------------------------------- */
+
+.velocity {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.velocity .axis {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.velocity .tick {
+  fill: var(--text-3);
+  font-family: var(--sans);
+  font-size: 10px;
+  text-anchor: middle;
+}
+.bar-committed {
+  fill: var(--surface-3);
+}
+.bar-delivered {
+  fill: var(--accent);
+}
+.chart-key .key-committed,
+.chart-key .key-delivered {
+  height: 8px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.chart-key .key-committed {
+  background: var(--surface-3);
+}
+.chart-key .key-delivered {
+  background: var(--accent);
+}
+
+.hours-list {
+  display: grid;
+  gap: var(--s3);
+}
+.hours-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: var(--s3);
+  font-size: var(--text-sm);
+}

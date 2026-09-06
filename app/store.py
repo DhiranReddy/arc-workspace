@@ -62,6 +62,12 @@ class MemoryStore:
     def get_sprint_work_logs(self, sprint: Sprint) -> list[WorkLog]:
         return [log for log in self.work_logs.values() if log.sprint_id == sprint.id]
 
+    def get_project_issues(self, project: Project) -> list[Issue]:
+        sprint_ids = {
+            sprint.id for sprint in self.sprints.values() if sprint.project_id == project.id
+        }
+        return [issue for issue in self.issues.values() if issue.sprint_id in sprint_ids]
+
     def get_project_work_logs(self, project: Project) -> list[WorkLog]:
         sprint_ids = {
             sprint.id for sprint in self.sprints.values() if sprint.project_id == project.id

@@ -57,6 +57,18 @@ def create_project_holiday(
     return store.add_holiday(Holiday(**payload.model_dump()))
 
 
+@router.get("/projects/{project_id}/issues", response_model=list[Issue])
+def list_project_issues(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[Issue]:
+    """Every story across the project's sprints.
+
+    Velocity is a comparison between sprints, so the analytics view needs more
+    than the one sprint the board shows.
+    """
+    return store.get_project_issues(require_project_member(project_id, user))
+
+
 @router.get("/projects/{project_id}/holidays", response_model=list[Holiday])
 def list_project_holidays(
     project_id: UUID, user: dict[str, str] = Depends(current_user)

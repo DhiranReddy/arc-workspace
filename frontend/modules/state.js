@@ -59,9 +59,23 @@ export const record = (message, tone = 'neutral') => {
   state.activities = state.activities.slice(0, 30);
   persist();
 };
+/** Where a sprint sits relative to today. */
+export const sprintStatus = (start, end) => {
+  const today = new Date().toISOString().slice(0, 10);
+  if (end && end < today) return 'Complete';
+  if (start && start > today) return 'Planned';
+  return 'Current';
+};
+
+/**
+ * The sprint the workspace is about.
+ *
+ * The one running today; otherwise the most recently started, so a team
+ * between sprints sees the one they just finished rather than their oldest.
+ */
 export const activeSprint = () =>
   state.sprints.find((sprint) => sprint.status === 'Current') ||
-  state.sprints[0] || {
+  state.sprints.slice().sort((a, b) => (b.start || '').localeCompare(a.start || ''))[0] || {
     id: 'no-active-sprint',
     name: 'No active sprint',
     start: '',

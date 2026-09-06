@@ -313,3 +313,36 @@ def test_project_work_logs_exclude_other_projects() -> None:
     assert [log['title'] for log in client.get(
         f"/projects/{first['id']}/work-logs", headers=headers
     ).json()] == ['ONE work']
+
+
+def test_project_issues_span_every_sprint_but_not_other_projects() -> None:
+    client = TestClient(app)
+    owner, token = auth(client, 'Owner', 'all-issues@example.com')
+    headers = {'Authorization': f'Bearer {token}'}
+
+    def sprint_with_story(project_id: str, name: str, start: str, title: str) -> None:
+        sprint = client.post(
+            f'/projects/{project_id}/sprints',
+            headers=headers,
+            json={
+                'name': name,
+                'start_date': start,
+                'end_date': start[:-2] + str(int(start[-2:]) + 4).zfill(2),
+                'committed_story_points': 20,
+            },
+        ).json()
+        client.post(
+            f'/projects/{project_id}/issues',
+            headers=headers,
+            json={'sprint_id': sprint['id'], 'title': title, 'story_points': 5},
+        )
+
+    first = client.post('/projects', headers=headers, json={'name': 'A', 'key': 'AAA'}).json()
+    second = client.post('/projects', headers=headers, json={'name': 'B', 'key': 'BBB'}).json()
+    sprint_with_story(first['id'], 'Sprint 1', '2026-09-07', 'One')
+    sprint_with_story(first['id'], 'Sprint 2', '2026-09-14', 'Two')
+    sprint_with_story(second['id'], 'Other', '2026-09-07', 'Elsewhere')
+
+    listed = client.get(f"/projects/{first['id']}/issues", headers=headers)
+    assert sorted(issue['title'] for issue in listed.json()) == ['One', 'Two']
+    assert client.get(f"/projects/{first['id']}/issues").status_code == 401

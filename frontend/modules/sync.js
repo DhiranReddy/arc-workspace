@@ -1,4 +1,4 @@
-import { persist, state, colors } from './state.js';
+import { activeSprint, colors, persist, sprintStatus, state } from './state.js';
 
 // Hydration from the API. Announces itself with an event rather than calling
 // render directly, which would make state, views and the shell circular.
@@ -34,7 +34,9 @@ export const syncProjectFromApi = async () => {
         start: sprint.start_date,
         end: sprint.end_date,
         commitment: sprint.committed_story_points,
-        status: sprint.status || 'Current',
+        // Derived from the dates. Stamping every sprint 'Current' made
+        // activeSprint() pick whichever was created first.
+        status: sprintStatus(sprint.start_date, sprint.end_date),
       }));
       state.holidays = (await get('/holidays')) || [];
       const logs = await get('/work-logs');
@@ -47,20 +49,22 @@ export const syncProjectFromApi = async () => {
         hours: log.hours_worked,
         date: log.logged_at.slice(0, 10),
       }));
-      state.issues = [];
+      // Every sprint's stories, not just the open one: analytics compares
+      // sprints, and the board filters down to the current sprint itself.
+      state.issues = ((await get('/issues')) || []).map((issue) => ({
+        id: issue.id,
+        sprintId: issue.sprint_id,
+        title: issue.title,
+        description: issue.description,
+        type: issue.issue_type,
+        points: issue.story_points,
+        status: issue.status,
+        assignee: issue.assignee_id,
+      }));
       state.summary = null;
       state.narrative = null;
       if (state.sprints.length) {
-        const current = state.sprints[0];
-        const issues = await get(`/sprints/${current.id}/issues`);
-        state.issues = (issues || []).map((issue) => ({
-          id: issue.id,
-          title: issue.title,
-          type: issue.issue_type,
-          points: issue.story_points,
-          status: issue.status,
-          assignee: issue.assignee_id,
-        }));
+        const current = activeSprint();
         state.summary = await get(`/sprints/${current.id}/summary`);
         state.narrative = await get(`/sprints/${current.id}/narrative`);
       }

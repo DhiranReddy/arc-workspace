@@ -124,21 +124,113 @@ export const sprintPanel = () =>
         `<div class="sprint-row"><strong>${html(sprint.name)}${sprint.goal ? ` · ${html(sprint.goal)}` : ''}</strong><span>${sprint.start.slice(5)} — ${sprint.end.slice(5)}</span><span>${pointsFor(sprint.id)} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
     )
     .join('')}</div></section>`;
-export const analytics = () =>
-  `${head('Analytics', 'Understand the pace behind the points.', 'Signals generated from your team’s actual work logs.', '<button class="button outline" id="export-report">Export report ↗</button>')}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Delivery trend</h2><p>Points completed by sprint</p></div></div><div class="chart">${state.sprints
+/** Committed against delivered, per sprint. The one chart a lead is asked about. */
+const velocityChart = (rows) => {
+  if (rows.length < 1) {
+    return '<div class="chart-empty">Velocity appears once a sprint has finished.</div>';
+  }
+  const width = 560;
+  const height = 210;
+  const pad = { top: 12, right: 12, bottom: 34, left: 34 };
+  const ceiling = Math.max(...rows.flatMap((row) => [row.committed, row.delivered]), 1);
+  const band = (width - pad.left - pad.right) / rows.length;
+  const barWidth = Math.min(26, (band - 10) / 2);
+  const y = (value) => pad.top + (1 - value / ceiling) * (height - pad.top - pad.bottom);
+  const base = y(0);
+
+  return `<svg class="velocity" viewBox="0 0 ${width} ${height}" role="img" aria-label="Committed against delivered points per sprint">
+    <line class="axis" x1="${pad.left}" y1="${base}" x2="${width - pad.right}" y2="${base}" />
+    <text class="tick" x="${pad.left - 8}" y="${y(ceiling) + 4}">${ceiling}</text>
+    <text class="tick" x="${pad.left - 8}" y="${base + 4}">0</text>
+    ${rows
+      .map((row, index) => {
+        const left = pad.left + band * index + (band - barWidth * 2 - 4) / 2;
+        return `<g>
+          <rect class="bar-committed" x="${left}" y="${y(row.committed)}" width="${barWidth}" height="${Math.max(1, base - y(row.committed))}" rx="2"><title>${html(row.name)}: ${row.committed} committed</title></rect>
+          <rect class="bar-delivered" x="${left + barWidth + 4}" y="${y(row.delivered)}" width="${barWidth}" height="${Math.max(1, base - y(row.delivered))}" rx="2"><title>${html(row.name)}: ${row.delivered} delivered</title></rect>
+          <text class="tick" x="${left + barWidth + 2}" y="${height - 12}">${html(row.short)}</text>
+        </g>`;
+      })
+      .join('')}
+  </svg>
+  <p class="chart-key"><b class="key-committed"></b> committed <b class="key-delivered"></b> delivered</p>`;
+};
+
+export const analytics = () => {
+  // Newest last, so the chart reads left to right through time.
+  const rows = state.sprints
     .slice()
-    .reverse()
-    .map(
-      (sprint) =>
-        `<i class="bar" style="--height:${sprint.commitment ? Math.max(10, Math.min(100, (pointsFor(sprint.id) / sprint.commitment) * 100)) : 10}%"></i>`,
-    )
-    .join('')}</div><div class="bar-labels">${state.sprints
-    .slice()
-    .reverse()
-    .map((sprint) => `<span>${html(sprint.name)}</span>`)
-    .join(
-      '',
-    )}</div></div><div class="panel insight"><span class="star">✦</span><p class="eyebrow">Pattern found</p><h2>${state.logs.length > 4 ? 'Small batches win.' : 'Your first signal is forming.'}</h2><p>${state.logs.length > 4 ? 'Your work log is building a useful delivery baseline. Keep logging consistently for sharper forecasts.' : 'Log more work items and Auto Scrum will surface delivery patterns for your team.'}</p></div></div>`;
+    .sort((a, b) => (a.start || '').localeCompare(b.start || ''))
+    .map((sprint) => {
+      const stories = state.issues.filter((issue) => issue.sprintId === sprint.id);
+      return {
+        name: sprint.name,
+        short: sprint.name.replace(/[^0-9]/g, '') || sprint.name.slice(0, 3),
+        committed: sprint.commitment || 0,
+        delivered: stories
+          .filter((issue) => issue.status === 'done')
+          .reduce((sum, issue) => sum + Number(issue.points || 0), 0),
+      };
+    });
+  const finished = rows.filter((row) => row.committed > 0);
+  const averageVelocity = finished.length
+    ? Math.round(finished.reduce((sum, row) => sum + row.delivered, 0) / finished.length)
+    : 0;
+  const predictability = finished.length
+    ? Math.round(
+        (finished.reduce((sum, row) => sum + Math.min(1, row.delivered / row.committed), 0) /
+          finished.length) *
+          100,
+      )
+    : 0;
+  const hours = state.logs.reduce((sum, log) => sum + Number(log.hours || 0), 0);
+  const deliveredPoints = rows.reduce((sum, row) => sum + row.delivered, 0);
+  const perPoint = deliveredPoints ? (hours / deliveredPoints).toFixed(1) : '—';
+
+  const byPerson = state.members
+    .map((member) => ({
+      name: member.name,
+      hours: state.logs
+        .filter((log) => log.memberId === member.id)
+        .reduce((sum, log) => sum + Number(log.hours || 0), 0),
+    }))
+    .sort((a, b) => b.hours - a.hours);
+  const peak = Math.max(...byPerson.map((row) => row.hours), 1);
+
+  const tile = (value, label, note) =>
+    `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
+
+  return `${head('Analytics', 'How the team actually delivers', 'Measured from finished stories and logged hours, not estimates.')}
+    <div class="stats">
+      ${tile(averageVelocity || '—', 'Average velocity', `points per sprint across ${finished.length || 0}`)}
+      ${tile(predictability ? `${predictability}%` : '—', 'Predictability', 'of what was committed')}
+      ${tile(perPoint === '—' ? '—' : `${perPoint}h`, 'Hours per point', 'what the planner estimates with')}
+      ${tile(Math.round(hours) || '—', 'Hours logged', 'across every sprint')}
+    </div>
+    <div class="grid-two">
+      <div class="panel">
+        <div class="panel-head"><div><h2>Velocity</h2><p>Committed against delivered, per sprint</p></div></div>
+        ${velocityChart(rows)}
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div><h2>Where the hours went</h2><p>Logged work by person</p></div></div>
+        ${
+          byPerson.some((row) => row.hours)
+            ? `<div class="hours-list">${byPerson
+                .map(
+                  (row) => `<div class="hours-row">
+                    <span class="person"><i class="avatar">${initials(row.name)}</i>${html(row.name)}</span>
+                    <span class="load-bar"><i style="width:${Math.round((row.hours / peak) * 100)}%"></i></span>
+                    <span class="figure">${Math.round(row.hours)}h</span>
+                  </div>`,
+                )
+                .join('')}</div>`
+            : '<div class="chart-empty">Log work against the sprint to see where time goes.</div>'
+        }
+      </div>
+    </div>`;
+};
+
 export const sprints = () =>
   `${head('Sprints', 'Sprint history', 'Commitments and delivery across every sprint.', '<button class="button dark" id="new-sprint">+ New sprint</button>')}<div class="panel"><div class="panel-head"><div><h2>${state.year} sprint history</h2><p>${state.sprints.filter((sprint) => sprint.start.startsWith(String(state.year))).length} sprints in this workspace</p></div><div><button class="outline button" id="prev-year">←</button> <button class="outline button" id="next-year">→</button></div></div><div class="sprint-list">${
     state.sprints
@@ -304,7 +396,8 @@ const issueCard = (issue) => {
 export const work = () => {
   const sprint = activeSprint();
   const query = state.issueQuery.toLowerCase();
-  const visible = state.issues.filter(
+  const inSprint = state.issues.filter((issue) => !issue.sprintId || issue.sprintId === sprint.id);
+  const visible = inSprint.filter(
     (issue) =>
       (!query ||
         issue.title.toLowerCase().includes(query) ||
@@ -314,8 +407,8 @@ export const work = () => {
           ? !issue.assignee
           : issue.assignee === state.issueAssignee)),
   );
-  const committed = state.issues.reduce((sum, issue) => sum + Number(issue.points), 0);
-  const done = state.issues
+  const committed = inSprint.reduce((sum, issue) => sum + Number(issue.points), 0);
+  const done = inSprint
     .filter((issue) => issue.status === 'done')
     .reduce((sum, issue) => sum + Number(issue.points), 0);
   const coverage = sprint.commitment ? Math.round((committed / sprint.commitment) * 100) : 0;
@@ -345,7 +438,7 @@ export const work = () => {
             `<option value="${member.id}"${state.issueAssignee === member.id ? ' selected' : ''}>${html(member.name)}</option>`,
         )
         .join('')}</select></label>
-      <span>${visible.length} of ${state.issues.length} issues</span>
+      <span>${visible.length} of ${inSprint.length} issues</span>
     </div>
     <div class="board">${columns}</div>
     ${issuePanel()}`;
