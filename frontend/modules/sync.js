@@ -39,7 +39,7 @@ export const syncProjectFromApi = async () => {
         commitment: sprint.committed_story_points,
         // Derived from the dates. Stamping every sprint 'Current' made
         // activeSprint() pick whichever was created first.
-        status: sprintStatus(sprint.start_date, sprint.end_date),
+        status: sprintStatus(sprint.start_date, sprint.end_date, sprint.closed_at),
       }));
       state.holidays = (await get('/holidays')) || [];
       const logs = await get('/work-logs');

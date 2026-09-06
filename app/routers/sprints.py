@@ -17,9 +17,12 @@ from ..models import (
     MemberUpdate,
     PlanApply,
     Sprint,
+    SprintClose,
+    SprintCloseReport,
     SprintCreate,
     SprintNarrative,
     SprintSummary,
+    SprintUpdate,
     WorkLog,
     WorkLogCreate,
     WorkStatus,
@@ -295,3 +298,76 @@ def update_project_member(
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(member, field, value)
     return store.add_member(member)
+
+
+@router.patch("/projects/{project_id}/sprints/{sprint_id}", response_model=Sprint)
+def update_project_sprint(
+    project_id: UUID,
+    sprint_id: UUID,
+    payload: SprintUpdate,
+    user: dict[str, str] = Depends(current_user),
+) -> Sprint:
+    """Correct a sprint's dates, goal or commitment."""
+    _, sprint = require_project_sprint(project_id, sprint_id, user)
+    if sprint.closed_at:
+        raise HTTPException(status_code=409, detail="This sprint is closed")
+    changes = payload.model_dump(exclude_unset=True)
+    # Validate the whole shape rather than each field, so moving one date past
+    # the other is caught however the two arrive.
+    candidate = sprint.model_copy(update=changes)
+    try:
+        SprintCreate.model_validate(candidate.model_dump())
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    for field, value in changes.items():
+        setattr(sprint, field, value)
+    return store.save_sprint(sprint)
+
+
+@router.post(
+    "/projects/{project_id}/sprints/{sprint_id}/close", response_model=SprintCloseReport
+)
+def close_project_sprint(
+    project_id: UUID,
+    sprint_id: UUID,
+    payload: SprintClose,
+    user: dict[str, str] = Depends(current_user),
+) -> SprintCloseReport:
+    """End a sprint and move whatever did not finish.
+
+    The point of closing is that unfinished work does not silently vanish into
+    a sprint nobody looks at again: it is either carried into the next one or
+    reported as left behind.
+    """
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    if sprint.closed_at:
+        raise HTTPException(status_code=409, detail="This sprint is already closed")
+
+    target = None
+    if payload.carry_over_to:
+        if payload.carry_over_to == sprint_id:
+            raise HTTPException(status_code=400, detail="A sprint cannot carry into itself")
+        target = store.get_sprint(payload.carry_over_to)
+        if not target or target.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Target sprint not found")
+        if target.closed_at:
+            raise HTTPException(status_code=400, detail="Cannot carry work into a closed sprint")
+
+    issues = store.get_sprint_issues(sprint_id)
+    unfinished = [issue for issue in issues if issue.status is not WorkStatus.DONE]
+    for issue in unfinished:
+        if target:
+            issue.sprint_id = target.id
+            store.save_issue(issue)
+
+    sprint.closed_at = datetime.now(UTC)
+    store.save_sprint(sprint)
+    return SprintCloseReport(
+        sprint=sprint,
+        delivered_story_points=sum(
+            issue.story_points for issue in issues if issue.status is WorkStatus.DONE
+        ),
+        carried_story_points=sum(issue.story_points for issue in unfinished),
+        carried_titles=[issue.title for issue in unfinished],
+        carried_to=target.name if target else None,
+    )

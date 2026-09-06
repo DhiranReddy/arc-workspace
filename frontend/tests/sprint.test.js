@@ -44,3 +44,39 @@ test('an empty workspace gets a placeholder rather than undefined', () => {
   expect(activeSprint().name).toBe('No active sprint');
   expect(activeSprint().commitment).toBe(0);
 });
+
+test('a closed sprint is history, never the active one', () => {
+  state.sprints = [
+    {
+      ...sprint('Sprint 05', '2026-08-03', '2026-08-14'),
+      status: 'Closed',
+      closed_at: '2026-08-14T17:00:00Z',
+    },
+    { ...sprint('Sprint 06', '2026-09-01', '2026-09-11'), status: 'Current' },
+  ];
+  expect(activeSprint().name).toBe('Sprint 06');
+
+  // Even when the closed one is the most recent.
+  state.sprints = [
+    { ...sprint('Sprint 05', '2026-08-03', '2026-08-14'), status: 'Complete' },
+    {
+      ...sprint('Sprint 06', '2026-09-01', '2026-09-11'),
+      status: 'Closed',
+      closed_at: '2026-09-11T17:00:00Z',
+    },
+  ];
+  expect(activeSprint().name).toBe('Sprint 05');
+});
+
+test('closing beats the dates when working out status', () => {
+  expect(sprintStatus('2026-09-01', '2026-09-11', '2026-09-05T10:00:00Z')).toBe('Closed');
+  expect(sprintStatus('2026-09-01', '2026-09-11', null)).toBe('Current');
+});
+
+test('a workspace where every sprint is closed still shows the latest', () => {
+  state.sprints = [
+    { ...sprint('Sprint 04', '2026-07-20', '2026-07-31'), closed_at: 'x' },
+    { ...sprint('Sprint 05', '2026-08-03', '2026-08-14'), closed_at: 'x' },
+  ];
+  expect(activeSprint().name).toBe('Sprint 05');
+});

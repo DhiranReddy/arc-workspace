@@ -63,7 +63,8 @@ export const record = (message, tone = 'neutral') => {
   persist();
 };
 /** Where a sprint sits relative to today. */
-export const sprintStatus = (start, end) => {
+export const sprintStatus = (start, end, closedAt = null) => {
+  if (closedAt) return 'Closed';
   const today = new Date().toISOString().slice(0, 10);
   if (end && end < today) return 'Complete';
   if (start && start > today) return 'Planned';
@@ -76,16 +77,26 @@ export const sprintStatus = (start, end) => {
  * The one running today; otherwise the most recently started, so a team
  * between sprints sees the one they just finished rather than their oldest.
  */
-export const activeSprint = () =>
-  state.sprints.find((sprint) => sprint.status === 'Current') ||
-  state.sprints.slice().sort((a, b) => (b.start || '').localeCompare(a.start || ''))[0] || {
-    id: 'no-active-sprint',
-    name: 'No active sprint',
-    start: '',
-    end: '',
-    commitment: 0,
-    status: 'Planning',
-  };
+export const activeSprint = () => {
+  const byNewest = (list) =>
+    list.slice().sort((a, b) => (b.start || '').localeCompare(a.start || ''));
+  // A closed sprint is history, so it is never the one the workspace is about
+  // -- unless every sprint is closed, in which case show the most recent.
+  const open = state.sprints.filter((sprint) => !sprint.closed_at);
+  return (
+    open.find((sprint) => sprint.status === 'Current') ||
+    byNewest(open)[0] ||
+    byNewest(state.sprints)[0] || {
+      id: 'no-active-sprint',
+      name: 'No active sprint',
+      start: '',
+      end: '',
+      commitment: 0,
+      status: 'Planning',
+    }
+  );
+};
+
 export const logsFor = (sprintId) => state.logs.filter((log) => log.sprintId === sprintId);
 export const pointsFor = (sprintId) =>
   logsFor(sprintId).reduce((sum, log) => sum + Number(log.points), 0);

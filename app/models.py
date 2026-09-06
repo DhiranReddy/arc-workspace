@@ -140,8 +140,37 @@ class SprintCreate(BaseModel):
         return self
 
 
+class SprintUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    goal: str | None = Field(default=None, max_length=200)
+    start_date: date | None = None
+    end_date: date | None = None
+    committed_story_points: int | None = Field(default=None, gt=0)
+
+
+class SprintClose(BaseModel):
+    """Where unfinished work goes when the sprint ends.
+
+    None leaves it where it is, which is what you want when the sprint was the
+    last one and the next has not been created yet.
+    """
+
+    carry_over_to: UUID | None = None
+
+
+class SprintCloseReport(BaseModel):
+    sprint: "Sprint"
+    delivered_story_points: int
+    carried_story_points: int
+    carried_titles: list[str]
+    carried_to: str | None
+
+
 class Sprint(SprintCreate):
     id: UUID = Field(default_factory=uuid4)
+    # Set when the sprint is closed. A closed sprint is history: its stories
+    # stop moving and it no longer counts as the active one.
+    closed_at: datetime | None = None
     # Membership is the project's, read live. A sprint-local copy only ever went stale.
     # ponytail: no per-sprint roster, so a member who leaves disappears from past sprint
     # summaries. Add a frozen roster when sprints need to stay historically accurate.
