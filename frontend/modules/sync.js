@@ -8,6 +8,9 @@ let syncInFlight = false;
 export const syncProjectFromApi = async () => {
   if (syncInFlight || !state.token || !state.project?.id) return;
   syncInFlight = true;
+  // A class rather than state plus a re-render: the bar is pure decoration and
+  // must not cost a full repaint at the start and end of every sync.
+  document.body.classList.add('syncing');
   const base = `/projects/${state.project.id}`;
   const headers = { Authorization: `Bearer ${state.token}` };
   const get = async (path) => {
@@ -75,6 +78,8 @@ export const syncProjectFromApi = async () => {
     /* The last synced workspace stays on screen when the API is unreachable. */
   } finally {
     syncInFlight = false;
+    state.hydrated = true;
+    document.body.classList.remove('syncing');
   }
 };
 export const syncProjectsFromApi = async () => {

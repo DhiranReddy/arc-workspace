@@ -1178,3 +1178,146 @@ textarea {
     display: none;
   }
 }
+
+/* Narrow screens ---------------------------------------------------------
+   The sidebar is a fixed 232px column, which on a phone leaves 158px for the
+   content and pushes everything off the side. Below this width it becomes a
+   scrolling strip of tabs under the top bar and the grid collapses to one
+   column. */
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: sticky;
+    top: var(--topbar-h);
+    z-index: 10;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--s1);
+    height: auto;
+    padding: var(--s2) var(--s3);
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .sidebar::-webkit-scrollbar {
+    display: none;
+  }
+  .workspace-label,
+  .side-bottom {
+    display: none;
+  }
+  .project-select {
+    flex: none;
+    width: auto;
+    margin-bottom: 0;
+  }
+  .side-link {
+    flex: none;
+    width: auto;
+    white-space: nowrap;
+  }
+  .side-link span {
+    display: none;
+  }
+
+  .content {
+    padding: var(--s4) var(--s4) var(--s6);
+  }
+  .topbar {
+    gap: var(--s3);
+    padding: 0 var(--s4);
+  }
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s3);
+  }
+  .stats {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+  .planning-signal {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+  }
+  .board-tools {
+    flex-wrap: wrap;
+  }
+  .board-tools input {
+    min-width: 0;
+  }
+  .board-tools label {
+    flex: 1 1 160px;
+  }
+  .board-tools > span {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .member,
+  .sprint-row,
+  .leave-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--s1);
+  }
+  .member .meter,
+  .sprint-row span:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+  .drawer {
+    top: 0;
+    width: 100%;
+  }
+  .setup-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s3);
+  }
+  .setup-bar {
+    max-width: none;
+  }
+  .setup-step {
+    grid-template-columns: 22px minmax(0, 1fr);
+    row-gap: var(--s2);
+  }
+  .setup-step .button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+/* Anything wide that cannot usefully reflow scrolls inside its own box
+   rather than dragging the whole page sideways. */
+.cal-grid,
+.plan-table {
+  overflow-x: auto;
+}
+@media (max-width: 700px) {
+  .cal-grid {
+    min-width: 520px;
+  }
+  .plan-row {
+    grid-template-columns: minmax(0, 1fr) 72px;
+  }
+  .plan-row .why {
+    grid-column: 1 / -1;
+  }
+  .plan-load-row,
+  .hours-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .plan-load-row .load-bar,
+  .hours-row .load-bar {
+    grid-column: 1 / -1;
+  }
+  .team-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .drawer-grid {
+    grid-template-columns: 1fr;
+  }
+}

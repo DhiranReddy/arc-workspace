@@ -10,7 +10,7 @@ export const authTemplate = (mode) => {
   return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${signup ? 'Start a workspace' : 'Welcome back'}</p><h2>${signup ? 'Create your account.' : 'Sign in to your sprint.'}</h2><p class="hint">${signup ? 'Set up your team rhythm in less than a minute.' : 'Your team has work to do. Let’s see where it stands.'}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${signup ? '<label>Full name<input name="name" required placeholder="Alex Morgan" /></label>' : ''}<label>Work email<input name="email" type="email" required placeholder="you@company.com" /></label><label>Password<input name="password" type="password" required placeholder="••••••••" /></label><p class="auth-error" id="auth-error"></p><button class="auth-submit" type="submit">${signup ? 'Create workspace' : 'Sign in'} <span>↗</span></button></form><p class="auth-switch">${signup ? 'Already have an account?' : 'New to AI Auto Scrum?'} <button type="button" data-auth="${signup ? 'signin' : 'signup'}">${signup ? 'Sign in' : 'Create an account'}</button></p></div></section></div>`;
 };
 export const appTemplate = () =>
-  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette"><span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
+  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette"><span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
     ['overview', '◈', 'Overview'],
     ['work', '☰', 'Board'],
     ['plan', '✦', 'Plan sprint'],
@@ -327,10 +327,10 @@ export const calendar = () => {
         <button class="button outline" id="next-month" aria-label="Next month">→</button>
       </div>
     </div>
-    <div class="cal-grid">
+    <div class="cal-scroll"><div class="cal-grid">
       ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<b class="cal-head">${day}</b>`).join('')}
       ${cells.join('')}
-    </div>
+    </div></div>
     <p class="cal-legend"><i class="swatch sprint"></i> sprint days <i class="swatch leave"></i> someone away</p>
   </div>
   <div class="section-title" style="margin-top:var(--s6)"><h2>Upcoming leave</h2></div>
@@ -485,6 +485,11 @@ export const viewTemplate = () =>
  * bar chart told.
  */
 export const burndownChart = () => {
+  // Nothing cached and the first sync still running: show the shape of what is
+  // coming rather than an empty state that may turn out to be wrong.
+  if (!state.summary && !state.hydrated) {
+    return '<div class="skeleton chart-skeleton" aria-label="Loading the burndown"></div>';
+  }
   const series = state.summary?.burndown || [];
   if (series.length < 2) {
     return '<p class="chart-empty">A burndown appears once the sprint has working days and a commitment.</p>';
@@ -530,11 +535,11 @@ export const burndownChart = () => {
 /** The written read on the sprint, with the signals it was written from. */
 export const insightPanel = () => {
   const narrative = state.narrative;
-  if (!state.sprints.length) {
+  if (!state.sprints.length && state.hydrated) {
     return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>Your workspace is ready.</h2><p>Create your first sprint to begin turning capacity into a shared plan.</p></div>`;
   }
   if (!narrative) {
-    return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>Reading the sprint…</h2><p>Gathering capacity, burndown, and board state.</p></div>`;
+    return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>Reading the sprint…</h2><div class="skeleton line"></div><div class="skeleton line"></div><div class="skeleton line short"></div></div>`;
   }
   const signals = (narrative.signals || [])
     .map(

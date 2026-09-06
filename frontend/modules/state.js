@@ -29,6 +29,9 @@ export const state = {
   // Id of the story open in the side panel, if any. Not persisted: a reload
   // should land you on the board, not inside a half-finished edit.
   openIssue: null,
+  // False until the first sync of this session finishes. Distinguishes "no data
+  // yet" from "genuinely empty", which is what decides skeleton vs empty state.
+  hydrated: false,
   inviteId: location.pathname.match(/^\/invitations\/([^/]+)\/accept$/)?.[1] || '',
 };
 export const colors = ['red', 'gold', 'blue', 'green'];
