@@ -76,11 +76,7 @@ def list_project_invitations(
     project = store.get_project(project_id)
     if not project or project.owner_id != UUID(user["id"]):
         raise HTTPException(status_code=404, detail="Project not found")
-    return [
-        invitation
-        for invitation in store.invitations.values()
-        if invitation.project_id == project_id
-    ]
+    return store.get_project_invitations(project_id)
 
 
 @router.delete("/projects/{project_id}/invitations/{invitation_id}", status_code=204)

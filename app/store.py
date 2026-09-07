@@ -93,6 +93,22 @@ class MemoryStore:
     def get_project(self, project_id: UUID) -> Project | None:
         return self.projects.get(project_id)
 
+    def get_member(self, member_id: UUID) -> Member | None:
+        return self.members.get(member_id)
+
+    def get_holiday(self, holiday_id: UUID) -> Holiday | None:
+        return self.holidays.get(holiday_id)
+
+    def get_project_sprints(self, project_id: UUID) -> list[Sprint]:
+        return [sprint for sprint in self.sprints.values() if sprint.project_id == project_id]
+
+    def get_project_invitations(self, project_id: UUID) -> list[Invitation]:
+        return [
+            invitation
+            for invitation in self.invitations.values()
+            if invitation.project_id == project_id
+        ]
+
     def find_project_by_key(self, owner_id: UUID, key: str) -> Project | None:
         return next(
             (
@@ -140,6 +156,14 @@ class MemoryStore:
 
 
 class MongoStore(MemoryStore):
+    """Reads and writes MongoDB directly.
+
+    It used to load every document into RAM at startup and inherit MemoryStore's
+    scans, so a read cost time proportional to *all* data rather than to the
+    project asked about, and one large tenant slowed down everyone else. Reads
+    are queries now, against the indexes created below, and nothing is mirrored.
+    """
+
     collections = {
         "members": Member,
         "sprints": Sprint,
@@ -150,23 +174,130 @@ class MongoStore(MemoryStore):
         "invitations": Invitation,
     }
 
+    # The field each query filters on. Anything read by a non-id field needs one
+    # of these, or Mongo falls back to a collection scan and we are back where
+    # we started.
+    indexes = {
+        "sprints": ["project_id"],
+        "issues": ["sprint_id", "assignee_id"],
+        "work_logs": ["sprint_id", "member_id"],
+        "holidays": ["member_id"],
+        "invitations": ["project_id", "email"],
+        "projects": ["owner_id", "member_ids"],
+    }
+
+    # Constraints the data depends on, not just lookups. Declared apart from the
+    # plain indexes above because creating both on one field conflicts.
+    unique_indexes = {
+        "users": ["email", "id"],
+    }
+
     def __init__(self) -> None:
         super().__init__()
         self.client = MongoClient(settings.mongodb_url, serverSelectionTimeoutMS=500)
         self.database = self.client[settings.mongodb_database]
         self.client.admin.command("ping")
-        self._load()
-        for document in self.database["users"].find():
-            document.pop("_id", None)
-            self.users[UUID(document["id"])] = document
+        self._ensure_indexes()
 
-    def _load(self) -> None:
-        for collection_name, model in self.collections.items():
-            target = getattr(self, collection_name)
-            for document in self.database[collection_name].find():
-                document.pop("_id", None)
-                record = model.model_validate(document)
-                target[record.id] = record
+    def _ensure_indexes(self) -> None:
+        for collection_name, fields in self.indexes.items():
+            for field in fields:
+                self.database[collection_name].create_index(field)
+        for collection_name, fields in self.unique_indexes.items():
+            for field in fields:
+                self.database[collection_name].create_index(field, unique=True)
+        # One project key per owner, enforced by the database rather than only
+        # by the check in the router, which two concurrent requests can both pass.
+        self.database["projects"].create_index([("owner_id", 1), ("key", 1)], unique=True)
+
+    # -- reading ---------------------------------------------------------
+
+    def _one(self, collection_name: str, model, **query):
+        document = self.database[collection_name].find_one(query)
+        return model.model_validate(document) if document else None
+
+    def _many(self, collection_name: str, model, **query) -> list:
+        found = self.database[collection_name].find(query)
+        return [model.model_validate(document) for document in found]
+
+    def get_issue(self, issue_id: UUID) -> Issue | None:
+        return self._one("issues", Issue, id=str(issue_id))
+
+    def get_sprint(self, sprint_id: UUID) -> Sprint | None:
+        return self._one("sprints", Sprint, id=str(sprint_id))
+
+    def get_project(self, project_id: UUID) -> Project | None:
+        return self._one("projects", Project, id=str(project_id))
+
+    def get_member(self, member_id: UUID) -> Member | None:
+        return self._one("members", Member, id=str(member_id))
+
+    def get_holiday(self, holiday_id: UUID) -> Holiday | None:
+        return self._one("holidays", Holiday, id=str(holiday_id))
+
+    def get_invitation(self, invitation_id: UUID) -> Invitation | None:
+        return self._one("invitations", Invitation, id=str(invitation_id))
+
+    def get_sprint_issues(self, sprint_id: UUID) -> list[Issue]:
+        return self._many("issues", Issue, sprint_id=str(sprint_id))
+
+    def get_sprint_work_logs(self, sprint: Sprint) -> list[WorkLog]:
+        return self._many("work_logs", WorkLog, sprint_id=str(sprint.id))
+
+    def get_project_sprints(self, project_id: UUID) -> list[Sprint]:
+        return self._many("sprints", Sprint, project_id=str(project_id))
+
+    def get_project_invitations(self, project_id: UUID) -> list[Invitation]:
+        return self._many("invitations", Invitation, project_id=str(project_id))
+
+    def _sprint_ids(self, project: Project) -> list[str]:
+        return [
+            document["id"]
+            for document in self.database["sprints"].find(
+                {"project_id": str(project.id)}, {"id": 1}
+            )
+        ]
+
+    def get_project_issues(self, project: Project) -> list[Issue]:
+        return self._many("issues", Issue, sprint_id={"$in": self._sprint_ids(project)})
+
+    def get_project_work_logs(self, project: Project) -> list[WorkLog]:
+        return self._many("work_logs", WorkLog, sprint_id={"$in": self._sprint_ids(project)})
+
+    def get_project_holidays(self, project: Project) -> list[Holiday]:
+        member_ids = [str(member_id) for member_id in project.member_ids]
+        return self._many("holidays", Holiday, member_id={"$in": member_ids})
+
+    def get_project_members(self, project: Project) -> list[Member]:
+        member_ids = [str(member_id) for member_id in project.member_ids]
+        members = self._many("members", Member, id={"$in": member_ids})
+        found = {member.id: member for member in members}
+        # Preserved in the project's own order, which is how the lead sees them.
+        return [found[member_id] for member_id in project.member_ids if member_id in found]
+
+    def get_user_projects(self, user_id: UUID) -> list[Project]:
+        return self._many(
+            "projects",
+            Project,
+            **{"$or": [{"owner_id": str(user_id)}, {"member_ids": str(user_id)}]},
+        )
+
+    def find_project_by_key(self, owner_id: UUID, key: str) -> Project | None:
+        return self._one("projects", Project, owner_id=str(owner_id), key=key)
+
+    def find_user_by_email(self, email: str) -> dict[str, str] | None:
+        document = self.database["users"].find_one({"email": email.lower()})
+        if document:
+            document.pop("_id", None)
+        return document
+
+    def get_user(self, user_id: UUID) -> dict[str, str] | None:
+        document = self.database["users"].find_one({"id": str(user_id)})
+        if document:
+            document.pop("_id", None)
+        return document
+
+    # -- writing ---------------------------------------------------------
 
     def _write(self, collection_name: str, record) -> None:
         document = record.model_dump(mode="json")
@@ -178,7 +309,7 @@ class MongoStore(MemoryStore):
 
     def _put(self, collection_name: str, record):
         self._write(collection_name, record)
-        return super()._put(collection_name, record)
+        return record  # Nothing is mirrored, so there is no local copy to update.
 
     def add_user(self, user: dict[str, str]) -> dict[str, str]:
         self.database["users"].replace_one(
@@ -186,23 +317,22 @@ class MongoStore(MemoryStore):
             {"_id": user["id"], **user},
             upsert=True,
         )
-        return super().add_user(user)
+        return user
+
+    def _delete(self, collection_name: str, record_id: UUID) -> None:
+        self.database[collection_name].delete_one({"_id": str(record_id)})
 
     def delete_invitation(self, invitation_id: UUID) -> None:
-        self.database["invitations"].delete_one({"_id": str(invitation_id)})
-        super().delete_invitation(invitation_id)
+        self._delete("invitations", invitation_id)
 
     def delete_holiday(self, holiday_id: UUID) -> None:
-        self.database["holidays"].delete_one({"_id": str(holiday_id)})
-        super().delete_holiday(holiday_id)
+        self._delete("holidays", holiday_id)
 
     def delete_issue(self, issue_id: UUID) -> None:
-        self.database["issues"].delete_one({"_id": str(issue_id)})
-        super().delete_issue(issue_id)
+        self._delete("issues", issue_id)
 
     def delete_sprint(self, sprint_id: UUID) -> None:
-        self.database["sprints"].delete_one({"_id": str(sprint_id)})
-        super().delete_sprint(sprint_id)
+        self._delete("sprints", sprint_id)
 
 
 def build_store() -> MemoryStore:

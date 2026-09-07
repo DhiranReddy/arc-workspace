@@ -114,9 +114,13 @@ placeholder from `.env.example` still in place.
 
 `MONGODB_URL` is optional. Without it the API uses an in-memory store, which is
 fine for local work and loses everything on restart. With it, the service pings
-MongoDB at startup and loads existing records; if it cannot reach the database
-it refuses to start rather than silently accepting writes it will lose.
-`GET /health` reports which store is actually in use.
+MongoDB at startup, creates its indexes, and queries the database directly —
+nothing is mirrored in memory. If it cannot reach the database it refuses to
+start rather than silently accepting writes it will lose. `GET /health` reports
+which store is actually in use.
+
+Every field a query filters on carries an index, and a test asserts that, since
+a missing one silently turns a query back into a collection scan.
 
 `ANTHROPIC_API_KEY` is optional. It enables story estimation and skill-matched
 assignment in the planner, and the written sprint narrative. Without it both
@@ -180,8 +184,8 @@ serves is built or bundled -- the portal is still plain ES modules.
 
 ## Known limits
 
-- The whole database is loaded into memory at startup and every query is a scan.
-  Fine at this size, and the ceiling to watch.
+- The in-memory store (no `MONGODB_URL`) still scans, and is single-process. It
+  is for local work, not for running the product.
 - Sprints have no frozen roster, so a member who leaves a project disappears
   from past sprint summaries.
 - Signing out revokes every session for that account, not just the one device.

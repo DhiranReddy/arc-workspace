@@ -47,7 +47,7 @@ def list_project_sprints(
     project_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> list[Sprint]:
     require_project_member(project_id, user)
-    return [sprint for sprint in store.sprints.values() if sprint.project_id == project_id]
+    return store.get_project_sprints(project_id)
 
 
 @router.post("/projects/{project_id}/holidays", response_model=Holiday, status_code=201)
@@ -89,7 +89,7 @@ def delete_project_holiday(
     project_id: UUID, holiday_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
     project = require_project_member(project_id, user)
-    holiday = store.holidays.get(holiday_id)
+    holiday = store.get_holiday(holiday_id)
     if not holiday or holiday.member_id not in project.member_ids:
         raise HTTPException(status_code=404, detail="Holiday not found")
     store.delete_holiday(holiday_id)
@@ -292,7 +292,7 @@ def update_project_member(
 ) -> Member:
     """Set a teammate's daily hours and skills, which is what the planner reads."""
     project = require_project_member(project_id, user)
-    member = store.members.get(member_id)
+    member = store.get_member(member_id)
     if not member or member_id not in project.member_ids:
         raise HTTPException(status_code=404, detail="Member not found")
     for field, value in payload.model_dump(exclude_unset=True).items():
