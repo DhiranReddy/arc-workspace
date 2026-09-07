@@ -733,18 +733,35 @@ const bind = () => {
     button.disabled = true;
     button.textContent = 'Saving…';
     try {
+      // Send only what this person actually changed. Sending every field made
+      // the drawer overwrite edits it had never seen: two people on one story,
+      // one renaming it and one repointing it, and the rename vanished.
+      const issue = state.issues.find((item) => item.id === button.dataset.issue) || {};
+      const edited = {
+        title: document.querySelector('#issue-title').value.trim(),
+        description: document.querySelector('#issue-description').value,
+        story_points: Number(document.querySelector('#issue-points').value) || 0,
+        status: document.querySelector('#issue-state').value,
+        assignee_id: document.querySelector('#issue-owner').value || null,
+      };
+      const before = {
+        title: issue.title,
+        description: issue.description || '',
+        story_points: Number(issue.points) || 0,
+        status: issue.status,
+        assignee_id: issue.assignee || null,
+      };
+      const changes = Object.fromEntries(
+        Object.entries(edited).filter(([field, value]) => value !== before[field]),
+      );
+      if (!Object.keys(changes).length) {
+        state.openIssue = null;
+        render();
+        return;
+      }
       await apiRequest(
         `/projects/${state.project.id}/issues/${button.dataset.issue}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            title: document.querySelector('#issue-title').value.trim(),
-            description: document.querySelector('#issue-description').value,
-            story_points: Number(document.querySelector('#issue-points').value) || 0,
-            status: document.querySelector('#issue-state').value,
-            assignee_id: document.querySelector('#issue-owner').value || null,
-          }),
-        },
+        { method: 'PATCH', body: JSON.stringify(changes) },
         state.token,
       );
       state.openIssue = null;

@@ -2,9 +2,26 @@ export const apiRequest = async (path, options = {}, token = '') => {
   const headers = new Headers(options.headers || {});
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (token) headers.set('Authorization', `Bearer ${token}`);
-  const response = await fetch(path, { ...options, headers });
-  const body = response.status === 204 ? null : await response.json();
-  if (!response.ok) throw new Error(body?.detail || 'Request failed');
+
+  let response;
+  try {
+    response = await fetch(path, { ...options, headers });
+  } catch {
+    // fetch rejects before there is any response to read, so the branch below
+    // never runs and the browser's own "Failed to fetch" reached the user.
+    throw new Error('Could not reach the server. Check your connection and try again.');
+  }
+
+  const body = response.status === 204 ? null : await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 429) {
+      throw new Error(body?.detail || 'Too many attempts. Try again shortly.');
+    }
+    if (response.status >= 500) {
+      throw new Error('The server had a problem with that. Try again in a moment.');
+    }
+    throw new Error(body?.detail || 'That did not work.');
+  }
   return body;
 };
 
