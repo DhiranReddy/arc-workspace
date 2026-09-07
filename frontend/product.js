@@ -334,6 +334,34 @@ const MODALS = {
       return 'Sprint updated.';
     },
   },
+  work: {
+    eyebrow: 'Live work log',
+    title: 'Log work',
+    blurb: 'Hours feed capacity, and what a point costs this team.',
+    submit: 'Log it',
+    fields: () => `
+      <label>What did you work on<input name="title" required placeholder="Checkout flow QA" /></label>
+      <label>Who<select name="member_id">${people(state.user?.id)}</select></label>
+      <label>Hours worked<input name="hours_worked" type="number" min="0" step="0.5" value="4" required /></label>`,
+    run: async (data) => {
+      const sprint = activeSprint();
+      await apiRequest(
+        `/projects/${state.project.id}/work-logs`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sprint_id: sprint.id,
+            member_id: data.member_id,
+            title: data.title,
+            hours_worked: Number(data.hours_worked) || 0,
+          }),
+        },
+        state.token,
+      );
+      record(`${state.user.name} logged ${data.title}`, 'success');
+      return 'Work logged. Capacity updated.';
+    },
+  },
   invite: {
     eyebrow: 'Grow the team',
     title: 'Invite a teammate',
@@ -412,7 +440,10 @@ const bind = () => {
         email: data.get('email'),
       };
       persist();
-      if (!state.project) modal('project');
+      // Someone who arrived on an invitation link came to join a project, not
+      // to create one. Show them the invitation rather than the setup modal.
+      if (state.inviteId) render();
+      else if (!state.project) modal('project');
       else commit();
     };
   document.querySelector('#logout')?.addEventListener('click', async () => {
@@ -555,6 +586,13 @@ const bind = () => {
         notify(error.message || 'Could not delete that sprint.');
       }
     };
+  });
+  document.querySelector('#decline-invite')?.addEventListener('click', () => {
+    // The invitation stays valid on the server; this only stops showing it.
+    state.inviteId = '';
+    window.history.replaceState({}, '', '/');
+    if (!state.project) modal('project');
+    else render();
   });
   document.querySelector('#open-palette')?.addEventListener('click', () => openPalette());
   document.querySelector('#book-leave-team')?.addEventListener('click', () => modal('holiday'));
@@ -718,7 +756,7 @@ const bind = () => {
       button.textContent = 'Save changes';
     }
   });
-  document.querySelector('#log-work')?.addEventListener('click', () => logWork());
+  document.querySelector('#log-work')?.addEventListener('click', () => modal('work'));
   document.querySelector('#new-sprint')?.addEventListener('click', () => newSprint());
   document.querySelector('#prev-year')?.addEventListener('click', () => {
     state.year -= 1;
@@ -728,34 +766,6 @@ const bind = () => {
     state.year += 1;
     render();
   });
-  document
-    .querySelector('#export-report')
-    ?.addEventListener('click', () => notify('Report prepared from the latest sprint data.'));
-};
-const logWork = () => {
-  const sprint = activeSprint();
-  document.body.insertAdjacentHTML(
-    'beforeend',
-    `<div class="modal-backdrop" id="modal"><div class="modal"><p class="eyebrow">Live work log</p><h2>What shipped?</h2><form class="form-grid" id="modal-form"><label>Work item<input name="title" required placeholder="Checkout flow QA" /></label><label>Contributor<select name="member">${state.members.map((member) => `<option value="${member.id}">${html(member.name)}</option>`).join('')}</select></label><label>Story points<input name="points" type="number" min="0" value="3" required /></label><label>Hours worked<input name="hours" type="number" min="0" step="0.5" value="4" required /></label><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">Add to sprint ↗</button></div></form></div></div>`,
-  );
-  document.querySelector('#close-modal').onclick = () => document.querySelector('#modal').remove();
-  document.querySelector('#modal-form').onsubmit = (event) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    state.logs.push({
-      id: uid('log'),
-      sprintId: sprint.id,
-      memberId: data.get('member'),
-      title: data.get('title'),
-      points: Number(data.get('points')),
-      hours: Number(data.get('hours')),
-      date: new Date().toISOString().slice(0, 10),
-    });
-    record(`${state.user.name} logged ${data.get('title')}`, 'success');
-    document.querySelector('#modal').remove();
-    render();
-    notify('Work logged. Sprint metrics updated.');
-  };
 };
 const newSprint = async () => {
   // Numbering from the count collides after a sprint is deleted, or when a
@@ -826,7 +836,10 @@ document.addEventListener(
       state.user = body.user;
       state.token = body.access_token;
       persist();
-      if (!state.project) modal('project');
+      // Someone who arrived on an invitation link came to join a project, not
+      // to create one. Show them the invitation rather than the setup modal.
+      if (state.inviteId) render();
+      else if (!state.project) modal('project');
       else commit();
     } catch (requestError) {
       error.textContent = requestError.message;
