@@ -9,6 +9,10 @@
 :root {
   color-scheme: light dark;
 
+  /* Every text colour below clears WCAG AA (4.5:1) against every surface it is
+     used on, in both themes. Measured, not eyeballed -- the muted greys were at
+     2.89:1 and the dark accent at 3.89:1 before. Re-measure if you change one. */
+
   /* Neutrals ------------------------------------------------------------ */
   --bg: #fbfbfc;
   --surface: #ffffff;
@@ -20,7 +24,7 @@
   /* Text ---------------------------------------------------------------- */
   --text: #14171f;
   --text-2: #565e6d;
-  --text-3: #8b93a1;
+  --text-3: #656c7a;
 
   /* Accent and semantics ------------------------------------------------ */
   --accent: #4f46e5;
@@ -28,11 +32,11 @@
   --accent-soft: #eef0fe;
   --accent-text: #ffffff;
 
-  --risk: #d33c3c;
+  --risk: #ca3333;
   --risk-soft: #fdeeee;
-  --watch: #b47510;
+  --watch: #9f6000;
   --watch-soft: #fdf4e4;
-  --good: #17805a;
+  --good: #147d57;
   --good-soft: #e8f6f0;
 
   /* Type ---------------------------------------------------------------- */
@@ -80,11 +84,15 @@
 
     --text: #e9ecf1;
     --text-2: #9aa3b2;
-    --text-3: #6c7484;
+    --text-3: #8b93a3;
 
-    --accent: #7c74f0;
-    --accent-hover: #8f88f4;
+    --accent: #8f88f4;
+    --accent-hover: #a19bf7;
     --accent-soft: #1e1f3d;
+
+    /* The accent is light enough to read as text on a dark surface, which
+       means white on it no longer contrasts. Fills carry dark ink instead. */
+    --accent-text: #14171f;
 
     --risk: #f07a7a;
     --risk-soft: #2c1a1c;

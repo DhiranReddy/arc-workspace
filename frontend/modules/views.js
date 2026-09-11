@@ -471,7 +471,14 @@ export const work = () => {
     </section>`;
   }).join('');
 
-  return `${head('Board', 'Sprint work', `Everything committed to ${html(sprint.name)}.`, '<button class="button dark" id="new-issue">+ Add story <span>↗</span></button>')}
+  return `${head(
+    'Board',
+    'Sprint work',
+    state.sprints.length
+      ? `Everything committed to ${html(sprint.name)}.`
+      : 'Create a sprint, then add the work it commits to.',
+    '<button class="button dark" id="new-issue">+ Add story <span>↗</span></button>',
+  )}
     <div class="planning-signal">
       <div><span class="eyebrow">Planning signal</span><strong>${committed} / ${sprint.commitment} pts scoped</strong><p>${coverage > 100 ? `Overcommitted by ${committed - sprint.commitment} points.` : `${sprint.commitment - committed} points of sprint room remain.`}</p></div>
       <div class="planning-meter"><i style="width:${Math.min(100, coverage)}%"></i></div>
