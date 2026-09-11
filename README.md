@@ -161,6 +161,11 @@ It works down to 390px: below 900px the sidebar becomes a scrolling tab strip
 and the grid collapses to one column. Anything that cannot usefully reflow
 scrolls inside its own box rather than dragging the page sideways.
 
+Every text colour clears WCAG AA (4.5:1) against the surfaces it is used on, in
+both themes, and `frontend/tests/contrast.test.js` recomputes that from the
+tokens so a colour change is what it checks. An axe-core audit across every
+view reports no violations.
+
 Workspace UI state is cached in browser local storage so a reload has something
 to draw immediately, but the API is the source of truth: members, sprints,
 issues, work logs, and the capacity summary are all hydrated from authenticated
@@ -169,11 +174,15 @@ project endpoints on every render.
 ## Test
 
 ```bash
-pytest                 # API, capacity maths, burndown, signals, auth
+pytest                 # API, capacity maths, burndown, signals, planner, auth
 npm test               # the browser portal, in jsdom
 ruff check .
 npm run format:check
 ```
+
+The Anthropic call is covered without contacting it: `tests/test_model_calls.py`
+pins the request shape and every way the reply can fail, while the planner and
+narrator tests stub it out to exercise the logic around it.
 
 The Python suite is order-independent; `conftest.py` resets the store between
 tests. The frontend suite imports the same module graph the browser imports, so
