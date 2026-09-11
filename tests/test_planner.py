@@ -278,3 +278,29 @@ def test_without_rebalance_existing_ownership_is_left_alone() -> None:
     result = plan([ada, grace], [mine, issue('Spare')])
 
     assert [a.title for a in result.assignments] == ['Spare']
+
+
+def test_a_reason_never_contradicts_the_assignment_it_sits_next_to() -> None:
+    """The model's reason explains its own choice; once overridden it is wrong.
+
+    A local model declining a story with "No suitable skills" used to have that
+    printed beside the name of whoever the allocator then gave it to.
+    """
+    ada, grace = member('Ada'), member('Grace')
+    declined, piled = issue('Nobody wants this'), issue('Everyone wants this')
+
+    result = plan([ada, grace], [declined, piled], proposals={
+        # The model declined to own one, and put the other on someone it then
+        # fills past capacity.
+        str(declined.id): {'points': 3, 'assignee_id': None, 'reason': 'No suitable skills'},
+        str(piled.id): {'points': 13, 'assignee_id': str(ada.id), 'reason': 'Ada knows this area'},
+    })
+
+    by_title = {a.title: a for a in result.assignments}
+    assert 'No suitable skills' not in by_title['Nobody wants this'].reason
+    assert 'No clear owner' in by_title['Nobody wants this'].reason
+    # A reason that still matches its assignment is kept.
+    assert by_title['Everyone wants this'].reason == 'Ada knows this area'
+    # And every reason names the person it was actually assigned to, or explains.
+    for assignment in result.assignments:
+        assert assignment.reason

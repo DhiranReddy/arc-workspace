@@ -257,13 +257,20 @@ def _allocate(
         if chosen is None or room(chosen) < cost:
             fallback = least_loaded(cost)
             if fallback is not None:
+                # The model's reason was written about the owner it picked. Once
+                # that is overridden the reason no longer describes what
+                # happened, and keeping it prints things like "no suitable
+                # skills" beside the name of the person who got the work.
                 if chosen is not None:
                     reason = (
                         f"{capacity[chosen]['member'].name} is full this sprint; "
                         f"moved to {capacity[fallback]['member'].name}."
                     )
-                elif not reason:
-                    reason = f"{capacity[fallback]['member'].name} is the freest right now."
+                else:
+                    reason = (
+                        f"No clear owner for this one; {capacity[fallback]['member'].name} "
+                        f"has the most room."
+                    )
                 chosen = fallback
             else:
                 unplanned.append(
