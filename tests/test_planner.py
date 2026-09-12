@@ -29,7 +29,13 @@ def member(name: str, hours: float = 8, skills: str = '') -> Member:
 
 
 def issue(title: str, points: int = 0, assignee=None) -> Issue:
-    return Issue(sprint_id=SPRINT.id, title=title, story_points=points, assignee_id=assignee)
+    return Issue(
+        project_id=SPRINT.project_id,
+        sprint_id=SPRINT.id,
+        title=title,
+        story_points=points,
+        assignee_id=assignee,
+    )
 
 
 def plan(members, issues, holidays=(), logs=(), proposals=None):

@@ -251,14 +251,15 @@ const MODALS = {
       <label>Type<select name="issue_type"><option value="story">Story</option><option value="feature">Feature</option><option value="task">Task</option><option value="bug">Bug</option></select></label>
       <label>Story points<input name="story_points" type="number" min="0" value="0" /></label>
       <label>Assignee<select name="assignee_id"><option value="">Let the planner decide</option>${people()}</select></label>`,
-    run: async (data) => {
+    run: async (data, options = {}) => {
       const sprint = activeSprint();
       await apiRequest(
         `/projects/${state.project.id}/issues`,
         {
           method: 'POST',
           body: JSON.stringify({
-            sprint_id: sprint.id,
+            // Omitted for a backlog story: work is collected before it is scheduled.
+            sprint_id: options.backlog || !state.sprints.length ? null : sprint.id,
             title: data.title,
             description: data.description || '',
             issue_type: data.issue_type,
@@ -268,8 +269,10 @@ const MODALS = {
         },
         state.token,
       );
-      record(`${state.user.name} added ${data.title} to the board`, 'success');
-      return 'Story added to the sprint.';
+      const toBacklog = options.backlog || !state.sprints.length;
+      const where = toBacklog ? 'the backlog' : sprint.name;
+      record(`${state.user.name} added ${data.title} to ${where}`, 'success');
+      return `Story added to ${where}.`;
     },
   },
   closeSprint: {
@@ -496,7 +499,9 @@ const bind = () => {
     button.disabled = true;
     button.textContent = 'Planning…';
     try {
-      state.plan = await apiRequest(`${path}/plan`, { method: 'POST' }, state.token);
+      const query = state.planFromBacklog ? '?include_backlog=true' : '';
+      state.planFromBacklog = false;
+      state.plan = await apiRequest(`${path}/plan${query}`, { method: 'POST' }, state.token);
       persist();
       render();
     } catch (error) {
@@ -593,6 +598,48 @@ const bind = () => {
     window.history.replaceState({}, '', '/');
     if (!state.project) modal('project');
     else render();
+  });
+  document
+    .querySelector('#new-backlog-issue')
+    ?.addEventListener('click', () => modal('issue', { backlog: true }));
+  document.querySelector('#plan-from-backlog')?.addEventListener('click', () => {
+    state.view = 'plan';
+    state.planFromBacklog = true;
+    persist();
+    render();
+    document.querySelector('#make-plan')?.click();
+  });
+  document.querySelectorAll('[data-to-sprint]').forEach((button) => {
+    button.onclick = async () => {
+      const sprint = activeSprint();
+      if (!state.sprints.length) return notify('Create a sprint first.');
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/issues/${button.dataset.toSprint}`,
+          { method: 'PATCH', body: JSON.stringify({ sprint_id: sprint.id }) },
+          state.token,
+        );
+        commit();
+        notify(`Moved into ${sprint.name}.`);
+      } catch (error) {
+        notify(error.message || 'Could not move that story.');
+      }
+    };
+  });
+  document.querySelectorAll('[data-drop-issue]').forEach((button) => {
+    button.onclick = async () => {
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/issues/${button.dataset.dropIssue}`,
+          { method: 'DELETE' },
+          state.token,
+        );
+        commit();
+        notify('Story deleted.');
+      } catch (error) {
+        notify(error.message || 'Could not delete that story.');
+      }
+    };
   });
   document.querySelector('#open-palette')?.addEventListener('click', () => openPalette());
   document.querySelector('#book-leave-team')?.addEventListener('click', () => modal('holiday'));

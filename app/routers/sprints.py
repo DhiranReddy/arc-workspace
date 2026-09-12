@@ -72,6 +72,15 @@ def list_project_issues(
     return store.get_project_issues(require_project_member(project_id, user))
 
 
+@router.get("/projects/{project_id}/backlog", response_model=list[Issue])
+def list_project_backlog(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[Issue]:
+    """Stories collected but not yet scheduled into any sprint."""
+    require_project_member(project_id, user)
+    return store.get_backlog(project_id)
+
+
 @router.get("/projects/{project_id}/holidays", response_model=list[Holiday])
 def list_project_holidays(
     project_id: UUID, user: dict[str, str] = Depends(current_user)
@@ -190,10 +199,13 @@ def list_project_sprint_issues(
 def create_project_issue(
     project_id: UUID, payload: IssueCreate, user: dict[str, str] = Depends(current_user)
 ) -> Issue:
-    project, _ = require_project_sprint(project_id, payload.sprint_id, user)
+    if payload.sprint_id:
+        project, _ = require_project_sprint(project_id, payload.sprint_id, user)
+    else:
+        project = require_project_member(project_id, user)   # straight to the backlog
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Assignee is not part of the project")
-    issue = Issue(**payload.model_dump())
+    issue = Issue(project_id=project_id, **payload.model_dump())
     if issue.status is WorkStatus.DONE:
         issue.completed_on = datetime.now(UTC).date()
     return store.add_issue(issue)
@@ -206,11 +218,12 @@ def update_project_issue(
     payload: IssueUpdate,
     user: dict[str, str] = Depends(current_user),
 ) -> Issue:
-    require_project_member(project_id, user)
+    project = require_project_member(project_id, user)
     issue = store.get_issue(issue_id)
-    if not issue:
+    if not issue or issue.project_id != project_id:
         raise HTTPException(status_code=404, detail="Issue not found")
-    project, _ = require_project_sprint(project_id, issue.sprint_id, user)
+    if issue.sprint_id:
+        require_project_sprint(project_id, issue.sprint_id, user)
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     fields = payload.model_dump(exclude_unset=True)
@@ -241,6 +254,7 @@ def plan_project_sprint(
     sprint_id: UUID,
     rebalance: bool = False,
     headroom: float = Query(default=DEFAULT_HEADROOM, ge=0, le=0.5),
+    include_backlog: bool = False,
     user: dict[str, str] = Depends(current_user),
 ) -> AssignmentPlan:
     """Propose an owner and an estimate for every unassigned story in the sprint.
@@ -251,6 +265,10 @@ def plan_project_sprint(
 
     `headroom` is the share of everyone's hours to leave free for the week going
     wrong. Pass 0 to pack the sprint to the last hour.
+
+    `include_backlog` pulls unscheduled stories in as candidates, which is how a
+    sprint gets filled from collected work rather than by typing it in twice.
+    Applying the plan is what actually moves them.
     """
     project, sprint = require_project_sprint(project_id, sprint_id, user)
     return build_plan(
@@ -258,7 +276,11 @@ def plan_project_sprint(
         members=store.get_project_members(project),
         holidays=store.get_project_holidays(project),
         work_logs=store.get_project_work_logs(project),
-        issues=store.get_sprint_issues(sprint_id),
+        issues=(
+            store.get_sprint_issues(sprint_id) + store.get_backlog(project_id)
+            if include_backlog
+            else store.get_sprint_issues(sprint_id)
+        ),
         today=datetime.now(UTC).date(),
         rebalance=rebalance,
         headroom=headroom,
@@ -281,11 +303,15 @@ def apply_project_sprint_plan(
     """
     project, sprint = require_project_sprint(project_id, sprint_id, user)
     members = set(project.member_ids)
-    issues = {issue.id: issue for issue in store.get_sprint_issues(sprint_id)}
+    issues = {
+        issue.id: issue
+        for issue in store.get_sprint_issues(sprint_id) + store.get_backlog(project_id)
+    }
     for row in payload:
         if row.issue_id not in issues:
             raise HTTPException(
-                status_code=404, detail=f"Issue {row.issue_id} is not in this sprint"
+                status_code=404,
+                detail=f"Issue {row.issue_id} is not in this sprint or the backlog",
             )
         if row.assignee_id not in members:
             raise HTTPException(status_code=400, detail="Assignee is not part of the project")
@@ -294,6 +320,8 @@ def apply_project_sprint_plan(
         issue = issues[row.issue_id]
         issue.assignee_id = row.assignee_id
         issue.story_points = row.story_points
+        issue.sprint_id = sprint.id   # pulls a backlog story into the sprint
+        issue.version += 1
         saved.append(store.save_issue(issue))
     return saved
 
@@ -371,9 +399,10 @@ def close_project_sprint(
     issues = store.get_sprint_issues(sprint_id)
     unfinished = [issue for issue in issues if issue.status is not WorkStatus.DONE]
     for issue in unfinished:
-        if target:
-            issue.sprint_id = target.id
-            store.save_issue(issue)
+        # Either into the next sprint or back to the backlog. Leaving it inside
+        # a closed sprint would hide it from everyone.
+        issue.sprint_id = target.id if target else None
+        store.save_issue(issue)
 
     sprint.closed_at = datetime.now(UTC)
     store.save_sprint(sprint)
@@ -384,7 +413,7 @@ def close_project_sprint(
         ),
         carried_story_points=sum(issue.story_points for issue in unfinished),
         carried_titles=[issue.title for issue in unfinished],
-        carried_to=target.name if target else None,
+        carried_to=target.name if target else "the backlog",
     )
 
 
@@ -394,11 +423,12 @@ def delete_project_issue(
 ) -> None:
     require_project_member(project_id, user)
     issue = store.get_issue(issue_id)
-    if not issue:
+    if not issue or issue.project_id != project_id:
         raise HTTPException(status_code=404, detail="Issue not found")
-    _, sprint = require_project_sprint(project_id, issue.sprint_id, user)
-    if sprint.closed_at:
-        raise HTTPException(status_code=409, detail="This sprint is closed")
+    if issue.sprint_id:
+        _, sprint = require_project_sprint(project_id, issue.sprint_id, user)
+        if sprint.closed_at:
+            raise HTTPException(status_code=409, detail="This sprint is closed")
     store.delete_issue(issue_id)
 
 

@@ -23,7 +23,9 @@ class IssueType(StrEnum):
 
 
 class IssueCreate(BaseModel):
-    sprint_id: UUID
+    # Omit to put the story in the project's backlog. Work is collected before
+    # it is scheduled, so a story does not need a sprint to exist.
+    sprint_id: UUID | None = None
     title: str = Field(min_length=1, max_length=200)
     # What the lead writes about the story. The planner estimates from this.
     description: str = Field(default="", max_length=4000)
@@ -35,6 +37,9 @@ class IssueCreate(BaseModel):
 
 class Issue(IssueCreate):
     id: UUID = Field(default_factory=uuid4)
+    # Held directly rather than reached through the sprint, because a backlog
+    # story has no sprint to reach through.
+    project_id: UUID
     # Bumped on every save. A caller that sends the version it read gets a 409
     # if someone else has written since, instead of silently overwriting them.
     version: int = 1
@@ -156,8 +161,8 @@ class SprintUpdate(BaseModel):
 class SprintClose(BaseModel):
     """Where unfinished work goes when the sprint ends.
 
-    None leaves it where it is, which is what you want when the sprint was the
-    last one and the next has not been created yet.
+    None returns it to the backlog, which is where work waits when no next
+    sprint exists yet.
     """
 
     carry_over_to: UUID | None = None

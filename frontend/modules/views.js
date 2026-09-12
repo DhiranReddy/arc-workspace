@@ -13,6 +13,7 @@ export const appTemplate = () =>
   `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette"><span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
     ['overview', '◈', 'Overview'],
     ['work', '☰', 'Board'],
+    ['backlog', '▤', 'Backlog'],
     ['plan', '✦', 'Plan sprint'],
     ['analytics', '◐', 'Analytics'],
     ['sprints', '⧉', 'Sprints'],
@@ -528,7 +529,9 @@ export const issuePanel = () => {
 };
 
 export const viewTemplate = () =>
-  (({ overview, work, plan, analytics, sprints, calendar, team })[state.view] || overview)();
+  (
+    ({ overview, work, backlog, plan, analytics, sprints, calendar, team })[state.view] || overview
+  )();
 
 /**
  * The burndown the server computed, as an inline SVG.
@@ -707,4 +710,34 @@ export const plan = () => {
       <button class="button" id="discard-plan">Discard</button>
       <span class="spacer">Nothing is written until you accept.</span>
     </div>`;
+};
+
+/** Work collected but not yet committed to a sprint. */
+export const backlog = () => {
+  const sprint = activeSprint();
+  const points = state.backlog.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+  const action = state.sprints.length
+    ? `<button class="button dark" id="plan-from-backlog">Plan into ${html(sprint.name)} <span>✦</span></button>`
+    : '';
+  const rows = state.backlog
+    .map(
+      (issue) => `<div class="backlog-row" data-issue="${issue.id}">
+      <span class="pill">${html(issue.type || 'story')}</span>
+      <div class="backlog-title">
+        <strong>${html(issue.title)}</strong>
+        ${issue.description ? `<small>${html(issue.description.slice(0, 110))}${issue.description.length > 110 ? '…' : ''}</small>` : ''}
+      </div>
+      <span class="figure">${issue.points || '—'} pts</span>
+      <button class="button outline" data-to-sprint="${issue.id}"${state.sprints.length ? '' : ' disabled'}>To sprint</button>
+      <button class="link-danger" data-drop-issue="${issue.id}">Delete</button>
+    </div>`,
+    )
+    .join('');
+
+  return `${head('Backlog', 'Work waiting to be scheduled', `${state.backlog.length} ${state.backlog.length === 1 ? 'story' : 'stories'}, ${points} points collected.`, `<button class="button" id="new-backlog-issue">+ Add story</button>${action}`)}
+    ${
+      rows
+        ? `<div class="backlog-list">${rows}</div>`
+        : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
+    }`;
 };

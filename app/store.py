@@ -63,10 +63,15 @@ class MemoryStore:
         return [log for log in self.work_logs.values() if log.sprint_id == sprint.id]
 
     def get_project_issues(self, project: Project) -> list[Issue]:
-        sprint_ids = {
-            sprint.id for sprint in self.sprints.values() if sprint.project_id == project.id
-        }
-        return [issue for issue in self.issues.values() if issue.sprint_id in sprint_ids]
+        return [issue for issue in self.issues.values() if issue.project_id == project.id]
+
+    def get_backlog(self, project_id: UUID) -> list[Issue]:
+        """Stories collected but not yet scheduled into a sprint."""
+        return [
+            issue
+            for issue in self.issues.values()
+            if issue.project_id == project_id and issue.sprint_id is None
+        ]
 
     def get_project_work_logs(self, project: Project) -> list[WorkLog]:
         sprint_ids = {
@@ -179,7 +184,7 @@ class MongoStore(MemoryStore):
     # we started.
     indexes = {
         "sprints": ["project_id"],
-        "issues": ["sprint_id", "assignee_id"],
+        "issues": ["sprint_id", "assignee_id", "project_id"],
         "work_logs": ["sprint_id", "member_id"],
         "holidays": ["member_id"],
         "invitations": ["project_id", "email"],
@@ -259,7 +264,10 @@ class MongoStore(MemoryStore):
         ]
 
     def get_project_issues(self, project: Project) -> list[Issue]:
-        return self._many("issues", Issue, sprint_id={"$in": self._sprint_ids(project)})
+        return self._many("issues", Issue, project_id=str(project.id))
+
+    def get_backlog(self, project_id: UUID) -> list[Issue]:
+        return self._many("issues", Issue, project_id=str(project_id), sprint_id=None)
 
     def get_project_work_logs(self, project: Project) -> list[WorkLog]:
         return self._many("work_logs", WorkLog, sprint_id={"$in": self._sprint_ids(project)})

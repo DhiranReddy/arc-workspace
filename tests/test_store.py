@@ -25,6 +25,12 @@ def a_project(store: MongoStore, owner, *members) -> Project:
     )
 
 
+def a_story(store: MongoStore, project: Project, sprint: Sprint, title: str, points=3) -> Issue:
+    return store.add_issue(
+        Issue(project_id=project.id, sprint_id=sprint.id, title=title, story_points=points)
+    )
+
+
 def a_sprint(store: MongoStore, project: Project, name='Sprint 1') -> Sprint:
     return store.add_sprint(
         Sprint(
@@ -42,7 +48,7 @@ def test_a_written_record_reads_back(store: MongoStore) -> None:
 
     project = a_project(store, uuid4())
     sprint = a_sprint(store, project)
-    issue = store.add_issue(Issue(sprint_id=sprint.id, title='Ship it', story_points=5))
+    issue = a_story(store, project, sprint, 'Ship it', 5)
 
     assert store.get_project(project.id).name == 'Atlas'
     assert store.get_sprint(sprint.id).name == 'Sprint 1'
@@ -56,7 +62,7 @@ def test_an_update_replaces_rather_than_duplicates(store: MongoStore) -> None:
 
     project = a_project(store, uuid4())
     sprint = a_sprint(store, project)
-    issue = store.add_issue(Issue(sprint_id=sprint.id, title='Draft', story_points=3))
+    issue = a_story(store, project, sprint, 'Draft')
     issue.title = 'Renamed'
     issue.status = WorkStatus.DONE
     store.save_issue(issue)
@@ -75,8 +81,8 @@ def test_reads_are_scoped_to_the_project_asked_about(store: MongoStore) -> None:
     theirs = store.add_project(Project(name='Other', key='OTH', owner_id=uuid4()))
     my_sprint = a_sprint(store, mine)
     their_sprint = a_sprint(store, theirs, 'Theirs')
-    store.add_issue(Issue(sprint_id=my_sprint.id, title='Mine', story_points=3))
-    store.add_issue(Issue(sprint_id=their_sprint.id, title='Theirs', story_points=3))
+    a_story(store, mine, my_sprint, 'Mine')
+    a_story(store, theirs, their_sprint, 'Theirs')
     store.add_work_log(
         WorkLog(sprint_id=my_sprint.id, member_id=owner, title='mine', hours_worked=4)
     )
@@ -142,7 +148,7 @@ def test_deleting_removes_the_record(store: MongoStore) -> None:
 
     project = a_project(store, uuid4())
     sprint = a_sprint(store, project)
-    issue = store.add_issue(Issue(sprint_id=sprint.id, title='Gone', story_points=1))
+    issue = a_story(store, project, sprint, 'Gone', 1)
 
     store.delete_issue(issue.id)
     assert store.get_issue(issue.id) is None

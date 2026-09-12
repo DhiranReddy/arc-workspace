@@ -15,6 +15,7 @@ SPRINT = Sprint(
 
 def issue(points: int, status: WorkStatus = WorkStatus.TODO, done: date | None = None) -> Issue:
     return Issue(
+        project_id=SPRINT.project_id,
         sprint_id=SPRINT.id, title='w', story_points=points, status=status, completed_on=done
     )
 

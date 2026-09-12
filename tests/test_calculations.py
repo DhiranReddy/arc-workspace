@@ -29,6 +29,7 @@ def test_member_summary_removes_weekday_holidays_from_capacity() -> None:
 
     # Points are read off the board; the work log supplies the hours.
     done = Issue(
+        project_id=sprint.project_id,
         sprint_id=sprint.id,
         title="Build API",
         story_points=5,

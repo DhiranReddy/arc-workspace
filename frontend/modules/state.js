@@ -14,6 +14,7 @@ export const state = {
   logs: storage('logs', []),
   invites: storage('invites', []),
   issues: storage('issues', []),
+  backlog: storage('backlog', []),
   summary: storage('summary', null),
   narrative: storage('narrative', null),
   plan: storage('plan', null),
@@ -29,6 +30,7 @@ export const state = {
   // Id of the story open in the side panel, if any. Not persisted: a reload
   // should land you on the board, not inside a half-finished edit.
   openIssue: null,
+  planFromBacklog: false,
   // False until the first sync of this session finishes. Distinguishes "no data
   // yet" from "genuinely empty", which is what decides skeleton vs empty state.
   hydrated: false,
@@ -46,6 +48,7 @@ export const persist = () => {
     'logs',
     'invites',
     'issues',
+    'backlog',
     'summary',
     'narrative',
     'plan',

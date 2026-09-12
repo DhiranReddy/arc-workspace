@@ -79,10 +79,12 @@ def test_closing_carries_unfinished_work_into_the_next_sprint() -> None:
     assert sorted(issue['title'] for issue in moved) == ['Half done', 'Not started']
 
 
-def test_closing_without_a_target_reports_what_was_left_behind() -> None:
+def test_closing_without_a_target_returns_the_work_to_the_backlog() -> None:
+    """Unfinished work must not be left inside a closed sprint, where nobody looks."""
     client = TestClient(app)
     headers, project = workspace(client)
     sprint = make_sprint(client, headers, project, 'Sprint 1', '2026-09-07', '2026-09-18')
+    make_issue(client, headers, project, sprint, 'Finished', 3, 'done')
     make_issue(client, headers, project, sprint, 'Unfinished', 5)
 
     body = client.post(
@@ -90,13 +92,15 @@ def test_closing_without_a_target_reports_what_was_left_behind() -> None:
     ).json()
 
     assert body['carried_story_points'] == 5
-    assert body['carried_to'] is None
-    # Left where it was rather than silently deleted.
-    assert len(
-        client.get(
-            f"/projects/{project['id']}/sprints/{sprint['id']}/issues", headers=headers
-        ).json()
-    ) == 1
+    assert body['carried_to'] == 'the backlog'
+    # The finished story stays as the record of what the sprint delivered.
+    assert [i['title'] for i in client.get(
+        f"/projects/{project['id']}/sprints/{sprint['id']}/issues", headers=headers
+    ).json()] == ['Finished']
+    # And the rest is waiting to be scheduled again.
+    assert [i['title'] for i in client.get(
+        f"/projects/{project['id']}/backlog", headers=headers
+    ).json()] == ['Unfinished']
 
 
 def test_a_sprint_closes_once_and_then_stops_changing() -> None:

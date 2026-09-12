@@ -1127,3 +1127,56 @@ body.syncing .sync-bar {
   color: var(--text-3);
   font-size: var(--text-xs);
 }
+
+/* Backlog ---------------------------------------------------------------- */
+
+.backlog-list {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.backlog-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--border);
+}
+.backlog-row:last-child {
+  border-bottom: 0;
+}
+.backlog-row:hover {
+  background: var(--surface-2);
+}
+.backlog-title strong {
+  display: block;
+  font-size: var(--text-base);
+  font-weight: 550;
+}
+.backlog-title small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.backlog-row .figure {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.backlog-row .button[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 700px) {
+  .backlog-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .backlog-row .pill,
+  .backlog-row .figure {
+    grid-column: 1;
+  }
+}

@@ -25,6 +25,8 @@ itself against who is actually available.
 - Sign up, sign in, and hold a session with a bearer token.
 - Create a project; the creator becomes its owner.
 - Invite teammates by email, with expiry, owner listing, and cancellation.
+- Collect stories in a backlog before committing to them, and plan them into a
+  sprint when you are ready. Unfinished work returns there when a sprint closes.
 - Create sprints with a goal and a story-point commitment.
 - Book leave on a calendar that shows who is away and shades the sprint days.
   Leave reduces the hours the planner has to work with.
@@ -68,6 +70,11 @@ allocator re-checks every proposal: an invented assignee id is dropped, an
 off-scale estimate snaps to 1/2/3/5/8/13, work piled on someone full moves to
 someone free, and anything that fits nobody comes back as unplanned with a
 reason rather than being crushed onto whoever is left.
+
+Plans leave 15% of everyone's time free by default, so a sprint is not booked
+to the last hour; `?headroom=0` packs it. The exception is a story larger than
+anyone's headroom, which uses the reserve rather than being called impossible.
+`?include_backlog=true` pulls unscheduled work in as candidates.
 
 Balancing is by proportion of capacity, not spare hours, so part-timers and
 people just back from leave are not starved. Work already assigned counts
@@ -214,9 +221,6 @@ an import and export that disagree fail at import time rather than in a browser.
 serves is built or bundled -- the portal is still plain ES modules.
 
 ## Known limits
-
-- A plan may fill someone to exactly 100% of their hours. That satisfies the
-  capacity rule but leaves no slack; decide whether you want headroom reserved.
 
 - The in-memory store (no `MONGODB_URL`) still scans, and is single-process. It
   is for local work, not for running the product.
