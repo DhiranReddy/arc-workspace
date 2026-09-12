@@ -38,6 +38,10 @@ logger = logging.getLogger(__name__)
 MODEL = "claude-opus-5"
 # Used until a team has logged enough work to measure its own rate.
 DEFAULT_HOURS_PER_POINT = 6.0
+# A sprint packed to the last hour has no room for the meeting that overruns or
+# the bug that arrives on Thursday. Plans fill to this much of each person's
+# time and leave the rest.
+DEFAULT_HEADROOM = 0.15
 # Sprint points are conventionally drawn from this scale, so the model cannot
 # invent a 7 and the fallback has something sane to round to.
 POINT_SCALE = [1, 2, 3, 5, 8, 13]
@@ -90,12 +94,16 @@ def build_plan(
     issues: list[Issue],
     today: date,
     rebalance: bool = False,
+    headroom: float = DEFAULT_HEADROOM,
 ) -> AssignmentPlan:
     """Propose owners and estimates for this sprint's stories.
 
     By default only unassigned stories are placed and existing ownership is
     respected. With `rebalance`, everything not already finished goes back in
     the pot, which is what a lead wants when someone's leave lands late.
+
+    `headroom` is the share of each person's hours the planner will not fill.
+    Pass 0 to pack the sprint to the last hour.
     """
     rate = hours_per_point(work_logs)
     capacity = {}
@@ -106,6 +114,8 @@ def build_plan(
             "working_days": working_days,
             "holiday_days": holiday_days,
             "available_hours": round(available, 1),
+            # What the planner may use, as opposed to what the person has.
+            "plannable_hours": round(available * (1 - headroom), 1),
             "assigned_hours": 0.0,
             "assigned_points": 0,
         }
@@ -127,6 +137,7 @@ def build_plan(
 
     return AssignmentPlan(
         sprint_id=sprint.id,
+        headroom_percent=round(headroom * 100),
         generated_by=generated_by,
         hours_per_point=rate,
         assignments=assignments,
@@ -227,28 +238,41 @@ def _allocate(
     assignments: list[PlannedAssignment] = []
     unplanned: list[UnplannedIssue] = []
 
-    def room(member_id):
-        row = capacity[member_id]
-        return row["available_hours"] - row["assigned_hours"]
+    def room(member_id, limit="plannable_hours"):
+        return capacity[member_id][limit] - capacity[member_id]["assigned_hours"]
 
     def least_loaded(cost):
         """Whoever is proportionally freest and can still take the work.
+
+        Headroom is a real ceiling, with one exception: a story that is larger
+        than anyone's headroom could never be placed inside it, so for that one
+        the reserve is used rather than calling genuinely schedulable work
+        impossible. Merely having run out of headroom is not that exception --
+        otherwise the reserve absorbs the overflow and the headroom buys nothing.
 
         Proportionally, not in absolute hours: picking the largest number of
         spare hours quietly starves part-time people and anyone just back from
         leave, because they never hold the biggest slack even when idle.
         """
-        able = [member_id for member_id in capacity if room(member_id) >= cost]
-        if not able:
-            return None
-        return min(
-            able,
-            key=lambda member_id: (
-                capacity[member_id]["assigned_hours"] / capacity[member_id]["available_hours"]
-                if capacity[member_id]["available_hours"]
-                else 1.0
-            ),
-        )
+        limits = ["plannable_hours"]
+        # default=0 so a project with no members falls through to "nobody" rather
+        # than raising on an empty max().
+        biggest = max((row["plannable_hours"] for row in capacity.values()), default=0)
+        if cost > biggest:
+            limits.append("available_hours")
+        for limit in limits:
+            able = [member_id for member_id in capacity if room(member_id, limit) >= cost]
+            if able:
+                return min(
+                    able,
+                    key=lambda member_id: (
+                        capacity[member_id]["assigned_hours"]
+                        / capacity[member_id]["available_hours"]
+                        if capacity[member_id]["available_hours"]
+                        else 1.0
+                    ),
+                )
+        return None
 
     # Largest stories first: they are the hardest to fit once capacity is eaten.
     ordered = sorted(
@@ -268,7 +292,7 @@ def _allocate(
         # because this function is what promises the plan is possible.
         if chosen not in capacity:
             chosen = None
-        if chosen is None or room(chosen) < cost:
+        if chosen is None or room(chosen, "available_hours") < cost:
             fallback = least_loaded(cost)
             if fallback is not None:
                 # The model's reason was written about the owner it picked. Once

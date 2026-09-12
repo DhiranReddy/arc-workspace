@@ -761,7 +761,9 @@ const bind = () => {
       }
       await apiRequest(
         `/projects/${state.project.id}/issues/${button.dataset.issue}`,
-        { method: 'PATCH', body: JSON.stringify(changes) },
+        // The version this drawer was opened with. If someone has saved since,
+        // the server refuses rather than quietly burying their edit.
+        { method: 'PATCH', body: JSON.stringify({ ...changes, expected_version: issue.version }) },
         state.token,
       );
       state.openIssue = null;
@@ -769,6 +771,12 @@ const bind = () => {
       notify('Story updated.');
     } catch (error) {
       notify(error.message || 'Could not save that story.');
+      if (/changed this story/.test(error.message || '')) {
+        // Reopen on their version so the two edits can be reconciled by a person.
+        state.openIssue = null;
+        commit();
+        return;
+      }
       button.disabled = false;
       button.textContent = 'Save changes';
     }

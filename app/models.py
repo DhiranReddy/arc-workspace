@@ -35,6 +35,9 @@ class IssueCreate(BaseModel):
 
 class Issue(IssueCreate):
     id: UUID = Field(default_factory=uuid4)
+    # Bumped on every save. A caller that sends the version it read gets a 409
+    # if someone else has written since, instead of silently overwriting them.
+    version: int = 1
     # Stamped when the issue first reaches done, so a burndown has a date to plot
     # against. Issue status alone carries no history.
     completed_on: date | None = None
@@ -48,6 +51,8 @@ class IssueUpdate(BaseModel):
     status: WorkStatus | None = None
     # Settable so imported or backdated work lands on the right burndown day.
     completed_on: date | None = None
+    # The version the caller last read. Omit to accept last-write-wins.
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class UserCreate(BaseModel):
@@ -283,6 +288,8 @@ class WorkloadRow(BaseModel):
 
 class AssignmentPlan(BaseModel):
     sprint_id: UUID
+    # The share of each person's hours the plan deliberately left free.
+    headroom_percent: int
     # "claude-opus-5" when the model estimated and matched, "rules" when the
     # plan was balanced on capacity alone.
     generated_by: str

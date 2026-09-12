@@ -257,7 +257,9 @@ def test_rebalance_moves_unfinished_work_off_an_overloaded_teammate() -> None:
     ada, grace = member('Ada'), member('Grace')
     finished = issue('Shipped', points=5, assignee=ada.id)
     finished.status = WorkStatus.DONE
-    in_flight = [issue(f'Open {n}', points=8, assignee=ada.id) for n in range(3)]
+    # Sized so the test exercises rebalancing rather than the headroom rule:
+    # three 48h stories cannot spread without filling someone to 78 of 80 hours.
+    in_flight = [issue(f'Open {n}', points=3, assignee=ada.id) for n in range(3)]
 
     with _patch('app.planner._ask', return_value=None):
         result = build_plan(
@@ -334,3 +336,60 @@ def test_a_reply_with_nothing_usable_falls_back_to_rules() -> None:
 
     assert result.generated_by == 'rules'
     assert len(result.assignments) == 1
+
+
+def test_nobody_is_pushed_into_their_reserve_while_someone_else_has_room() -> None:
+    """What headroom actually buys.
+
+    It is a preference, not a ceiling: work still goes into someone's reserve
+    rather than being called impossible. What it guarantees is that the reserve
+    is the last resort -- work spreads across people first.
+    """
+    ada, grace = member('Ada'), member('Grace')   # 80h each, 68h inside headroom
+    issues = [issue(f'Story {n}', 2) for n in range(10)]   # 10 x 12h = 120h
+
+    result = plan([ada, grace], issues)
+    rows = {row.member_name: row for row in result.workload}
+
+    assert result.unplanned == []
+    # 120h over two people: both stay inside their headroom rather than one
+    # being filled to 80h while the other idles.
+    assert all(row.assigned_hours <= 68.0 for row in result.workload)
+    assert abs(rows['Ada'].assigned_hours - rows['Grace'].assigned_hours) <= 12.0
+
+
+def test_work_that_only_fits_in_the_reserve_is_still_scheduled() -> None:
+    """Headroom shapes how full people get; it does not make real work impossible.
+
+    A 13 point story costs 78h. That is inside a 80h sprint but outside the
+    headroom, and reporting it unplannable would be wrong.
+    """
+    ada = member('Ada')
+    result = plan([ada], [issue('Big one', 13)])
+
+    assert len(result.assignments) == 1
+    assert result.unplanned == []
+    assert result.workload[0].assigned_hours == 78.0
+    assert not result.workload[0].over_capacity
+
+
+def test_work_larger_than_the_whole_sprint_is_still_impossible() -> None:
+    ada = member('Ada', hours=4)   # 40 hours all sprint
+    result = plan([ada], [issue('Enormous', 13)])   # 78h
+
+    assert result.assignments == []
+    assert len(result.unplanned) == 1
+
+
+def test_headroom_can_be_turned_off() -> None:
+    from unittest.mock import patch as _patch
+
+    from app.planner import build_plan
+
+    ada = member('Ada')
+    issues = [issue(f'Story {n}', 2) for n in range(6)]   # 72h against 80h
+    with _patch('app.planner._ask', return_value=None):
+        packed = build_plan(SPRINT, [ada], [], [], issues, TODAY, headroom=0)
+
+    assert packed.workload[0].assigned_hours == 72.0
+    assert packed.unplanned == []

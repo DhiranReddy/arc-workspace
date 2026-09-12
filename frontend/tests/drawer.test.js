@@ -61,6 +61,7 @@ beforeEach(async () => {
     story_points: 5,
     status: 'todo',
     assignee_id: 'u1',
+    version: 3,
   };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => ({
     ok: true,
@@ -104,7 +105,7 @@ test('renaming a story sends the title and nothing else', async () => {
   document.querySelector('#save-issue').click();
   await settle();
 
-  expect(patched()).toEqual([{ title: 'Renamed by the lead' }]);
+  expect(patched()).toEqual([{ title: 'Renamed by the lead', expected_version: 3 }]);
 });
 
 test('repointing sends only the points, leaving a concurrent rename alone', async () => {
@@ -112,7 +113,7 @@ test('repointing sends only the points, leaving a concurrent rename alone', asyn
   document.querySelector('#save-issue').click();
   await settle();
 
-  expect(patched()).toEqual([{ story_points: 13 }]);
+  expect(patched()).toEqual([{ story_points: 13, expected_version: 3 }]);
 });
 
 test('several edits at once are sent together', async () => {
@@ -121,7 +122,9 @@ test('several edits at once are sent together', async () => {
   document.querySelector('#save-issue').click();
   await settle();
 
-  expect(patched()).toEqual([{ description: 'Rewritten', status: 'in_progress' }]);
+  expect(patched()).toEqual([
+    { description: 'Rewritten', status: 'in_progress', expected_version: 3 },
+  ]);
 });
 
 test('saving without changing anything makes no request at all', async () => {
@@ -137,5 +140,5 @@ test('clearing the owner is sent, not treated as no change', async () => {
   document.querySelector('#save-issue').click();
   await settle();
 
-  expect(patched()).toEqual([{ assignee_id: null }]);
+  expect(patched()).toEqual([{ assignee_id: null, expected_version: 3 }]);
 });

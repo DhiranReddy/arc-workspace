@@ -691,6 +691,7 @@ export const plan = () => {
       <span>Estimated by <strong>${proposal.generated_by === 'rules' ? 'capacity rules' : html(proposal.generated_by)}</strong></span>
       <span>This team averages <strong>${proposal.hours_per_point}h</strong> per point</span>
       <span><strong>${proposal.assignments.length}</strong> ${proposal.assignments.length === 1 ? 'story' : 'stories'} placed</span>
+      <span><strong>${proposal.headroom_percent}%</strong> of each person's time left free</span>
     </div>
     ${
       proposal.assignments.length

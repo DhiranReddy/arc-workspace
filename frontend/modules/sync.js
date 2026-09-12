@@ -63,6 +63,7 @@ export const syncProjectFromApi = async () => {
         points: issue.story_points,
         status: issue.status,
         assignee: issue.assignee_id,
+        version: issue.version,
       }));
       state.summary = null;
       state.narrative = null;

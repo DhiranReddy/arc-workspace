@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..calculations import build_member_summary
 from ..dependencies import current_user, require_project_member, require_project_sprint
@@ -28,7 +28,7 @@ from ..models import (
     WorkStatus,
 )
 from ..narrator import narrate
-from ..planner import build_plan
+from ..planner import DEFAULT_HEADROOM, build_plan
 from ..store import store
 
 router = APIRouter(tags=["sprints"])
@@ -214,8 +214,18 @@ def update_project_issue(
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     fields = payload.model_dump(exclude_unset=True)
+    expected = fields.pop("expected_version", None)
+    if expected is not None and expected != issue.version:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Someone else changed this story while you were editing it. "
+                "Reopen it to see their version."
+            ),
+        )
     for field, value in fields.items():
         setattr(issue, field, value)
+    issue.version += 1
     if "completed_on" in fields:
         pass  # The caller said when it was finished; do not overwrite it.
     elif issue.status is WorkStatus.DONE and issue.completed_on is None:
@@ -230,6 +240,7 @@ def plan_project_sprint(
     project_id: UUID,
     sprint_id: UUID,
     rebalance: bool = False,
+    headroom: float = Query(default=DEFAULT_HEADROOM, ge=0, le=0.5),
     user: dict[str, str] = Depends(current_user),
 ) -> AssignmentPlan:
     """Propose an owner and an estimate for every unassigned story in the sprint.
@@ -237,6 +248,9 @@ def plan_project_sprint(
     A preview: nothing is written. Work already assigned counts against its
     owner's capacity first, so re-planning after a partial assignment fills the
     gaps rather than starting over. Apply it with the endpoint below.
+
+    `headroom` is the share of everyone's hours to leave free for the week going
+    wrong. Pass 0 to pack the sprint to the last hour.
     """
     project, sprint = require_project_sprint(project_id, sprint_id, user)
     return build_plan(
@@ -247,6 +261,7 @@ def plan_project_sprint(
         issues=store.get_sprint_issues(sprint_id),
         today=datetime.now(UTC).date(),
         rebalance=rebalance,
+        headroom=headroom,
     )
 
 
