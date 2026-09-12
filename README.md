@@ -58,6 +58,11 @@ The split is deliberate:
 - **Asked of the model** — how big a story is, and who should own it. Both need
   to read prose, and neither can be derived.
 
+Story text is an injection surface — teammates write it and it goes into the
+prompt — so both prompts state plainly that names and descriptions are data
+rather than instructions. Probed with four attacks: none broke the guarantees,
+and after the change none skewed the plan either.
+
 So a wrong model answer makes a worse plan, never an impossible one. The
 allocator re-checks every proposal: an invented assignee id is dropped, an
 off-scale estimate snaps to 1/2/3/5/8/13, work piled on someone full moves to
@@ -192,6 +197,9 @@ an import and export that disagree fail at import time rather than in a browser.
 serves is built or bundled -- the portal is still plain ES modules.
 
 ## Known limits
+
+- A plan may fill someone to exactly 100% of their hours. That satisfies the
+  capacity rule but leaves no slack; decide whether you want headroom reserved.
 
 - The in-memory store (no `MONGODB_URL`) still scans, and is single-process. It
   is for local work, not for running the product.
