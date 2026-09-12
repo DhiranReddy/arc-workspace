@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "ai-auto-scrum"
 version = "0.1.0"
@@ -19,6 +23,12 @@ dev = [
     "pytest>=8.3.0,<9.0.0",
     "ruff>=0.8.0,<1.0.0",
 ]
+
+[tool.setuptools]
+# Named explicitly. Auto-discovery walks the top level and finds frontend/ and
+# node_modules/ beside app/, then refuses to guess -- which broke
+# `pip install -e .` on any checkout that had run npm install.
+packages = ["app", "app.routers"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

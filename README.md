@@ -176,6 +176,20 @@ to draw immediately, but the API is the source of truth: members, sprints,
 issues, work logs, and the capacity summary are all hydrated from authenticated
 project endpoints on every render.
 
+## Deploy
+
+```bash
+docker build -t ai-auto-scrum .
+docker run -p 8000:8000 \
+  -e AUTH_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
+  -e MONGODB_URL="mongodb://..." \
+  ai-auto-scrum
+```
+
+The image runs as a non-root user and without `--reload`. `AUTH_SECRET` has no
+default and the app refuses to start without one, so a misconfigured container
+fails immediately rather than serving with a known secret.
+
 ## Test
 
 ```bash
@@ -184,6 +198,9 @@ npm test               # the browser portal, in jsdom
 ruff check .
 npm run format:check
 ```
+
+`.github/workflows/ci.yml` runs all of this on every push and pull request, in
+two jobs: the API and planner on Python, the browser portal on Node.
 
 The Anthropic call is covered without contacting it: `tests/test_model_calls.py`
 pins the request shape and every way the reply can fail, while the planner and
