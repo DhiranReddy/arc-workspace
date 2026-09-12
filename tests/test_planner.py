@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from app.models import Holiday, Issue, Member, Sprint, WorkLog
-from app.planner import DEFAULT_HOURS_PER_POINT, build_plan, hours_per_point
+from app.planner import DEFAULT_HOURS_PER_POINT, POINT_SCALE, build_plan, hours_per_point
 
 TODAY = date(2026, 9, 4)
 SPRINT = Sprint(
@@ -304,3 +304,33 @@ def test_a_reason_never_contradicts_the_assignment_it_sits_next_to() -> None:
     # And every reason names the person it was actually assigned to, or explains.
     for assignment in result.assignments:
         assert assignment.reason
+
+
+def test_one_unreadable_entry_does_not_discard_the_whole_plan() -> None:
+    """Parsing used to be all-or-nothing, so a single bad entry -- which is what
+    a story written to attack the prompt produces -- lost every estimate."""
+    ada = member('Ada')
+    good, bad = issue('Readable'), issue('Poisoned')
+
+    result = plan([ada], [good, bad], proposals={
+        str(good.id): {'points': 5, 'assignee_id': str(ada.id), 'reason': 'fits'},
+        str(bad.id): {'points': 'infinity', 'assignee_id': str(ada.id), 'reason': 'x'},
+    })
+
+    assert result.generated_by == 'claude-opus-5'
+    by_title = {a.title: a for a in result.assignments}
+    assert by_title['Readable'].story_points == 5          # the model's estimate survived
+    assert by_title['Poisoned'].story_points in POINT_SCALE  # fell back to a default
+    assert all(not row.over_capacity for row in result.workload)
+
+
+def test_a_reply_with_nothing_usable_falls_back_to_rules() -> None:
+    ada = member('Ada')
+    story = issue('Only story')
+
+    result = plan([ada], [story], proposals={
+        str(story.id): {'points': None, 'assignee_id': 'not-a-uuid', 'reason': 'x'},
+    })
+
+    assert result.generated_by == 'rules'
+    assert len(result.assignments) == 1
