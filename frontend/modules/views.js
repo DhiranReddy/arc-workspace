@@ -420,14 +420,18 @@ export const team = () => {
 };
 
 const COLUMNS = [
-  ['todo', 'Backlog'],
+  ['todo', 'To do'],
   ['in_progress', 'In progress'],
   ['done', 'Done'],
 ];
 
 const issueCard = (issue) => {
   const owner = state.members.find((member) => member.id === issue.assignee);
-  return `<article class="issue-card" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
+  const waiting = (issue.blockedBy || [])
+    .map((id) => state.issues.find((item) => item.id === id))
+    .filter((blocker) => blocker && blocker.status !== 'done');
+  return `<article class="issue-card${waiting.length ? ' blocked' : ''}" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
+    ${waiting.length ? `<p class="blocked-flag" title="${html(waiting.map((b) => b.title).join(', '))}">Waiting on ${html(waiting[0].title)}${waiting.length > 1 ? ` +${waiting.length - 1}` : ''}</p>` : ''}
     <div class="issue-type">${html(issue.type || 'story')}<span>${issue.points} pts</span></div>
     <h3>${html(issue.title)}</h3>
     <div class="issue-foot">
@@ -500,9 +504,28 @@ export const work = () => {
 };
 
 /** The open story, as a side panel. Nothing else on the board moves. */
+/** Every story in the project, wherever it sits. */
+const allStories = () => [...state.issues, ...state.backlog];
+
 export const issuePanel = () => {
-  const issue = state.issues.find((item) => item.id === state.openIssue);
+  const all = allStories();
+  const issue = all.find((item) => item.id === state.openIssue);
   if (!issue) return '';
+  const blocking = (issue.blockedBy || [])
+    .map((id) => {
+      const other = all.find((item) => item.id === id);
+      return other
+        ? `<li class="blocker${other.status === 'done' ? ' done' : ''}">
+             <span>${html(other.title)}</span>
+             <button class="link-danger" data-unblock="${id}">Remove</button>
+           </li>`
+        : '';
+    })
+    .join('');
+  const candidates = all
+    .filter((item) => item.id !== issue.id && !(issue.blockedBy || []).includes(item.id))
+    .map((item) => `<option value="${item.id}">${html(item.title)}</option>`)
+    .join('');
   const options = state.members
     .map(
       (member) =>
@@ -521,6 +544,11 @@ export const issuePanel = () => {
       <label>Status<select id="issue-state">${COLUMNS.map(([status, label]) => `<option value="${status}"${issue.status === status ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
     </div>
     <label>Assignee<select id="issue-owner"><option value="">Unassigned</option>${options}</select></label>
+    <div class="blockers">
+      <span class="field-label">Waiting on</span>
+      ${blocking ? `<ul class="blocker-list">${blocking}</ul>` : '<p class="muted-note">Nothing. This can start whenever.</p>'}
+      ${candidates ? `<select id="add-blocker"><option value="">Add a story it waits on…</option>${candidates}</select>` : ''}
+    </div>
     <div class="drawer-actions">
       <button class="button dark" id="save-issue" data-issue="${issue.id}">Save changes</button>
       <button class="button" id="cancel-issue">Cancel</button>

@@ -33,6 +33,8 @@ class IssueCreate(BaseModel):
     story_points: int = Field(default=0, ge=0)
     assignee_id: UUID | None = None
     status: WorkStatus = WorkStatus.TODO
+    # Stories that have to finish before this one can start.
+    blocked_by: list[UUID] = Field(default_factory=list)
 
 
 class Issue(IssueCreate):
@@ -54,6 +56,7 @@ class IssueUpdate(BaseModel):
     story_points: int | None = Field(default=None, ge=0)
     assignee_id: UUID | None = None
     status: WorkStatus | None = None
+    blocked_by: list[UUID] | None = None
     # Settable so imported or backdated work lands on the right burndown day.
     completed_on: date | None = None
     # The version the caller last read. Omit to accept last-write-wins.

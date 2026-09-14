@@ -399,3 +399,46 @@ def test_headroom_can_be_turned_off() -> None:
 
     assert packed.workload[0].assigned_hours == 72.0
     assert packed.unplanned == []
+
+
+def test_a_blocked_story_is_reported_rather_than_scheduled() -> None:
+    """Reserving someone's hours for work that cannot start wastes the sprint."""
+    ada = member('Ada')
+    blocker = issue('Do this first', 3)
+    waiting = issue('Cannot start yet', 5)
+    waiting.blocked_by = [blocker.id]
+
+    result = plan([ada], [blocker, waiting])
+
+    assert [a.title for a in result.assignments] == ['Do this first']
+    assert [u.title for u in result.unplanned] == ['Cannot start yet']
+    assert result.unplanned[0].reason == 'Waiting on Do this first.'
+    # Its hours were not set aside for it.
+    assert result.workload[0].assigned_hours == 18.0
+
+
+def test_a_story_whose_blockers_are_all_done_is_scheduled_normally() -> None:
+    from app.models import WorkStatus
+
+    ada = member('Ada')
+    blocker = issue('Already shipped', 3)
+    blocker.status = WorkStatus.DONE
+    waiting = issue('Now free', 5)
+    waiting.blocked_by = [blocker.id]
+
+    result = plan([ada], [waiting, blocker])
+
+    assert 'Now free' in [a.title for a in result.assignments]
+    assert result.unplanned == []
+
+
+def test_several_blockers_are_named_then_counted() -> None:
+    ada = member('Ada')
+    blockers = [issue(f'Blocker {n}', 1) for n in range(4)]
+    waiting = issue('Waiting', 3)
+    waiting.blocked_by = [b.id for b in blockers]
+
+    result = plan([ada], [waiting, *blockers])
+
+    reason = next(u.reason for u in result.unplanned if u.title == 'Waiting')
+    assert reason == 'Waiting on Blocker 0, Blocker 1 and 2 more.'

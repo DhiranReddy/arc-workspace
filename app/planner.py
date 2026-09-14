@@ -20,6 +20,7 @@ from datetime import date
 
 from .calculations import member_capacity
 from .config import settings
+from .dependencies_graph import unfinished_blockers
 from .models import (
     AssignmentPlan,
     Holiday,
@@ -131,9 +132,30 @@ def build_plan(
         else:
             to_place.append(issue)
 
+    # A story waiting on unfinished work cannot be started, so scheduling it
+    # against someone's hours would reserve time they cannot use. It is reported
+    # instead, naming what it waits on.
+    by_id = {issue.id: issue for issue in issues}
+    ready, blocked = [], []
+    for issue in to_place:
+        waiting = unfinished_blockers(issue, by_id)
+        (blocked if waiting else ready).append((issue, waiting))
+    to_place = [issue for issue, _ in ready]
+
     existing = {member_id: row["assigned_hours"] for member_id, row in capacity.items()}
     proposals, generated_by = _propose(sprint, capacity, to_place, rate, today)
     assignments, unplanned = _allocate(to_place, proposals, capacity, rate)
+    for issue, waiting in blocked:
+        names = ", ".join(blocker.title for blocker in waiting[:2])
+        unplanned.append(
+            UnplannedIssue(
+                issue_id=issue.id,
+                title=issue.title,
+                story_points=issue.story_points or _nearest_point(3),
+                reason=f"Waiting on {names}"
+                + (f" and {len(waiting) - 2} more." if len(waiting) > 2 else "."),
+            )
+        )
 
     return AssignmentPlan(
         sprint_id=sprint.id,

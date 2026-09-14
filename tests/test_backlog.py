@@ -152,3 +152,80 @@ def test_a_story_cannot_be_smuggled_into_another_projects_sprint() -> None:
         json={'title': 'Smuggled', 'sprint_id': their_sprint['id']},
     )
     assert refused.status_code == 404
+
+
+def test_a_blocking_loop_is_refused_at_the_api() -> None:
+    """Two stories waiting on each other could never start, so it must not store."""
+    client = TestClient(app)
+    headers, project, _ = workspace(client)
+    first = add(client, headers, project, 'First')
+    second = client.post(
+        f"/projects/{project['id']}/issues",
+        headers=headers,
+        json={'title': 'Second', 'blocked_by': [first['id']]},
+    ).json()
+
+    closing = client.patch(
+        f"/projects/{project['id']}/issues/{first['id']}",
+        headers=headers,
+        json={'blocked_by': [second['id']]},
+    )
+    assert closing.status_code == 400
+    assert 'wait on each other' in closing.json()['detail']
+
+    itself = client.patch(
+        f"/projects/{project['id']}/issues/{first['id']}",
+        headers=headers,
+        json={'blocked_by': [first['id']]},
+    )
+    assert itself.status_code == 400
+
+
+def test_a_blocker_must_be_a_story_in_the_same_project() -> None:
+    client = TestClient(app)
+    headers, project, _ = workspace(client)
+    other = client.post('/projects', headers=headers, json={'name': 'B', 'key': 'BBB'}).json()
+    elsewhere = add(client, headers, other, 'Theirs')
+    mine = add(client, headers, project, 'Mine')
+
+    refused = client.patch(
+        f"/projects/{project['id']}/issues/{mine['id']}",
+        headers=headers,
+        json={'blocked_by': [elsewhere['id']]},
+    )
+    assert refused.status_code == 400
+    assert 'not in this project' in refused.json()['detail']
+
+
+def test_blocked_work_is_raised_as_a_signal() -> None:
+    client = TestClient(app)
+    headers, project, _ = workspace(client)
+    sprint = sprint_for(client, headers, project)
+    blocker = add(client, headers, project, 'Do first', sprint=sprint, points=3)
+    client.post(
+        f"/projects/{project['id']}/issues",
+        headers=headers,
+        json={
+            'title': 'Waits',
+            'sprint_id': sprint['id'],
+            'story_points': 5,
+            'blocked_by': [blocker['id']],
+        },
+    )
+
+    summary = client.get(
+        f"/projects/{project['id']}/sprints/{sprint['id']}/summary", headers=headers
+    ).json()
+    blocked = [s for s in summary['signals'] if s['code'] == 'blocked_work']
+    assert blocked, 'blocked work should be flagged'
+    assert '1 story worth 5 points cannot start yet' in blocked[0]['message']
+
+    # Finishing the blocker clears it.
+    client.patch(
+        f"/projects/{project['id']}/issues/{blocker['id']}", headers=headers,
+        json={'status': 'done'},
+    )
+    cleared = client.get(
+        f"/projects/{project['id']}/sprints/{sprint['id']}/summary", headers=headers
+    ).json()
+    assert not [s for s in cleared['signals'] if s['code'] == 'blocked_work']

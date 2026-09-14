@@ -37,6 +37,8 @@ itself against who is actually available.
 - Log completed work with story points and hours.
 - Track stories on a drag-and-drop board, and open any of them in a side panel
   to edit the title, description, points, owner and status.
+- Say a story waits on another. Blocked work is marked on the board, raised as
+  a signal, and left out of a plan rather than having hours reserved for it.
 - Read per-person capacity, contribution, and sprint progress from one summary
   endpoint, which also carries a burndown and the sprint's risk signals.
 - See velocity, predictability and hours-per-point across every sprint — the
@@ -59,6 +61,11 @@ The split is deliberate:
   that nobody is assigned beyond their capacity.
 - **Asked of the model** — how big a story is, and who should own it. Both need
   to read prose, and neither can be derived.
+
+A story that waits on unfinished work is never scheduled: reserving someone's
+hours for work that cannot start wastes the sprint. It is reported as unplanned
+with what it is waiting on. Blocking loops are refused when written, since every
+story in one would wait forever.
 
 Story text is an injection surface — teammates write it and it goes into the
 prompt — so both prompts state plainly that names and descriptions are data

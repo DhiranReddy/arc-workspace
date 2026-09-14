@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..calculations import build_member_summary
 from ..dependencies import current_user, require_project_member, require_project_sprint
+from ..dependencies_graph import would_cycle
 from ..insights import build_burndown, build_signals
 from ..models import (
     AssignmentPlan,
@@ -195,6 +196,23 @@ def list_project_sprint_issues(
     return store.get_sprint_issues(sprint_id)
 
 
+
+def _check_blockers(project_id: UUID, issue_id: UUID, blockers: list[UUID]) -> None:
+    """Every blocker must be a real story in this project, and add no loop."""
+    project = store.get_project(project_id)
+    known = {issue.id: issue for issue in store.get_project_issues(project)}
+    for blocker_id in blockers:
+        if blocker_id not in known:
+            raise HTTPException(
+                status_code=400, detail="A blocking story is not in this project"
+            )
+    if would_cycle(issue_id, blockers, known):
+        raise HTTPException(
+            status_code=400,
+            detail="That would make two stories wait on each other, so neither could start",
+        )
+
+
 @router.post("/projects/{project_id}/issues", response_model=Issue, status_code=201)
 def create_project_issue(
     project_id: UUID, payload: IssueCreate, user: dict[str, str] = Depends(current_user)
@@ -206,6 +224,8 @@ def create_project_issue(
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     issue = Issue(project_id=project_id, **payload.model_dump())
+    if issue.blocked_by:
+        _check_blockers(project_id, issue.id, issue.blocked_by)
     if issue.status is WorkStatus.DONE:
         issue.completed_on = datetime.now(UTC).date()
     return store.add_issue(issue)
@@ -236,6 +256,8 @@ def update_project_issue(
                 "Reopen it to see their version."
             ),
         )
+    if "blocked_by" in fields:
+        _check_blockers(project_id, issue.id, fields["blocked_by"] or [])
     for field, value in fields.items():
         setattr(issue, field, value)
     issue.version += 1

@@ -7,6 +7,7 @@ these facts into prose; the facts themselves stay correct when it cannot.
 from datetime import date, timedelta
 
 from .calculations import weekdays_between
+from .dependencies_graph import unfinished_blockers
 from .models import (
     BurndownPoint,
     Issue,
@@ -144,6 +145,37 @@ def build_signals(
                     member_id=member.member_id,
                 )
             )
+
+    by_id = {issue.id: issue for issue in issues}
+    stuck = [
+        (issue, waiting)
+        for issue in issues
+        if issue.status is not WorkStatus.DONE
+        and (waiting := unfinished_blockers(issue, by_id))
+    ]
+    if stuck:
+        points = sum(issue.story_points for issue, _ in stuck)
+        # Work that cannot start is worse than work nobody has picked up: no
+        # amount of capacity moves it.
+        outside = [
+            issue for issue, waiting in stuck
+            if any(blocker.sprint_id != sprint.id for blocker in waiting)
+        ]
+        signals.append(
+            Signal(
+                level=SignalLevel.RISK if outside else SignalLevel.WATCH,
+                code="blocked_work",
+                message=(
+                    f"{len(stuck)} {'story' if len(stuck) == 1 else 'stories'} worth {points} "
+                    f"points cannot start yet"
+                    + (
+                        f", and {len(outside)} of them wait on work outside this sprint."
+                        if outside
+                        else "."
+                    )
+                ),
+            )
+        )
 
     unassigned = [issue for issue in issues if not issue.assignee_id]
     if unassigned:

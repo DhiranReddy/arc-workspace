@@ -50,6 +50,7 @@ export const syncProjectFromApi = async () => {
         points: issue.story_points,
         status: issue.status,
         assignee: issue.assignee_id,
+        blockedBy: issue.blocked_by || [],
         version: issue.version,
       }));
       const logs = await get('/work-logs');
@@ -73,6 +74,7 @@ export const syncProjectFromApi = async () => {
         points: issue.story_points,
         status: issue.status,
         assignee: issue.assignee_id,
+        blockedBy: issue.blocked_by || [],
         version: issue.version,
       }));
       state.summary = null;

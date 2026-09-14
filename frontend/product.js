@@ -769,6 +769,35 @@ const bind = () => {
     });
   });
 
+  const setBlockers = async (issueId, blockedBy) => {
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/issues/${issueId}`,
+        { method: 'PATCH', body: JSON.stringify({ blocked_by: blockedBy }) },
+        state.token,
+      );
+      commit();
+    } catch (error) {
+      // A loop is refused by the server, which is the only place that can see
+      // the whole graph.
+      notify(error.message || 'Could not change what this waits on.');
+    }
+  };
+  document.querySelector('#add-blocker')?.addEventListener('change', (event) => {
+    if (!event.target.value) return;
+    const issue = [...state.issues, ...state.backlog].find((i) => i.id === state.openIssue);
+    setBlockers(state.openIssue, [...(issue?.blockedBy || []), event.target.value]);
+  });
+  document.querySelectorAll('[data-unblock]').forEach((button) => {
+    button.onclick = () => {
+      const issue = [...state.issues, ...state.backlog].find((i) => i.id === state.openIssue);
+      setBlockers(
+        state.openIssue,
+        (issue?.blockedBy || []).filter((id) => id !== button.dataset.unblock),
+      );
+    };
+  });
+
   const closeIssue = () => {
     state.openIssue = null;
     render();
