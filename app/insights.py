@@ -76,8 +76,16 @@ def build_signals(
     issues: list[Issue],
     burndown: list[BurndownPoint],
     today: date,
+    project_issues: list[Issue] | None = None,
 ) -> list[Signal]:
-    """Things a lead would want flagged, most severe first."""
+    """Things a lead would want flagged, most severe first.
+
+    `project_issues` is every story in the project. Blockers are resolved
+    against it rather than against this sprint's stories, because a story
+    waiting on backlog work or on another sprint is the case most worth
+    raising -- and looking only at this sprint made those blockers invisible,
+    so the story read as ready.
+    """
     signals: list[Signal] = []
     committed = sprint.committed_story_points
     scoped = sum(issue.story_points for issue in issues)
@@ -146,7 +154,7 @@ def build_signals(
                 )
             )
 
-    by_id = {issue.id: issue for issue in issues}
+    by_id = {issue.id: issue for issue in (project_issues or issues)}
     stuck = [
         (issue, waiting)
         for issue in issues

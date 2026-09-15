@@ -96,3 +96,76 @@ def test_a_blocker_still_in_flight_counts(status) -> None:
     blocker.status = status
     waiting = story('waiting', blocked_by=[blocker.id])
     assert is_blocked(waiting, graph(blocker, waiting))
+
+
+# --- how the graph behaves through the API ------------------------------
+
+def api_workspace(client):
+    signup = client.post(
+        '/auth/signup',
+        json={'name': 'Ada', 'email': 'ada@example.com', 'password': 'correct horse staple'},
+    ).json()
+    headers = {'Authorization': f"Bearer {signup['access_token']}"}
+    project = client.post('/projects', headers=headers, json={'name': 'A', 'key': 'ATL'}).json()
+    sprint = client.post(
+        f"/projects/{project['id']}/sprints",
+        headers=headers,
+        json={
+            'name': 'S1',
+            'start_date': '2026-09-07',
+            'end_date': '2026-09-18',
+            'committed_story_points': 20,
+        },
+    ).json()
+    return headers, project, sprint
+
+
+def add(client, headers, project, title, sprint=None, points=3, blocked_by=()):
+    body = {'title': title, 'story_points': points, 'blocked_by': list(blocked_by)}
+    if sprint:
+        body['sprint_id'] = sprint['id']
+    return client.post(f"/projects/{project['id']}/issues", headers=headers, json=body).json()
+
+
+def test_a_sprint_story_waiting_on_backlog_work_is_raised_as_a_risk() -> None:
+    """The blocker is not even scheduled, so this sprint cannot clear it.
+
+    Resolving blockers against only the sprint's own stories made these
+    invisible: the blocker was not found, which read as no blocker at all.
+    """
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    headers, project, sprint = api_workspace(client)
+    groundwork = add(client, headers, project, 'Groundwork')       # backlog
+    add(client, headers, project, 'Needs it', sprint, 8, [groundwork['id']])
+
+    summary = client.get(
+        f"/projects/{project['id']}/sprints/{sprint['id']}/summary", headers=headers
+    ).json()
+    blocked = [s for s in summary['signals'] if s['code'] == 'blocked_work']
+
+    assert blocked, 'a blocker outside the sprint must still be flagged'
+    assert blocked[0]['level'] == 'risk'
+    assert 'outside this sprint' in blocked[0]['message']
+
+
+def test_deleting_a_story_removes_it_from_what_waited_on_it() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    headers, project, sprint = api_workspace(client)
+    blocker = add(client, headers, project, 'Goes away', sprint)
+    waiting = add(client, headers, project, 'Waits', sprint, 5, [blocker['id']])
+
+    assert client.delete(
+        f"/projects/{project['id']}/issues/{blocker['id']}", headers=headers
+    ).status_code == 204
+
+    after = client.get(f"/projects/{project['id']}/issues", headers=headers).json()
+    still = next(issue for issue in after if issue['id'] == waiting['id'])
+    assert still['blocked_by'] == [], 'a dangling id should not be left behind'

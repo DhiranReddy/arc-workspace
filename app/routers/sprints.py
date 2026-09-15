@@ -155,7 +155,9 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
         members=members,
         scoped_story_points=sum(issue.story_points for issue in issues),
         burndown=burndown,
-        signals=build_signals(sprint, members, issues, burndown, today),
+        signals=build_signals(
+            sprint, members, issues, burndown, today, store.get_project_issues(project)
+        ),
         ai_summary=(
             f"The team completed {completed_points} of {sprint.committed_story_points} "
             f"story points and logged {total_worked} of {total_available} available hours."
@@ -439,6 +441,21 @@ def close_project_sprint(
     )
 
 
+
+def _forget_blocker(project_id: UUID, issue_id: UUID) -> None:
+    """Drop a deleted story from whatever was waiting on it.
+
+    A dangling id already does not block -- nothing can wait on a story that is
+    gone -- but leaving it behind rots the data and shows as a blocker the UI
+    cannot name.
+    """
+    project = store.get_project(project_id)
+    for other in store.get_project_issues(project):
+        if issue_id in other.blocked_by:
+            other.blocked_by = [b for b in other.blocked_by if b != issue_id]
+            store.save_issue(other)
+
+
 @router.delete("/projects/{project_id}/issues/{issue_id}", status_code=204)
 def delete_project_issue(
     project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
@@ -451,6 +468,7 @@ def delete_project_issue(
         _, sprint = require_project_sprint(project_id, issue.sprint_id, user)
         if sprint.closed_at:
             raise HTTPException(status_code=409, detail="This sprint is closed")
+    _forget_blocker(project_id, issue_id)
     store.delete_issue(issue_id)
 
 
