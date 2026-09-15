@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -22,6 +22,7 @@ from ..models import (
     SprintCloseReport,
     SprintCreate,
     SprintNarrative,
+    SprintStandup,
     SprintSummary,
     SprintUpdate,
     WorkLog,
@@ -30,6 +31,7 @@ from ..models import (
 )
 from ..narrator import narrate
 from ..planner import DEFAULT_HEADROOM, build_plan
+from ..standup import build_standup
 from ..store import store
 
 router = APIRouter(tags=["sprints"])
@@ -521,3 +523,29 @@ def remove_project_member(
             store.save_issue(issue)
     project.member_ids.remove(member_id)
     store.save_project(project)
+
+
+@router.get(
+    "/projects/{project_id}/sprints/{sprint_id}/standup", response_model=SprintStandup
+)
+def get_project_sprint_standup(
+    project_id: UUID,
+    sprint_id: UUID,
+    since: date | None = None,
+    user: dict[str, str] = Depends(current_user),
+) -> SprintStandup:
+    """Where everyone is, without anyone having to type an update.
+
+    Defaults to the previous working day, so a Monday reaches back over the
+    weekend rather than reporting an empty morning.
+    """
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    return build_standup(
+        sprint=sprint,
+        members=store.get_project_members(project),
+        issues=store.get_sprint_issues(sprint_id),
+        work_logs=store.get_sprint_work_logs(sprint),
+        project_issues=store.get_project_issues(project),
+        today=datetime.now(UTC).date(),
+        since=since,
+    )

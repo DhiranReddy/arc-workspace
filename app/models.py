@@ -315,6 +315,33 @@ class PlanApply(BaseModel):
     assignee_id: UUID
 
 
+class BlockedItem(BaseModel):
+    title: str
+    waiting_on: list[str]
+
+
+class PersonStandup(BaseModel):
+    member_id: UUID
+    member_name: str
+    finished: list[str]
+    in_flight: list[str]
+    blocked: list[BlockedItem]
+    hours_logged: float
+    # True when someone has nothing running and nothing finished: not an
+    # accusation, but the thing a lead would otherwise miss.
+    quiet: bool
+
+
+class SprintStandup(BaseModel):
+    sprint_id: UUID
+    since: date
+    days_left: int
+    points_left: int
+    people: list[PersonStandup]
+    # In flight with nobody's name on it, which no person's section would show.
+    ownerless_in_flight: list[str]
+
+
 class SprintSummary(BaseModel):
     sprint: Sprint
     total_available_hours: float

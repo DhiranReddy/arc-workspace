@@ -13,6 +13,7 @@ export const appTemplate = () =>
   `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette"><span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
     ['overview', '◈', 'Overview'],
     ['work', '☰', 'Board'],
+    ['standup', '◷', 'Standup'],
     ['backlog', '▤', 'Backlog'],
     ['plan', '✦', 'Plan sprint'],
     ['analytics', '◐', 'Analytics'],
@@ -558,7 +559,8 @@ export const issuePanel = () => {
 
 export const viewTemplate = () =>
   (
-    ({ overview, work, backlog, plan, analytics, sprints, calendar, team })[state.view] || overview
+    ({ overview, work, standup, backlog, plan, analytics, sprints, calendar, team })[state.view] ||
+    overview
   )();
 
 /**
@@ -768,4 +770,72 @@ export const backlog = () => {
         ? `<div class="backlog-list">${rows}</div>`
         : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
     }`;
+};
+
+/**
+ * The daily standup.
+ *
+ * Read off the board rather than typed by anyone: what each person finished
+ * since the last working day, what they have running, and what is in their way.
+ * Nothing here is generated prose -- the value is that every line is a fact
+ * somebody can check.
+ */
+export const standup = () => {
+  const report = state.standup;
+  const sprint = activeSprint();
+  if (!state.sprints.length) {
+    return `${head('Standup', 'Where everyone is', 'A sprint has to be running first.')}<div class="chart-empty">Start a sprint and the standup writes itself.</div>`;
+  }
+  if (!report) {
+    return `${head('Standup', 'Where everyone is', 'Reading the board…')}<div class="skeleton chart-skeleton"></div>`;
+  }
+
+  const list = (items, className = '') =>
+    items.map((item) => `<li class="${className}">${html(item)}</li>`).join('');
+
+  const person = (row) => `<article class="standup-person${row.quiet ? ' quiet' : ''}">
+    <div class="standup-who">
+      <i class="avatar">${initials(row.member_name)}</i>
+      <div>
+        <strong>${html(row.member_name)}</strong>
+        <small>${row.hours_logged ? `${row.hours_logged}h logged` : 'no hours logged'}</small>
+      </div>
+      ${row.quiet ? '<span class="pill">quiet</span>' : ''}
+    </div>
+    <div class="standup-cols">
+      <div>
+        <span class="standup-label">Finished</span>
+        ${row.finished.length ? `<ul>${list(row.finished)}</ul>` : '<p class="muted-note">Nothing yet.</p>'}
+      </div>
+      <div>
+        <span class="standup-label">In flight</span>
+        ${row.in_flight.length ? `<ul>${list(row.in_flight)}</ul>` : '<p class="muted-note">Nothing running.</p>'}
+      </div>
+      <div>
+        <span class="standup-label">In the way</span>
+        ${
+          row.blocked.length
+            ? `<ul>${row.blocked
+                .map(
+                  (item) =>
+                    `<li class="blocked-item">${html(item.title)}<small>waiting on ${html(item.waiting_on.join(', '))}</small></li>`,
+                )
+                .join('')}</ul>`
+            : '<p class="muted-note">Nothing.</p>'
+        }
+      </div>
+    </div>
+  </article>`;
+
+  return `${head(
+    'Standup',
+    'Where everyone is',
+    `Since ${html(report.since)} · ${report.days_left} working ${report.days_left === 1 ? 'day' : 'days'} and ${report.points_left} points left in ${html(sprint.name)}.`,
+  )}
+  ${
+    report.ownerless_in_flight.length
+      ? `<div class="plan-unplanned"><p>${report.ownerless_in_flight.length} in flight with nobody's name on it</p><ul>${list(report.ownerless_in_flight)}</ul></div>`
+      : ''
+  }
+  <div class="standup-list">${report.people.map(person).join('')}</div>`;
 };

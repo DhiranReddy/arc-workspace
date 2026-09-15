@@ -37,6 +37,8 @@ itself against who is actually available.
 - Log completed work with story points and hours.
 - Track stories on a drag-and-drop board, and open any of them in a side panel
   to edit the title, description, points, owner and status.
+- Read the daily standup off the board: what each person finished since the
+  last working day, what they have running, and what is in their way.
 - Say a story waits on another. Blocked work is marked on the board, raised as
   a signal, and left out of a plan rather than having hours reserved for it.
 - Read per-person capacity, contribution, and sprint progress from one summary
@@ -90,6 +92,18 @@ put unfinished work back in the pot instead.
 
 Give people skills with `PATCH /projects/{id}/members/{member_id}` — the
 planner matches stories against them.
+
+### The standup
+
+`GET .../standup` answers the three standup questions per person from stored
+facts, so nobody types an update. It defaults to the previous _working_ day,
+which is why a Monday reaches back over the weekend instead of reporting an
+empty morning. Nothing in it is generated prose: the value is that every line
+is a fact somebody can check.
+
+It also surfaces the two things a round-the-room misses -- someone with nothing
+finished, nothing running and no hours logged, and work in flight with nobody's
+name on it, which no person's turn would mention.
 
 ### Signals and the narrative
 

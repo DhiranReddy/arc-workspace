@@ -11,6 +11,7 @@ import { state } from './state.js';
 const VIEWS = [
   ['overview', 'Overview'],
   ['work', 'Board'],
+  ['standup', 'Standup'],
   ['plan', 'Plan sprint'],
   ['analytics', 'Analytics'],
   ['sprints', 'Sprints'],

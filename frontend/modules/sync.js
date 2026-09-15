@@ -79,10 +79,12 @@ export const syncProjectFromApi = async () => {
       }));
       state.summary = null;
       state.narrative = null;
+      state.standup = null;
       if (state.sprints.length) {
         const current = activeSprint();
         state.summary = await get(`/sprints/${current.id}/summary`);
         state.narrative = await get(`/sprints/${current.id}/narrative`);
+        state.standup = await get(`/sprints/${current.id}/standup`);
       }
       persist();
       announce();
