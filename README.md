@@ -43,6 +43,8 @@ itself against who is actually available.
   a signal, and left out of a plan rather than having hours reserved for it.
 - Read per-person capacity, contribution, and sprint progress from one summary
   endpoint, which also carries a burndown and the sprint's risk signals.
+- Ask when the outstanding work will be done, answered as a range from the
+  team's own slowest and fastest sprints.
 - See velocity, predictability and hours-per-point across every sprint — the
   last of which is what the planner calibrates its estimates with.
 - Get a written read on the sprint from `GET .../narrative`.
@@ -92,6 +94,19 @@ put unfinished work back in the pot instead.
 
 Give people skills with `PATCH /projects/{id}/members/{member_id}` — the
 planner matches stories against them.
+
+### Forecasting
+
+`GET .../forecast` answers "when will this be done" from sprints the team
+actually finished, not from what they committed to. It reports a range across
+their slowest and fastest sprint rather than one number, because a single
+figure reads as a promise.
+
+It declines to answer when it cannot be honest: fewer than three finished
+sprints, or no sprint that delivered anything, returns no figure and says why.
+A story with no estimate is counted as unknown rather than as zero — averaging
+zeroes in would quietly shorten the answer — and a backlog that is mostly
+unestimated lowers the stated confidence.
 
 ### The standup
 

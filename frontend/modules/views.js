@@ -168,13 +168,18 @@ export const analytics = () => {
       return {
         name: sprint.name,
         short: sprint.name.replace(/[^0-9]/g, '') || sprint.name.slice(0, 3),
+        closed: Boolean(sprint.closed_at),
         committed: sprint.commitment || 0,
         delivered: stories
           .filter((issue) => issue.status === 'done')
           .reduce((sum, issue) => sum + Number(issue.points || 0), 0),
       };
     });
-  const finished = rows.filter((row) => row.committed > 0);
+  // Finished means closed, not merely "has a commitment" -- which every sprint
+  // has. Counting the sprint still running dragged the average down with its
+  // partial delivery, so this tile and the forecast beside it disagreed about
+  // the same number.
+  const finished = rows.filter((row) => row.closed && row.committed > 0);
   const averageVelocity = finished.length
     ? Math.round(finished.reduce((sum, row) => sum + row.delivered, 0) / finished.length)
     : 0;
@@ -209,6 +214,7 @@ export const analytics = () => {
       ${tile(perPoint === '—' ? '—' : `${perPoint}h`, 'Hours per point', 'what the planner estimates with')}
       ${tile(Math.round(hours) || '—', 'Hours logged', 'across every sprint')}
     </div>
+    ${forecastPanel()}
     <div class="grid-two">
       <div class="panel">
         <div class="panel-head"><div><h2>Velocity</h2><p>Committed against delivered, per sprint</p></div></div>
@@ -838,4 +844,42 @@ export const standup = () => {
       : ''
   }
   <div class="standup-list">${report.people.map(person).join('')}</div>`;
+};
+
+/**
+ * How long the outstanding work is likely to take.
+ *
+ * Shown as a range across the team's slowest and fastest finished sprints,
+ * because a single number reads as a promise. When there is not enough history
+ * the caveats are the answer.
+ */
+export const forecastPanel = () => {
+  const f = state.forecast;
+  if (!f) return '';
+  const caveats = f.caveats.length
+    ? `<ul class="forecast-caveats">${f.caveats.map((c) => `<li>${html(c)}</li>`).join('')}</ul>`
+    : '';
+
+  if (f.sprints_if_typical === null) {
+    return `<div class="panel forecast">
+      <div class="panel-head"><div><h2>Forecast</h2><p>When the outstanding work lands</p></div></div>
+      <p class="chart-empty">Not enough finished sprints to say yet.</p>
+      ${caveats}
+    </div>`;
+  }
+
+  const plural = (n) => `${n} ${n === 1 ? 'sprint' : 'sprints'}`;
+  return `<div class="panel forecast">
+    <div class="panel-head">
+      <div><h2>Forecast</h2><p>${f.backlog_points} points outstanding</p></div>
+      <span class="pill ${f.confidence === 'fair' ? 'marked' : ''}">${html(f.confidence)} confidence</span>
+    </div>
+    <div class="forecast-range">
+      <div><span class="forecast-label">If it goes slowly</span><strong>${plural(f.sprints_if_slow)}</strong><small>${f.slowest} pts a sprint</small></div>
+      <div class="likely"><span class="forecast-label">Typically</span><strong>${plural(f.sprints_if_typical)}</strong><small>${f.average_velocity} pts a sprint</small></div>
+      <div><span class="forecast-label">If it goes well</span><strong>${plural(f.sprints_if_fast)}</strong><small>${f.fastest} pts a sprint</small></div>
+    </div>
+    ${f.finish_if_typical ? `<p class="forecast-date">At the usual pace that finishes around <strong>${html(f.finish_if_typical)}</strong>.</p>` : ''}
+    ${caveats}
+  </div>`;
 };

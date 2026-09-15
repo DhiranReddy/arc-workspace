@@ -18,6 +18,7 @@ export const state = {
   summary: storage('summary', null),
   narrative: storage('narrative', null),
   standup: storage('standup', null),
+  forecast: storage('forecast', null),
   plan: storage('plan', null),
   activities: storage('activities', []),
   // Remembered so a reload does not throw you back to the overview.
@@ -53,6 +54,7 @@ export const persist = () => {
     'summary',
     'narrative',
     'standup',
+    'forecast',
     'plan',
     'view',
     'setupDismissed',

@@ -42,6 +42,7 @@ export const syncProjectFromApi = async () => {
         status: sprintStatus(sprint.start_date, sprint.end_date, sprint.closed_at),
       }));
       state.holidays = (await get('/holidays')) || [];
+      state.forecast = await get('/forecast');
       state.backlog = ((await get('/backlog')) || []).map((issue) => ({
         id: issue.id,
         title: issue.title,

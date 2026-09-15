@@ -342,6 +342,33 @@ class SprintStandup(BaseModel):
     ownerless_in_flight: list[str]
 
 
+class Confidence(StrEnum):
+    NONE = "none"
+    LOW = "low"
+    FAIR = "fair"
+
+
+class Forecast(BaseModel):
+    """How long the outstanding work is likely to take, and how much to trust it."""
+
+    backlog_points: int
+    # Stories with no estimate. They are not in backlog_points, because a zero
+    # is not a small story -- it is an unknown one, and averaging it in would
+    # quietly shorten the forecast.
+    unestimated: int
+    velocity_samples: list[int]
+    average_velocity: float
+    slowest: int
+    fastest: int
+    # None when there is not enough history to say anything honest.
+    sprints_if_slow: float | None
+    sprints_if_typical: float | None
+    sprints_if_fast: float | None
+    finish_if_typical: date | None
+    confidence: Confidence
+    caveats: list[str]
+
+
 class SprintSummary(BaseModel):
     sprint: Sprint
     total_available_hours: float

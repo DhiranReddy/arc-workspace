@@ -6,9 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from ..calculations import build_member_summary
 from ..dependencies import current_user, require_project_member, require_project_sprint
 from ..dependencies_graph import would_cycle
+from ..forecast import build_forecast
 from ..insights import build_burndown, build_signals
 from ..models import (
     AssignmentPlan,
+    Forecast,
     Holiday,
     HolidayCreate,
     Issue,
@@ -548,4 +550,29 @@ def get_project_sprint_standup(
         project_issues=store.get_project_issues(project),
         today=datetime.now(UTC).date(),
         since=since,
+    )
+
+
+@router.get("/projects/{project_id}/forecast", response_model=Forecast)
+def get_project_forecast(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> Forecast:
+    """How long the outstanding work is likely to take, from finished sprints.
+
+    Built from what the team delivered rather than what it committed to, and it
+    declines to answer when there is not enough history to be honest about.
+    """
+    project = require_project_member(project_id, user)
+    sprints = store.get_project_sprints(project_id)
+    finished = [sprint for sprint in sprints if sprint.closed_at]
+    # How long a sprint runs here, so the answer can be a date rather than a
+    # count. Taken from the team's own sprints, not assumed to be a fortnight.
+    lengths = [
+        (sprint.end_date - sprint.start_date).days + 1 for sprint in (finished or sprints)
+    ]
+    return build_forecast(
+        sprints,
+        store.get_project_issues(project),
+        datetime.now(UTC).date(),
+        horizon_days=round(sum(lengths) / len(lengths)) if lengths else 14,
     )
