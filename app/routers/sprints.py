@@ -32,7 +32,7 @@ from ..models import (
     WorkStatus,
 )
 from ..narrator import narrate
-from ..planner import DEFAULT_HEADROOM, build_plan
+from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
 from ..standup import build_standup
 from ..store import store
 
@@ -160,7 +160,14 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
         scoped_story_points=sum(issue.story_points for issue in issues),
         burndown=burndown,
         signals=build_signals(
-            sprint, members, issues, burndown, today, store.get_project_issues(project)
+            sprint,
+            members,
+            issues,
+            burndown,
+            today,
+            store.get_project_issues(project),
+            # The project's logs, not the sprint's: the rate the planner used.
+            hours_per_point(store.get_project_work_logs(project)),
         ),
         ai_summary=(
             f"The team completed {completed_points} of {sprint.committed_story_points} "
@@ -341,14 +348,18 @@ def apply_project_sprint_plan(
                 status_code=404,
                 detail=f"Issue {row.issue_id} is not in this sprint or the backlog",
             )
-        if row.assignee_id not in members:
+        if row.assignee_id is not None and row.assignee_id not in members:
             raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     saved = []
     for row in payload:
         issue = issues[row.issue_id]
         issue.assignee_id = row.assignee_id
-        issue.story_points = row.story_points
-        issue.sprint_id = sprint.id   # pulls a backlog story into the sprint
+        if row.story_points is not None:
+            issue.story_points = row.story_points
+        if row.assignee_id is not None:
+            # Pulls a backlog story into the sprint. A cleared owner is a story
+            # the plan had no room for, so it stays wherever it already was.
+            issue.sprint_id = sprint.id
         issue.version += 1
         saved.append(store.save_issue(issue))
     return saved

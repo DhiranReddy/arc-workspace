@@ -637,7 +637,12 @@ export const insightPanel = () => {
   const signals = (narrative.signals || [])
     .map(
       (signal) =>
-        `<li class="signal ${signal.level}"><b>${signal.level}</b>${html(signal.message)}</li>`,
+        `<li class="signal ${signal.level}"><b>${signal.level}</b><span>${html(signal.message)}${
+          // The one signal with a fix the product can propose in a click.
+          signal.code === 'over_assigned'
+            ? ' <button type="button" data-rebalance>Rebalance the sprint</button>'
+            : ''
+        }</span></li>`,
     )
     .join('');
   return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>${html(narrative.headline)}</h2><p>${html(narrative.narrative)}</p>${
@@ -658,9 +663,13 @@ export const insightPanel = () => {
  */
 export const plan = () => {
   const proposal = state.plan;
-  const action = proposal
-    ? '<button class="button" id="replan">Re-plan <span>↻</span></button>'
-    : '<button class="button dark" id="make-plan">Plan this sprint <span>✦</span></button>';
+  const action = state.planning
+    ? '<button class="button dark" disabled>Planning…</button>'
+    : `<div class="page-actions">${
+        proposal
+          ? '<button class="button" id="make-plan">Re-plan <span>↻</span></button>'
+          : '<button class="button dark" id="make-plan">Plan this sprint <span>✦</span></button>'
+      }<button class="button" id="rebalance" title="Put owned, unfinished work back in the pot and share it out around current leave">Rebalance <span>⇄</span></button></div>`;
   const intro = head(
     'Plan sprint',
     'Assign the work',
@@ -683,7 +692,11 @@ export const plan = () => {
       .join('');
 
   if (!proposal.assignments.length && !proposal.unplanned.length) {
-    return `${intro}<div class="chart-empty">Every story on this board already has an owner. Use Re-plan to redistribute them.</div>`;
+    return `${intro}<div class="chart-empty">${
+      proposal.rebalance
+        ? 'Nothing on this board is unfinished, so there is no work to move.'
+        : 'Every story on this board already has an owner. Rebalance to share them out again around current leave.'
+    }</div>`;
   }
 
   const rows = proposal.assignments
@@ -702,7 +715,11 @@ export const plan = () => {
         proposal.unplanned.length === 1 ? 'story does' : 'stories do'
       } not fit this sprint</p><ul>${proposal.unplanned
         .map((row) => `<li>${html(row.title)} — ${html(row.reason)}</li>`)
-        .join('')}</ul></div>`
+        .join('')}</ul>${
+        proposal.rebalance
+          ? '<p class="plan-note">Accepting takes these off their current owners, so nobody is left holding work there is no time for. They stay on the board, unassigned.</p>'
+          : ''
+      }</div>`
     : '';
 
   const load = proposal.workload
@@ -731,6 +748,7 @@ export const plan = () => {
       <span>This team averages <strong>${proposal.hours_per_point}h</strong> per point</span>
       <span><strong>${proposal.assignments.length}</strong> ${proposal.assignments.length === 1 ? 'story' : 'stories'} placed</span>
       <span><strong>${proposal.headroom_percent}%</strong> of each person's time left free</span>
+      ${proposal.rebalance ? '<span><strong>Rebalanced</strong>: owned work may change hands</span>' : ''}
     </div>
     ${
       proposal.assignments.length

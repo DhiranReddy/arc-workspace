@@ -308,11 +308,15 @@ class AssignmentPlan(BaseModel):
 
 
 class PlanApply(BaseModel):
-    """Only the fields a lead may change before accepting a plan."""
+    """Only the fields a lead may change before accepting a plan.
+
+    A null owner takes the story off whoever holds it: how accepting a rebalance
+    clears work the plan found no room for. Points are left alone when omitted.
+    """
 
     issue_id: UUID
-    story_points: int = Field(ge=0)
-    assignee_id: UUID
+    story_points: int | None = Field(default=None, ge=0)
+    assignee_id: UUID | None
 
 
 class BlockedItem(BaseModel):

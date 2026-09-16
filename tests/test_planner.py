@@ -442,3 +442,70 @@ def test_several_blockers_are_named_then_counted() -> None:
 
     reason = next(u.reason for u in result.unplanned if u.title == 'Waiting')
     assert reason == 'Waiting on Blocker 0, Blocker 1 and 2 more.'
+
+
+# --- after the plan: leave that lands late ----------------------------------
+
+def test_an_applied_plan_is_never_flagged_until_leave_changes_it() -> None:
+    """The sprint signal and the planner share one definition of "too much".
+
+    If they disagreed, a lead would accept a plan and immediately be told it
+    overloads someone -- or book leave that halves someone's week and hear
+    nothing, which is the case the signal exists for.
+    """
+    from app.calculations import build_member_summary
+    from app.insights import build_signals
+
+    ada, grace = member('Ada'), member('Grace')
+    issues = [issue(title, points) for title, points in [('a', 8), ('b', 5), ('c', 5), ('d', 3)]]
+    proposal = plan([ada, grace], issues)
+    by_id = {i.id: i for i in issues}
+    for row in proposal.assignments:
+        by_id[row.issue_id].assignee_id = row.assignee_id
+
+    def flagged(holidays):
+        summaries = [
+            build_member_summary(SPRINT, person, holidays, [], issues) for person in (ada, grace)
+        ]
+        signals = build_signals(
+            SPRINT, summaries, issues, [], TODAY, hours_per_point=proposal.hours_per_point
+        )
+        return [s.member_id for s in signals if s.code == 'over_assigned']
+
+    assert flagged([]) == []
+    owner = proposal.assignments[0].assignee_id
+    leave = Holiday(member_id=owner, start_date=date(2026, 9, 8), end_date=date(2026, 9, 18))
+    assert flagged([leave]) == [owner]
+
+
+def test_rebalancing_moves_work_off_someone_whose_leave_landed_late() -> None:
+    ada, grace = member('Ada'), member('Grace')
+    issues = [issue('a', 5, ada.id), issue('b', 5, ada.id)]
+    leave = Holiday(member_id=ada.id, start_date=date(2026, 9, 8), end_date=date(2026, 9, 18))
+    with patch('app.planner._ask', return_value=None):
+        kept = build_plan(SPRINT, [ada, grace], [leave], [], issues, TODAY)
+        moved = build_plan(SPRINT, [ada, grace], [leave], [], issues, TODAY, rebalance=True)
+    # Without rebalance, owned work is left where it is and nothing is proposed.
+    assert kept.assignments == []
+    assert {row.assignee_id for row in moved.assignments} == {grace.id}
+    # Reviewed for what changed hands, and without a model there was no
+    # judgement about ownership to claim.
+    assert all(row.reason.startswith('Moved from Ada.') for row in moved.assignments)
+    assert not any('No clear owner' in row.reason for row in moved.assignments)
+
+
+def test_rebalancing_leaves_blocked_work_with_its_owner() -> None:
+    """Accepting a rebalance clears owners of anything it could not place.
+
+    A blocked story can never be placed, so treating it as movable would take it
+    off someone who is simply waiting to start it.
+    """
+    ada, grace = member('Ada'), member('Grace')
+    first = issue('first', 3)
+    waiting = issue('waiting', 5, ada.id)
+    waiting.blocked_by = [first.id]
+    with patch('app.planner._ask', return_value=None):
+        moved = build_plan(SPRINT, [ada, grace], [], [], [first, waiting], TODAY, rebalance=True)
+
+    assert waiting.id not in {row.issue_id for row in moved.unplanned}
+    assert next(r for r in moved.workload if r.member_id == ada.id).assigned_points >= 5

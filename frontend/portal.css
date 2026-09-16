@@ -376,6 +376,11 @@ textarea {
 .page-head h1 {
   margin-top: var(--s1);
 }
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
 .subhead {
   margin-top: var(--s1);
   color: var(--text-2);

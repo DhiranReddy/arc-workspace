@@ -122,10 +122,18 @@ def build_plan(
         }
 
     # Work already assigned counts against its owner before anything new lands,
-    # unless we were asked to rebalance, in which case only finished work is fixed.
+    # unless we were asked to rebalance, in which case only finished work is fixed
+    # -- and work that cannot start yet. Moving a blocked story could only report
+    # it unplaceable, and accepting a rebalance clears the owner of anything
+    # unplaceable, which would strip someone of work that is merely waiting.
+    by_id = {issue.id: issue for issue in issues}
     to_place = []
     for issue in issues:
-        movable = rebalance and issue.status is not WorkStatus.DONE
+        movable = (
+            rebalance
+            and issue.status is not WorkStatus.DONE
+            and not unfinished_blockers(issue, by_id)
+        )
         if issue.assignee_id in capacity and not movable:
             capacity[issue.assignee_id]["assigned_hours"] += issue.story_points * rate
             capacity[issue.assignee_id]["assigned_points"] += issue.story_points
@@ -135,7 +143,6 @@ def build_plan(
     # A story waiting on unfinished work cannot be started, so scheduling it
     # against someone's hours would reserve time they cannot use. It is reported
     # instead, naming what it waits on.
-    by_id = {issue.id: issue for issue in issues}
     ready, blocked = [], []
     for issue in to_place:
         waiting = unfinished_blockers(issue, by_id)
@@ -321,16 +328,15 @@ def _allocate(
                 # that is overridden the reason no longer describes what
                 # happened, and keeping it prints things like "no suitable
                 # skills" beside the name of the person who got the work.
+                name = capacity[fallback]["member"].name
                 if chosen is not None:
-                    reason = (
-                        f"{capacity[chosen]['member'].name} is full this sprint; "
-                        f"moved to {capacity[fallback]['member'].name}."
-                    )
+                    full = capacity[chosen]["member"].name
+                    reason = f"{full} is full this sprint; moved to {name}."
+                elif proposal:
+                    reason = f"No clear owner for this one; {name} has the most room."
                 else:
-                    reason = (
-                        f"No clear owner for this one; {capacity[fallback]['member'].name} "
-                        f"has the most room."
-                    )
+                    # No model answer at all, so there was no judgement to report.
+                    reason = f"{name} has the most room."
                 chosen = fallback
             else:
                 unplanned.append(
@@ -347,6 +353,10 @@ def _allocate(
                 continue
 
         row = capacity[chosen]
+        # A rebalance is reviewed for what changed hands, so say when this did.
+        previous = capacity.get(issue.assignee_id)
+        if previous and issue.assignee_id != chosen:
+            reason = f"Moved from {previous['member'].name}. {reason or ''}".strip()
         row["assigned_hours"] += cost
         row["assigned_points"] += points
         assignments.append(

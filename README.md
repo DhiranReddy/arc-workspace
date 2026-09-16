@@ -92,6 +92,21 @@ people just back from leave are not starved. Work already assigned counts
 against its owner first, so re-planning fills gaps; add `?rebalance=true` to
 put unfinished work back in the pot instead.
 
+#### Leave booked after the plan
+
+A plan respects the leave that existed when it ran. When someone books time off
+afterwards, the sprint raises an `over_assigned` risk naming them, using the
+planner's own arithmetic (their points at the team's rate, against hours after
+leave) — so an accepted plan never trips it, and late leave always can. The
+signal links straight to **Rebalance**.
+
+Accepting a rebalance clears the owner of any story it found no room for. It
+stays on the board, flagged as unassigned; left with its old owner, it sat on
+top of the work just moved their way and accepting made the overload worse. A
+blocked story is never moved by a rebalance, so waiting work is not stripped
+from the person who will pick it up. `POST .../plan/apply` accepts
+`"assignee_id": null` for this, and such a row leaves the story where it is.
+
 Give people skills with `PATCH /projects/{id}/members/{member_id}` — the
 planner matches stories against them.
 
@@ -125,8 +140,8 @@ name on it, which no person's turn would mention.
 `app/insights.py` computes a burndown of points outstanding per working day
 against a straight ideal line, plus the things a lead should see: an
 overcommitted or under-scoped board, pace against that line, anyone over 100%
-utilisation or with nothing logged, unassigned work, and holidays eating a
-quarter of capacity. None of it needs a network.
+utilisation or with nothing logged, anyone owning more work than their hours
+after leave, unassigned work, and holidays eating a quarter of capacity. None of it needs a network.
 
 `app/narrator.py` hands those facts to `claude-opus-5` to write two paragraphs.
 It runs at low effort -- the analysis is already done, so this is a writing

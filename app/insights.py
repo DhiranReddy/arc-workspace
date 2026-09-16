@@ -77,6 +77,7 @@ def build_signals(
     burndown: list[BurndownPoint],
     today: date,
     project_issues: list[Issue] | None = None,
+    hours_per_point: float | None = None,
 ) -> list[Signal]:
     """Things a lead would want flagged, most severe first.
 
@@ -85,6 +86,10 @@ def build_signals(
     waiting on backlog work or on another sprint is the case most worth
     raising -- and looking only at this sprint made those blockers invisible,
     so the story read as ready.
+
+    `hours_per_point` is the planner's rate. With it, each person's assigned
+    points are checked against the hours they have left, which is what catches
+    leave booked after the sprint was planned.
     """
     signals: list[Signal] = []
     committed = sprint.committed_story_points
@@ -150,6 +155,25 @@ def build_signals(
                     level=SignalLevel.WATCH,
                     code="no_logged_work",
                     message=f"{member.member_name} has logged no work this sprint.",
+                    member_id=member.member_id,
+                )
+            )
+        if not hours_per_point:
+            continue
+        # The planner's arithmetic exactly -- every story this person owns in the
+        # sprint, at the team's rate, against their hours after leave -- so a plan
+        # it accepted never trips this, and leave booked afterwards always can.
+        points = sum(i.story_points for i in issues if i.assignee_id == member.member_id)
+        needed = round(points * hours_per_point, 1)
+        if needed > member.available_hours + 0.01:
+            signals.append(
+                Signal(
+                    level=SignalLevel.RISK,
+                    code="over_assigned",
+                    message=(
+                        f"{member.member_name} owns {points} points, about {needed} hours, "
+                        f"but has {member.available_hours} hours this sprint after leave."
+                    ),
                     member_id=member.member_id,
                 )
             )

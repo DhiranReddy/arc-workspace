@@ -69,12 +69,7 @@ const openPalette = () => {
     },
     modal,
     newSprint: () => newSprint(),
-    plan: () => {
-      state.view = 'plan';
-      persist();
-      render();
-      document.querySelector('#make-plan')?.click();
-    },
+    plan: () => planSprint(),
     switchProject: () => projectPicker(),
     logout: () => document.querySelector('#logout')?.click(),
     openIssue: (id) => {
@@ -486,35 +481,16 @@ const bind = () => {
   document.querySelector('#invite-team')?.addEventListener('click', () => modal('invite'));
   document.querySelector('#add-holiday')?.addEventListener('click', () => modal('holiday'));
   document.querySelector('#new-issue')?.addEventListener('click', () => modal('issue'));
-  const sprintPath = () => {
-    const sprint = activeSprint();
-    return state.project?.id && sprint?.id && state.sprints.length
-      ? `/projects/${state.project.id}/sprints/${sprint.id}`
-      : null;
-  };
-
-  const requestPlan = async (button) => {
-    const path = sprintPath();
-    if (!path) return notify('Create a sprint before planning it.');
-    button.disabled = true;
-    button.textContent = 'Planning…';
-    try {
-      const query = state.planFromBacklog ? '?include_backlog=true' : '';
-      state.planFromBacklog = false;
-      state.plan = await apiRequest(`${path}/plan${query}`, { method: 'POST' }, state.token);
-      persist();
-      render();
-    } catch (error) {
-      notify(error.message || 'Could not plan this sprint.');
-      render();
-    }
-  };
+  // Re-planning repeats the kind of plan on screen, so a plan drawn from the
+  // backlog does not lose its backlog stories on the second run.
   document
     .querySelector('#make-plan')
-    ?.addEventListener('click', (event) => requestPlan(event.target));
+    ?.addEventListener('click', () =>
+      planSprint({ backlog: state.plan?.backlog, rebalance: state.plan?.rebalance }),
+    );
   document
-    .querySelector('#replan')
-    ?.addEventListener('click', (event) => requestPlan(event.target));
+    .querySelectorAll('#rebalance, [data-rebalance]')
+    .forEach((button) => (button.onclick = () => planSprint({ rebalance: true })));
   document.querySelector('#discard-plan')?.addEventListener('click', () => {
     state.plan = null;
     persist();
@@ -529,19 +505,29 @@ const bind = () => {
       story_points: Number(row.querySelector('[data-field="points"]').value) || 0,
       assignee_id: row.querySelector('[data-field="assignee"]').value,
     }));
+    // A rebalance that could not fit a story has to take it off its owner.
+    // Left alone, it stayed with them on top of whatever the plan had just
+    // moved their way, and accepting made the overload worse.
+    const cleared = state.plan.rebalance
+      ? state.plan.unplanned.map((row) => ({ issue_id: row.issue_id, assignee_id: null }))
+      : [];
     event.target.disabled = true;
     event.target.textContent = 'Assigning…';
     try {
       await apiRequest(
         `${path}/plan/apply`,
-        { method: 'POST', body: JSON.stringify(rows) },
+        { method: 'POST', body: JSON.stringify([...rows, ...cleared]) },
         state.token,
       );
       record(`${state.user.name} assigned ${rows.length} stories`, 'success');
       state.plan = null;
       state.view = 'work';
       commit();
-      notify(`${rows.length} stories assigned.`);
+      notify(
+        cleared.length
+          ? `${rows.length} stories assigned, ${cleared.length} left without an owner.`
+          : `${rows.length} stories assigned.`,
+      );
     } catch (error) {
       notify(error.message || 'Could not apply the plan.');
       render();
@@ -602,13 +588,9 @@ const bind = () => {
   document
     .querySelector('#new-backlog-issue')
     ?.addEventListener('click', () => modal('issue', { backlog: true }));
-  document.querySelector('#plan-from-backlog')?.addEventListener('click', () => {
-    state.view = 'plan';
-    state.planFromBacklog = true;
-    persist();
-    render();
-    document.querySelector('#make-plan')?.click();
-  });
+  document
+    .querySelector('#plan-from-backlog')
+    ?.addEventListener('click', () => planSprint({ backlog: true }));
   document.querySelectorAll('[data-to-sprint]').forEach((button) => {
     button.onclick = async () => {
       const sprint = activeSprint();
@@ -867,6 +849,42 @@ const bind = () => {
     state.year += 1;
     render();
   });
+};
+const sprintPath = () => {
+  const sprint = activeSprint();
+  return state.project?.id && sprint?.id && state.sprints.length
+    ? `/projects/${state.project.id}/sprints/${sprint.id}`
+    : null;
+};
+/**
+ * Ask for a plan and show it.
+ *
+ * Every way into planning comes through here. They used to open the view and
+ * click its "Plan this sprint" button, which only exists while no plan is on
+ * screen -- so with an old plan showing, planning from the backlog or the
+ * command palette silently did nothing.
+ *
+ * `rebalance` puts owned, unfinished work back in the pot: the answer to leave
+ * booked after the sprint was planned.
+ */
+const planSprint = async ({ backlog = false, rebalance = false } = {}) => {
+  const path = sprintPath();
+  if (!path) return notify('Create a sprint before planning it.');
+  state.view = 'plan';
+  state.planning = true;
+  render();
+  const query = new URLSearchParams();
+  if (backlog) query.set('include_backlog', 'true');
+  if (rebalance) query.set('rebalance', 'true');
+  try {
+    const plan = await apiRequest(`${path}/plan?${query}`, { method: 'POST' }, state.token);
+    state.plan = { ...plan, backlog, rebalance };
+  } catch (error) {
+    notify(error.message || 'Could not plan this sprint.');
+  }
+  state.planning = false;
+  persist();
+  render();
 };
 const newSprint = async () => {
   // Numbering from the count collides after a sprint is deleted, or when a

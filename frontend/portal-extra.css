@@ -114,7 +114,8 @@
   background: var(--good-soft);
   color: var(--good);
 }
-.refresh button {
+.refresh button,
+.signal button {
   border: 0;
   background: none;
   padding: 0;
@@ -224,6 +225,11 @@
   margin-top: var(--s1);
   color: var(--text-2);
   font-size: var(--text-sm);
+}
+.plan-unplanned .plan-note {
+  margin-top: var(--s2);
+  color: var(--text-2);
+  font-weight: 400;
 }
 
 .plan-load {

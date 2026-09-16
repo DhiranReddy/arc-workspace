@@ -32,7 +32,9 @@ export const state = {
   // Id of the story open in the side panel, if any. Not persisted: a reload
   // should land you on the board, not inside a half-finished edit.
   openIssue: null,
-  planFromBacklog: false,
+  // True while a plan request is out. Not persisted, so a reload mid-request
+  // does not leave the button stuck on "Planning…".
+  planning: false,
   // False until the first sync of this session finishes. Distinguishes "no data
   // yet" from "genuinely empty", which is what decides skeleton vs empty state.
   hydrated: false,

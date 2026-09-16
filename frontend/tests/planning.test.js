@@ -1,0 +1,152 @@
+/**
+ * Every way into planning actually asks for a plan.
+ *
+ * They used to open the plan view and click its "Plan this sprint" button,
+ * which only exists while no plan is on screen. With an old plan showing,
+ * planning from the backlog silently did nothing. And the one fix for leave
+ * booked after planning -- rebalancing -- had no button at all.
+ */
+import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
+
+const settle = async () => {
+  for (let turn = 0; turn < 6; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+const planRequests = () =>
+  globalThis.fetch.mock.calls
+    .filter(([path, init]) => init?.method === 'POST' && String(path).includes('/plan'))
+    .map(([path]) => String(path).split('/plan')[1]);
+
+const emptyPlan = {
+  sprint_id: 's1',
+  headroom_percent: 15,
+  generated_by: 'rules',
+  hours_per_point: 6,
+  assignments: [],
+  unplanned: [],
+  workload: [],
+};
+
+// Mocks are restored after every test (vitest.config.js), and the page is
+// booted only once, so each test puts the fake API back.
+const mockApi = () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      const url = String(path);
+      if (init?.method === 'POST' && url.includes('rebalance')) {
+        return {
+          ...emptyPlan,
+          assignments: [
+            {
+              issue_id: 'i1',
+              title: 'Moved',
+              story_points: 5,
+              estimated_hours: 30,
+              assignee_id: 'u1',
+              assignee_name: 'Ada',
+              reason: 'Has the most room.',
+            },
+          ],
+          unplanned: [
+            { issue_id: 'i2', title: 'No room', story_points: 3, reason: 'No one has 18h free.' },
+          ],
+        };
+      }
+      if (init?.method === 'POST' && url.includes('/apply')) return [];
+      if (init?.method === 'POST' && url.includes('/plan')) return emptyPlan;
+      if (url.endsWith('/members')) return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8 }];
+      if (url.endsWith('/sprints')) {
+        return [
+          {
+            id: 's1',
+            name: 'S6',
+            start_date: '2026-09-07',
+            end_date: '2026-09-18',
+            committed_story_points: 20,
+            closed_at: null,
+          },
+        ];
+      }
+      if (url.endsWith('/backlog')) {
+        return [{ id: 'b1', title: 'Later', issue_type: 'story', story_points: 3, status: 'todo' }];
+      }
+      if (url.includes('/narrative')) {
+        return {
+          headline: 'Needs attention',
+          narrative: 'Ada is away.',
+          generated_by: 'rules',
+          signals: [
+            {
+              level: 'risk',
+              code: 'over_assigned',
+              message: 'Ada owns 10 points, about 60 hours, but has 8 hours this sprint.',
+            },
+          ],
+        };
+      }
+      if (url.includes('/summary') || url.includes('/standup') || url.includes('/forecast')) {
+        return null;
+      }
+      return [];
+    },
+  }));
+};
+
+beforeEach(mockApi);
+
+beforeAll(async () => {
+  localStorage.clear();
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
+  localStorage.setItem('aas_token', 'token');
+  localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
+  // A plan left over from earlier, which is what hid the button.
+  localStorage.setItem('aas_plan', JSON.stringify(emptyPlan));
+  localStorage.setItem('aas_view', JSON.stringify('backlog'));
+  mockApi();
+  await import('../product.js');
+  await settle();
+});
+
+test('planning from the backlog asks for a plan even with an old one on screen', async () => {
+  document.querySelector('#plan-from-backlog').click();
+  await settle();
+
+  expect(planRequests()).toEqual(['?include_backlog=true']);
+  expect(document.querySelector('.page-head h1').textContent).toBe('Assign the work');
+});
+
+test('re-planning keeps the backlog stories in', async () => {
+  document.querySelector('#make-plan').click();
+  await settle();
+
+  expect(planRequests().at(-1)).toBe('?include_backlog=true');
+});
+
+test('an over-assigned signal leads straight to a rebalance', async () => {
+  document.querySelector('[data-view="overview"]').click();
+  await settle();
+  document.querySelector('[data-rebalance]').click();
+  await settle();
+
+  expect(planRequests().at(-1)).toBe('?rebalance=true');
+  expect(document.querySelector('.plan-summary').textContent).toContain('Rebalanced');
+});
+
+test('accepting a rebalance takes what did not fit off its owner', async () => {
+  document.querySelector('[data-rebalance]')?.click();
+  await settle();
+  expect(document.querySelector('.plan-unplanned').textContent).toContain(
+    'off their current owners',
+  );
+
+  document.querySelector('#apply-plan').click();
+  await settle();
+
+  const [, init] = globalThis.fetch.mock.calls.find(([path]) => String(path).endsWith('/apply'));
+  expect(JSON.parse(init.body)).toEqual([
+    { issue_id: 'i1', story_points: 5, assignee_id: 'u1' },
+    { issue_id: 'i2', assignee_id: null },
+  ]);
+});
