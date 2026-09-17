@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND, settings
 from .routers.auth import router as auth_router
+from .routers.memory import router as memory_router
 from .routers.projects import router as projects_router
 from .routers.sprints import router as sprints_router
 from .store import MongoStore, store
@@ -24,6 +25,7 @@ app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(sprints_router)
+app.include_router(memory_router)
 
 
 @app.get("/", include_in_schema=False)

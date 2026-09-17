@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
@@ -385,3 +386,56 @@ class SprintSummary(BaseModel):
     burndown: list[BurndownPoint]
     signals: list[Signal]
     ai_summary: str
+
+
+class MemoryKind(StrEnum):
+    # Long-term: stays true until someone says otherwise.
+    FACT = "fact"
+    DECISION = "decision"
+    PREFERENCE = "preference"
+    # Episodic: something that happened, worth remembering why.
+    EVENT = "event"
+
+
+class MemoryCreate(BaseModel):
+    kind: MemoryKind = MemoryKind.FACT
+    summary: str = Field(min_length=1, max_length=280)
+    # Who it is about, if anyone. The planner reads these as notes on that person.
+    member_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def strip(self) -> "MemoryCreate":
+        self.summary = self.summary.strip()
+        if not self.summary:
+            raise ValueError("summary must not be blank")
+        return self
+
+
+class Memory(MemoryCreate):
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    # None when the product recorded it itself, from a sprint closing or a plan.
+    author_id: UUID | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class MemoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=2000)
+
+
+class MemoryQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    # The conversation so far, so a follow-up like "and who else?" means something.
+    history: list[MemoryTurn] = Field(default_factory=list, max_length=6)
+
+
+class MemoryAnswer(BaseModel):
+    answer: str
+    generated_by: str
+    # What the answer was drawn from, numbered as the answer cites them.
+    sources: list[Memory]
+
+
+class MemoryNotes(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)

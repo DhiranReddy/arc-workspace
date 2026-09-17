@@ -20,6 +20,7 @@ export const state = {
   standup: storage('standup', null),
   forecast: storage('forecast', null),
   plan: storage('plan', null),
+  memories: storage('memories', []),
   activities: storage('activities', []),
   // Remembered so a reload does not throw you back to the overview.
   view: storage('view', 'overview'),
@@ -32,6 +33,14 @@ export const state = {
   // Id of the story open in the side panel, if any. Not persisted: a reload
   // should land you on the board, not inside a half-finished edit.
   openIssue: null,
+  // Work memory. The conversation lives for the session only: it is a scratch
+  // space, and what is worth keeping is saved as a memory.
+  memoryKind: 'all',
+  memoryQuery: '',
+  memoryThread: [],
+  memoryPending: '',
+  memoryProposals: null,
+  memoryExtracting: false,
   // True while a plan request is out. Not persisted, so a reload mid-request
   // does not leave the button stuck on "Planning…".
   planning: false,
@@ -58,6 +67,7 @@ export const persist = () => {
     'standup',
     'forecast',
     'plan',
+    'memories',
     'view',
     'setupDismissed',
     'month',

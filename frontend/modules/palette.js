@@ -12,7 +12,9 @@ const VIEWS = [
   ['overview', 'Overview'],
   ['work', 'Board'],
   ['standup', 'Standup'],
+  ['backlog', 'Backlog'],
   ['plan', 'Plan sprint'],
+  ['memory', 'Work memory'],
   ['analytics', 'Analytics'],
   ['sprints', 'Sprints'],
   ['calendar', 'Calendar'],
@@ -36,6 +38,13 @@ export const commands = (actions) => {
       label: 'Add a story',
       hint: 'on this sprint',
       run: () => actions.modal('issue'),
+    },
+    {
+      id: 'new:memory',
+      group: 'Create',
+      label: 'Remember something',
+      hint: 'work memory',
+      run: () => actions.modal('memory'),
     },
     {
       id: 'new:leave',

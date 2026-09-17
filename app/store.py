@@ -3,7 +3,7 @@ from uuid import UUID
 from pymongo import MongoClient
 
 from .config import settings
-from .models import Holiday, Invitation, Issue, Member, Project, Sprint, WorkLog
+from .models import Holiday, Invitation, Issue, Member, Memory, Project, Sprint, WorkLog
 
 
 class MemoryStore:
@@ -16,6 +16,7 @@ class MemoryStore:
         self.users: dict[UUID, dict[str, str]] = {}
         self.projects: dict[UUID, Project] = {}
         self.invitations: dict[UUID, Invitation] = {}
+        self.memories: dict[UUID, Memory] = {}
 
     def _put(self, collection_name: str, record):
         """Single write path. MongoStore overrides this one method to persist."""
@@ -159,6 +160,18 @@ class MemoryStore:
     def delete_sprint(self, sprint_id: UUID) -> None:
         self.sprints.pop(sprint_id, None)
 
+    def add_memories(self, memories: list[Memory]) -> list[Memory]:
+        return [self._put("memories", memory) for memory in memories]
+
+    def get_memory(self, memory_id: UUID) -> Memory | None:
+        return self.memories.get(memory_id)
+
+    def get_project_memories(self, project_id: UUID) -> list[Memory]:
+        return [memory for memory in self.memories.values() if memory.project_id == project_id]
+
+    def delete_memory(self, memory_id: UUID) -> None:
+        self.memories.pop(memory_id, None)
+
 
 class MongoStore(MemoryStore):
     """Reads and writes MongoDB directly.
@@ -177,6 +190,7 @@ class MongoStore(MemoryStore):
         "issues": Issue,
         "projects": Project,
         "invitations": Invitation,
+        "memories": Memory,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -189,6 +203,7 @@ class MongoStore(MemoryStore):
         "holidays": ["member_id"],
         "invitations": ["project_id", "email"],
         "projects": ["owner_id", "member_ids"],
+        "memories": ["project_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -245,6 +260,12 @@ class MongoStore(MemoryStore):
 
     def get_sprint_issues(self, sprint_id: UUID) -> list[Issue]:
         return self._many("issues", Issue, sprint_id=str(sprint_id))
+
+    def get_memory(self, memory_id: UUID) -> Memory | None:
+        return self._one("memories", Memory, id=str(memory_id))
+
+    def get_project_memories(self, project_id: UUID) -> list[Memory]:
+        return self._many("memories", Memory, project_id=str(project_id))
 
     def get_sprint_work_logs(self, sprint: Sprint) -> list[WorkLog]:
         return self._many("work_logs", WorkLog, sprint_id=str(sprint.id))
@@ -341,6 +362,9 @@ class MongoStore(MemoryStore):
 
     def delete_sprint(self, sprint_id: UUID) -> None:
         self._delete("sprints", sprint_id)
+
+    def delete_memory(self, memory_id: UUID) -> None:
+        self._delete("memories", memory_id)
 
 
 def build_store() -> MemoryStore:

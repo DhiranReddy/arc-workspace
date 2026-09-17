@@ -30,6 +30,7 @@ export const syncProjectFromApi = async () => {
         color: colors[index % colors.length],
       }));
     }
+    state.memories = (await get('/memories')) || state.memories;
     const sprints = await get('/sprints');
     if (sprints) {
       state.sprints = sprints.map((sprint) => ({

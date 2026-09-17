@@ -16,6 +16,7 @@ export const appTemplate = () =>
     ['standup', '◷', 'Standup'],
     ['backlog', '▤', 'Backlog'],
     ['plan', '✦', 'Plan sprint'],
+    ['memory', '◇', 'Memory'],
     ['analytics', '◐', 'Analytics'],
     ['sprints', '⧉', 'Sprints'],
     ['calendar', '▦', 'Calendar'],
@@ -565,8 +566,9 @@ export const issuePanel = () => {
 
 export const viewTemplate = () =>
   (
-    ({ overview, work, standup, backlog, plan, analytics, sprints, calendar, team })[state.view] ||
-    overview
+    ({ overview, work, standup, backlog, plan, memory, analytics, sprints, calendar, team })[
+      state.view
+    ] || overview
   )();
 
 /**
@@ -794,6 +796,135 @@ export const backlog = () => {
         ? `<div class="backlog-list">${rows}</div>`
         : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
     }`;
+};
+
+const MEMORY_KINDS = ['fact', 'decision', 'preference', 'event'];
+
+/**
+ * The team's work memory: ask it, feed it notes, see what it holds.
+ *
+ * Answers show the memories they came from, so a reader can check them rather
+ * than trust prose. Extracted notes are a proposal, like a sprint plan: nothing
+ * is kept until someone ticks it.
+ */
+export const memory = () => {
+  const nameOf = (id) => state.members.find((member) => member.id === id)?.name;
+  const sources = (items) =>
+    items.length
+      ? `<ol class="memory-sources">${items
+          .map(
+            (item) => `<li><span class="pill">${html(item.kind)}</span>${html(item.summary)}</li>`,
+          )
+          .join('')}</ol>`
+      : '';
+  const thread = state.memoryThread
+    .map(
+      (turn) => `<div class="memory-turn">
+        <p class="memory-q">${html(turn.question)}</p>
+        <div class="memory-a">
+          <p>${html(turn.answer)}</p>
+          ${sources(turn.sources)}
+          ${
+            turn.sources.length
+              ? `<small>${turn.generated_by === 'rules' ? 'Matched from the team memory' : `Written by ${html(turn.generated_by)} from the notes above`}</small>`
+              : ''
+          }
+        </div>
+      </div>`,
+    )
+    .join('');
+  const pending = state.memoryPending
+    ? `<div class="memory-turn"><p class="memory-q">${html(state.memoryPending)}</p><div class="memory-a"><div class="skeleton line"></div><div class="skeleton line short"></div></div></div>`
+    : '';
+
+  const ask = `<section class="panel memory-ask">
+    <div class="panel-head"><div><h2>Ask</h2><p>Answers come only from what the team has recorded.</p></div></div>
+    ${
+      thread || pending
+        ? `<div class="memory-thread">${thread}${pending}</div>`
+        : '<p class="muted-note">Try “why did checkout slip?” or “who knows the billing service?”</p>'
+    }
+    <form class="memory-ask-form" id="memory-ask-form">
+      <input id="memory-question" maxlength="500" autocomplete="off" aria-label="Ask the team memory" placeholder="Ask about a decision, a person, a past sprint…" />
+      <button class="button dark" type="submit"${state.memoryPending ? ' disabled' : ''}>Ask</button>
+    </form>
+  </section>`;
+
+  const proposals = state.memoryProposals;
+  const notes = `<section class="panel memory-notes">
+    <div class="panel-head"><div><h2>From notes</h2><p>Paste retro or meeting notes. Nothing is kept until you tick it.</p></div></div>
+    ${
+      proposals
+        ? proposals.length
+          ? `<ul class="memory-proposals">${proposals
+              .map(
+                (item, index) => `<li><label>
+                  <input type="checkbox" data-proposal="${index}" checked />
+                  <span class="pill">${html(item.kind)}</span>
+                  <span>${html(item.summary)}${item.member_id && nameOf(item.member_id) ? `<small>about ${html(nameOf(item.member_id))}</small>` : ''}</span>
+                </label></li>`,
+              )
+              .join('')}</ul>
+            <div class="plan-actions"><button class="button dark" id="keep-proposals">Remember ticked <span>↗</span></button><button class="button" id="discard-proposals">Discard</button></div>`
+          : `<p class="muted-note">Nothing in those notes looked worth keeping.</p><div class="plan-actions"><button class="button" id="discard-proposals">Try other notes</button></div>`
+        : `<textarea id="memory-notes-text" rows="6" maxlength="8000" aria-label="Notes to pull memory from" placeholder="- Grace will own the billing migration&#10;- We agreed: no releases on Fridays"></textarea>
+          <div class="plan-actions"><button class="button" id="extract-memory"${state.memoryExtracting ? ' disabled' : ''}>${state.memoryExtracting ? 'Reading…' : 'Find what to remember'}</button></div>`
+    }
+  </section>`;
+
+  const query = state.memoryQuery.trim().toLowerCase();
+  const shown = state.memories.filter(
+    (item) =>
+      (state.memoryKind === 'all' || item.kind === state.memoryKind) &&
+      (!query || `${item.summary} ${nameOf(item.member_id) || ''}`.toLowerCase().includes(query)),
+  );
+  const rows = shown
+    .map(
+      (item) => `<div class="backlog-row memory-row">
+      <span class="pill">${html(item.kind)}</span>
+      <div class="backlog-title">
+        <strong>${html(item.summary)}</strong>
+        <small>${[
+          item.member_id && nameOf(item.member_id) ? `About ${html(nameOf(item.member_id))}` : '',
+          item.author_id
+            ? `recorded by ${html(nameOf(item.author_id) || 'a former member')}`
+            : 'recorded automatically',
+          html(item.created_at.slice(0, 10)),
+        ]
+          .filter(Boolean)
+          .join(' · ')}</small>
+      </div>
+      <button class="link-danger" data-forget="${item.id}" aria-label="Forget: ${html(item.summary)}">Forget</button>
+    </div>`,
+    )
+    .join('');
+
+  return `${head(
+    'Work memory',
+    'What the team knows',
+    `${state.memories.length} ${state.memories.length === 1 ? 'memory' : 'memories'}. The planner reads what is recorded about each person.`,
+    '<button class="button dark" id="remember">Remember something <span>+</span></button>',
+  )}
+  <div class="grid-two memory-grid">${ask}${notes}</div>
+  <div class="section-title" style="margin-top:var(--s6)"><h2>Recorded</h2></div>
+  <div class="board-tools memory-tools">
+    <div class="memory-kinds" role="group" aria-label="Filter by kind">${['all', ...MEMORY_KINDS]
+      .map(
+        (kind) =>
+          `<button type="button" class="chip${state.memoryKind === kind ? ' active' : ''}" data-memory-kind="${kind}" aria-pressed="${state.memoryKind === kind}">${kind}</button>`,
+      )
+      .join('')}</div>
+    <input id="memory-search" type="search" value="${html(state.memoryQuery)}" placeholder="Search memory" aria-label="Search memory" />
+  </div>
+  ${
+    rows
+      ? `<div class="backlog-list">${rows}</div>`
+      : `<div class="chart-empty">${
+          state.memories.length
+            ? 'Nothing recorded matches that.'
+            : 'Nothing recorded yet. Closing a sprint and moving work between people record themselves; add what only people know with Remember.'
+        }</div>`
+  }`;
 };
 
 /**

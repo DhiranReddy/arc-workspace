@@ -8,6 +8,7 @@ from ..dependencies import current_user, require_project_member, require_project
 from ..dependencies_graph import would_cycle
 from ..forecast import build_forecast
 from ..insights import build_burndown, build_signals
+from ..memory import event
 from ..models import (
     AssignmentPlan,
     Forecast,
@@ -319,6 +320,7 @@ def plan_project_sprint(
         today=datetime.now(UTC).date(),
         rebalance=rebalance,
         headroom=headroom,
+        memories=store.get_project_memories(project_id),
     )
 
 
@@ -351,8 +353,18 @@ def apply_project_sprint_plan(
         if row.assignee_id is not None and row.assignee_id not in members:
             raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     saved = []
+    names = {member.id: member.name for member in store.get_project_members(project)}
+    moved, cleared = [], 0
     for row in payload:
         issue = issues[row.issue_id]
+        if issue.assignee_id and issue.assignee_id != row.assignee_id:
+            if row.assignee_id is None:
+                cleared += 1
+            else:
+                moved.append(
+                    f"{issue.title} from {names.get(issue.assignee_id, 'a former member')} "
+                    f"to {names.get(row.assignee_id)}"
+                )
         issue.assignee_id = row.assignee_id
         if row.story_points is not None:
             issue.story_points = row.story_points
@@ -362,6 +374,24 @@ def apply_project_sprint_plan(
             issue.sprint_id = sprint.id
         issue.version += 1
         saved.append(store.save_issue(issue))
+    # Work changing hands is what someone asks about later ("why is Grace on
+    # checkout?"). First-time assignment is not: nothing moved.
+    if moved or cleared:
+        shown = "; ".join(moved[:2]) + (f"; and {len(moved) - 2} more" if len(moved) > 2 else "")
+        store.add_memories([
+            event(
+                project_id,
+                f"{user['name']} replanned {sprint.name}"
+                + (f", moving {shown}" if moved else "")
+                + (
+                    f"{' and' if moved else ','} leaving {cleared} "
+                    f"{'story' if cleared == 1 else 'stories'} unassigned for lack of room"
+                    if cleared
+                    else ""
+                )
+                + ".",
+            )
+        ])
     return saved
 
 
@@ -445,7 +475,7 @@ def close_project_sprint(
 
     sprint.closed_at = datetime.now(UTC)
     store.save_sprint(sprint)
-    return SprintCloseReport(
+    report = SprintCloseReport(
         sprint=sprint,
         delivered_story_points=sum(
             issue.story_points for issue in issues if issue.status is WorkStatus.DONE
@@ -454,6 +484,22 @@ def close_project_sprint(
         carried_titles=[issue.title for issue in unfinished],
         carried_to=target.name if target else "the backlog",
     )
+    # So "how did the launch sprint go?" has an answer months later.
+    carried = len(unfinished)
+    store.add_memories([
+        event(
+            project_id,
+            f"{sprint.name}{f' ({sprint.goal})' if sprint.goal else ''} closed having delivered "
+            f"{report.delivered_story_points} of {sprint.committed_story_points} committed points"
+            + (
+                f"; {carried} unfinished {'story' if carried == 1 else 'stories'} "
+                f"({report.carried_story_points} points) went to {report.carried_to}."
+                if carried
+                else "."
+            ),
+        )
+    ])
+    return report
 
 
 

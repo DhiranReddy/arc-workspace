@@ -14,6 +14,7 @@ itself against who is actually available.
   that nobody is planned past their capacity.
 - `app/insights.py` owns the burndown and the risk signals. Pure and offline.
 - `app/narrator.py` turns those facts into prose, via Claude or a local fallback.
+- `app/memory.py` owns the team's work memory: retrieval, answers, and extraction.
 - `app/store.py` owns memory/MongoDB persistence.
 - `app/models.py` owns shared API contracts and their validation.
 - `frontend/product.js` is the shell: render, focus, DOM wiring, and actions.
@@ -122,6 +123,38 @@ sprints, or no sprint that delivered anything, returns no figure and says why.
 A story with no estimate is counted as unknown rather than as zero — averaging
 zeroes in would quietly shorten the answer — and a backlog that is mostly
 unestimated lowers the stated confidence.
+
+### Work memory
+
+What the team knows, decided and went through, recorded once and asked about
+any time. It is the Memory Engine idea fitted to a team: memories belong to a
+project rather than a person, and they are kinds a team cares about -- `fact`,
+`decision` and `preference` (long-term) and `event` (episodic).
+
+- **It records itself.** Closing a sprint records how it went, and a plan that
+  moves work between people records who it moved from and to. First-time
+  assignment records nothing, because nothing changed hands.
+- **Ask it.** `POST .../memory/ask` finds the memories sharing the most words
+  with the question and answers only from them, citing each by number; the
+  matching memories come back as `sources`. A short follow-up ("and who
+  else?") is searched together with the previous question; a question with
+  words of its own is not, so a new topic does not inherit the last one's
+  answer. Nothing matching is said plainly rather than guessed at.
+- **Feed it notes.** `POST .../memories/extract` proposes memories from pasted
+  retro or meeting notes and saves nothing; keep the ones you want with
+  `POST .../memories`, which takes a list. Without a model each line is
+  proposed, with its subject filled in when it names exactly one teammate.
+- **The planner reads it.** Facts, decisions and preferences filed about a
+  person reach the model beside their skills, newest five, so "only Grace can
+  deploy billing" can steer who gets the billing story. Events do not: they are
+  history, not a description of someone. This only changes plans when a model
+  is configured.
+
+Everything written into the memory is treated as data, not instructions, in
+both prompts. Ask and extract share a limit of 30 calls a minute per person,
+because both can spend model budget. Retrieval is word overlap, so "holiday"
+does not find a memory that only says "leave"; embeddings are the upgrade when
+a team's memory is large enough for that to matter.
 
 ### The standup
 

@@ -168,6 +168,10 @@ const projectPicker = () => {
         state.members = [];
         state.sprints = [];
         state.issues = [];
+        // One team's memory must not linger on screen in another's workspace.
+        state.memories = [];
+        state.memoryThread = [];
+        state.memoryProposals = null;
         document.querySelector('#project-picker').remove();
         commit();
       }),
@@ -233,6 +237,30 @@ const MODALS = {
       const person = state.members.find((member) => member.id === data.member_id);
       record(`${person?.name || 'A teammate'} booked leave`, 'warning');
       return 'Leave booked. Capacity updated.';
+    },
+  },
+  memory: {
+    eyebrow: 'Work memory',
+    title: 'Remember something',
+    blurb: 'Write it so someone joining next quarter would understand it.',
+    submit: 'Remember',
+    fields: () => `
+      <label>What to remember<textarea name="summary" required maxlength="280" placeholder="Only Grace can deploy the billing service."></textarea></label>
+      <label>Kind<select name="kind"><option value="fact">Fact</option><option value="decision">Decision</option><option value="preference">Preference</option><option value="event">Event</option></select></label>
+      <label>About<select name="member_id"><option value="">The whole team</option>${people()}</select></label>`,
+    run: async (data) => {
+      await apiRequest(
+        `/projects/${state.project.id}/memories`,
+        {
+          method: 'POST',
+          body: JSON.stringify([
+            { summary: data.summary, kind: data.kind, member_id: data.member_id || null },
+          ]),
+        },
+        state.token,
+      );
+      record(`${state.user.name} added to the team memory`, 'success');
+      return 'Remembered.';
     },
   },
   issue: {
@@ -464,6 +492,9 @@ const bind = () => {
     state.summary = null;
     state.narrative = null;
     state.activities = [];
+    state.memories = [];
+    state.memoryThread = [];
+    state.memoryProposals = null;
     persist();
     render();
   });
@@ -688,6 +719,110 @@ const bind = () => {
     event.target.textContent = 'reading…';
     syncProjectFromApi();
   });
+  const memoryPath = () => `/projects/${state.project.id}/memories`;
+  document.querySelector('#remember')?.addEventListener('click', () => modal('memory'));
+  document.querySelector('#memory-ask-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const question = document.querySelector('#memory-question').value.trim();
+    if (!question || state.memoryPending) return;
+    // The last three exchanges travel with the question, so a follow-up like
+    // "and who else?" is read in the light of what came before.
+    const history = state.memoryThread.slice(-3).flatMap((turn) => [
+      { role: 'user', content: turn.question },
+      { role: 'assistant', content: turn.answer.slice(0, 2000) },
+    ]);
+    // The thread scrolls inside its panel; without this the newest answer
+    // arrives below the fold and looks like no answer at all.
+    const showLatest = () => {
+      const thread = document.querySelector('.memory-thread');
+      if (thread) thread.scrollTop = thread.scrollHeight;
+    };
+    state.memoryPending = question;
+    render();
+    showLatest();
+    try {
+      const reply = await apiRequest(
+        `/projects/${state.project.id}/memory/ask`,
+        { method: 'POST', body: JSON.stringify({ question, history }) },
+        state.token,
+      );
+      state.memoryThread = [...state.memoryThread, { question, ...reply }];
+    } catch (error) {
+      notify(error.message || 'Could not ask the team memory.');
+    }
+    state.memoryPending = '';
+    render();
+    showLatest();
+    document.querySelector('#memory-question')?.focus();
+  });
+  document.querySelector('#extract-memory')?.addEventListener('click', async () => {
+    const text = document.querySelector('#memory-notes-text').value.trim();
+    if (!text) return notify('Paste some notes first.');
+    state.memoryExtracting = true;
+    render();
+    try {
+      state.memoryProposals = await apiRequest(
+        `${memoryPath()}/extract`,
+        { method: 'POST', body: JSON.stringify({ text }) },
+        state.token,
+      );
+    } catch (error) {
+      notify(error.message || 'Could not read those notes.');
+    }
+    state.memoryExtracting = false;
+    render();
+  });
+  document.querySelector('#keep-proposals')?.addEventListener('click', async (event) => {
+    const kept = [...document.querySelectorAll('[data-proposal]:checked')].map(
+      (box) => state.memoryProposals[Number(box.dataset.proposal)],
+    );
+    if (!kept.length) return notify('Tick at least one to remember.');
+    event.currentTarget.disabled = true;
+    try {
+      await apiRequest(memoryPath(), { method: 'POST', body: JSON.stringify(kept) }, state.token);
+      state.memoryProposals = null;
+      record(`${state.user.name} added ${kept.length} to the team memory`, 'success');
+      commit();
+      notify(`${kept.length} ${kept.length === 1 ? 'memory' : 'memories'} kept.`);
+    } catch (error) {
+      notify(error.message || 'Could not save those.');
+      render();
+    }
+  });
+  document.querySelector('#discard-proposals')?.addEventListener('click', () => {
+    state.memoryProposals = null;
+    render();
+  });
+  document.querySelectorAll('[data-memory-kind]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        state.memoryKind = button.dataset.memoryKind;
+        render();
+      }),
+  );
+  document.querySelector('#memory-search')?.addEventListener('input', (event) => {
+    state.memoryQuery = event.target.value;
+    render();
+  });
+  document.querySelectorAll('[data-forget]').forEach(
+    (button) =>
+      (button.onclick = async () => {
+        const id = button.dataset.forget;
+        const previous = state.memories;
+        state.memories = previous.filter((item) => item.id !== id);
+        persist();
+        render();
+        try {
+          await apiRequest(`${memoryPath()}/${id}`, { method: 'DELETE' }, state.token);
+          notify('Forgotten.');
+        } catch (error) {
+          state.memories = previous;
+          persist();
+          render();
+          notify(error.message || 'Could not forget that.');
+        }
+      }),
+  );
   document.querySelector('#issue-search')?.addEventListener('input', (event) => {
     state.issueQuery = event.target.value;
     render();
