@@ -74,6 +74,8 @@ beforeAll(async () => {
   mockApi();
   await import('../product.js');
   await settle();
+  document.querySelector('[data-memory-tab="knowledge"]').click();
+  await settle();
 });
 
 const ask = async (question) => {

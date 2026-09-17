@@ -31,6 +31,7 @@ export const syncProjectFromApi = async () => {
       }));
     }
     state.memories = (await get('/memories')) || state.memories;
+    state.journal = (await get('/work-entries')) || state.journal;
     const sprints = await get('/sprints');
     if (sprints) {
       state.sprints = sprints.map((sprint) => ({

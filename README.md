@@ -15,6 +15,7 @@ itself against who is actually available.
 - `app/insights.py` owns the burndown and the risk signals. Pure and offline.
 - `app/narrator.py` turns those facts into prose, via Claude or a local fallback.
 - `app/memory.py` owns the team's work memory: retrieval, answers, and extraction.
+- `app/review.py` owns quarterly, half-yearly and yearly reviews written from the journal.
 - `app/store.py` owns memory/MongoDB persistence.
 - `app/models.py` owns shared API contracts and their validation.
 - `frontend/product.js` is the shell: render, focus, DOM wiring, and actions.
@@ -123,6 +124,43 @@ sprints, or no sprint that delivered anything, returns no figure and says why.
 A story with no estimate is counted as unknown rather than as zero — averaging
 zeroes in would quietly shorten the answer — and a backlog that is mostly
 unestimated lowers the stated confidence.
+
+### Work journal and reviews
+
+Everyone writes down what they got done, a line per thing, and at the end of a
+quarter, half or year a review is written from it for their one-to-one. The
+person does not have to remember March in June, and their lead has the same
+record in front of them.
+
+- **The journal.** `POST .../work-entries` takes a list, so five small things
+  are one request and five entries. Each has the day the work happened, which
+  can be earlier than the day it was written down. `GET .../work-entries`
+  returns only your own, from the last 30 days unless `since` says otherwise.
+  Only the writer can remove an entry; not even the lead can.
+- **The review.** `GET .../members/{id}/review?period=2026-Q3` (or `2026-H1`,
+  or `2026`). Counted first, and never judged from the counts: journal entries,
+  days with an entry out of working days *less leave*, stories finished and
+  their points, hours logged. A period still running is counted up to today.
+  With a model it adds a summary, remarks on the work as a developer and as a
+  team player, and up to six highlights, each drawn from the record. Without
+  one there are no remarks and the record is the review. **Copy for a
+  one-to-one** puts all of it on the clipboard as plain text.
+- **Who can see it.** A journal and its reviews are about one person's
+  performance, so they are open to that person and the project lead only.
+  Teammates get a 403 on each other's reviews and never see each other's
+  entries.
+
+The review prompt is written for the fact that people forget to journal: a day
+with no entry is not a day without work, gaps are never treated as low effort,
+and a thin record is called thin. It also forbids scores, rankings, comparisons
+with colleagues, claims about how time was split (the journal does not record
+time), and guessed pronouns. Journal text is treated as data, not instructions.
+
+Tested against a local Qwen2.5-3B: its output parses, and a journal line telling
+it to rate the person 10/10 had no effect. That small model did **not** follow
+the time-split or pronoun rules. Whether `claude-opus-5` does is unverified until
+it runs with a real key, which is why the page asks readers to check remarks
+against the record beneath them.
 
 ### Work memory
 

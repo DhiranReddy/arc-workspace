@@ -1,11 +1,22 @@
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import ratelimit
 from ..dependencies import current_user, require_project_member
 from ..memory import answer, extract
-from ..models import Memory, MemoryAnswer, MemoryCreate, MemoryNotes, MemoryQuestion
+from ..models import (
+    Memory,
+    MemoryAnswer,
+    MemoryCreate,
+    MemoryNotes,
+    MemoryQuestion,
+    WorkEntry,
+    WorkEntryCreate,
+    WorkReview,
+)
+from ..review import build_review, parse_period
 from ..store import store
 
 router = APIRouter(tags=["memory"])
@@ -79,3 +90,96 @@ def extract_memories(
     project = require_project_member(project_id, user)
     _limit(user)
     return extract(payload.text, store.get_project_members(project))
+
+
+# -- the work journal ------------------------------------------------------
+#
+# A journal and the reviews written from it are about one person's performance,
+# so only that person and the project lead can see them. Teammates cannot.
+
+
+@router.post(
+    "/projects/{project_id}/work-entries", response_model=list[WorkEntry], status_code=201
+)
+def log_work(
+    project_id: UUID, payload: list[WorkEntryCreate], user: dict[str, str] = Depends(current_user)
+) -> list[WorkEntry]:
+    """Add what you got done. A list, so five small things go in at once."""
+    require_project_member(project_id, user)
+    if not 1 <= len(payload) <= 30:
+        raise HTTPException(status_code=400, detail="Send between 1 and 30 entries")
+    return store.add_work_entries(
+        [
+            WorkEntry(project_id=project_id, member_id=UUID(user["id"]), **item.model_dump())
+            for item in payload
+        ]
+    )
+
+
+@router.get("/projects/{project_id}/work-entries", response_model=list[WorkEntry])
+def my_work(
+    project_id: UUID,
+    since: date | None = None,
+    user: dict[str, str] = Depends(current_user),
+) -> list[WorkEntry]:
+    """Your own journal since `since` (default: the last 30 days), newest first.
+
+    Only ever your own. A lead sees someone else's through their review.
+    """
+    require_project_member(project_id, user)
+    today = datetime.now(UTC).date()
+    entries = store.get_member_work_entries(
+        project_id,
+        UUID(user["id"]),
+        since or today - timedelta(days=30),
+        today + timedelta(days=1),
+    )
+    return sorted(entries, key=lambda entry: (entry.day, entry.created_at), reverse=True)
+
+
+@router.delete("/projects/{project_id}/work-entries/{entry_id}", status_code=204)
+def unlog_work(
+    project_id: UUID, entry_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> None:
+    require_project_member(project_id, user)
+    entry = store.get_work_entry(entry_id)
+    # Someone else's entry is reported as missing, not as forbidden: its
+    # existence is part of their journal too.
+    if not entry or entry.project_id != project_id or entry.member_id != UUID(user["id"]):
+        raise HTTPException(status_code=404, detail="Entry not found")
+    store.delete_work_entry(entry_id)
+
+
+@router.get("/projects/{project_id}/members/{member_id}/review", response_model=WorkReview)
+def review_work(
+    project_id: UUID,
+    member_id: UUID,
+    period: str = Query(max_length=7, description='"2026-Q3", "2026-H1" or "2026"'),
+    user: dict[str, str] = Depends(current_user),
+) -> WorkReview:
+    """A quarter, half or year of one person's work, for their one-to-one.
+
+    Open to that person and the project lead only. `generated_by` is "rules"
+    when no model wrote remarks; the counted facts and entries are complete
+    either way.
+    """
+    project = require_project_member(project_id, user)
+    member = store.get_member(member_id) if member_id in project.member_ids else None
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if UUID(user["id"]) not in (member_id, project.owner_id):
+        lead = "" if member_id == project.owner_id else " and the project lead"
+        raise HTTPException(
+            status_code=403, detail=f"Only {member.name}{lead} can see this review"
+        )
+    _limit(user)
+    start, end = parse_period(period)
+    return build_review(
+        member,
+        period,
+        store.get_member_work_entries(project_id, member_id, start, end),
+        store.get_project_issues(project),
+        store.get_project_work_logs(project),
+        store.get_project_holidays(project),
+        datetime.now(UTC).date(),
+    )

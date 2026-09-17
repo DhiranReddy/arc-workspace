@@ -8,13 +8,14 @@ def weekdays_between(start_date: date, end_date: date) -> int:
     return sum((start_date + timedelta(days=offset)).weekday() < 5 for offset in range(days))
 
 
-def holiday_weekdays(sprint: Sprint, holidays: list[Holiday], member_id) -> int:
+def holiday_weekdays(start_date: date, end_date: date, holidays: list[Holiday], member_id) -> int:
+    """Weekdays of leave inside a range: a sprint, or a quarter being reviewed."""
     total = 0
     for holiday in holidays:
         if holiday.member_id != member_id:
             continue
-        overlap_start = max(sprint.start_date, holiday.start_date)
-        overlap_end = min(sprint.end_date, holiday.end_date)
+        overlap_start = max(start_date, holiday.start_date)
+        overlap_end = min(end_date, holiday.end_date)
         if overlap_start <= overlap_end:
             total += weekdays_between(overlap_start, overlap_end)
     return total
@@ -29,7 +30,8 @@ def member_capacity(
     shared by the sprint summary and the assignment planner.
     """
     working_days = weekdays_between(sprint.start_date, sprint.end_date)
-    holiday_days = min(working_days, holiday_weekdays(sprint, holidays, member.id))
+    leave = holiday_weekdays(sprint.start_date, sprint.end_date, holidays, member.id)
+    holiday_days = min(working_days, leave)
     return working_days, holiday_days, (working_days - holiday_days) * member.capacity_hours_per_day
 
 

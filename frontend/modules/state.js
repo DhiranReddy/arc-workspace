@@ -21,6 +21,7 @@ export const state = {
   forecast: storage('forecast', null),
   plan: storage('plan', null),
   memories: storage('memories', []),
+  journal: storage('journal', []),
   activities: storage('activities', []),
   // Remembered so a reload does not throw you back to the overview.
   view: storage('view', 'overview'),
@@ -35,6 +36,13 @@ export const state = {
   openIssue: null,
   // Work memory. The conversation lives for the session only: it is a scratch
   // space, and what is worth keeping is saved as a memory.
+  memoryTab: 'journal',
+  // The day being written up, kept while several things are added for it.
+  journalDay: '',
+  review: null,
+  reviewPeriod: '',
+  reviewMember: '',
+  reviewing: false,
   memoryKind: 'all',
   memoryQuery: '',
   memoryThread: [],
@@ -68,6 +76,7 @@ export const persist = () => {
     'forecast',
     'plan',
     'memories',
+    'journal',
     'view',
     'setupDismissed',
     'month',

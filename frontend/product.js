@@ -1,7 +1,7 @@
 import { html, notify, paintToasts, uid } from './modules/format.js';
 import { activeSprint, persist, record, state } from './modules/state.js';
 import { SYNCED, syncProjectFromApi, syncProjectsFromApi } from './modules/sync.js';
-import { appTemplate, authTemplate, invitationTemplate } from './modules/views.js';
+import { appTemplate, authTemplate, invitationTemplate, reviewAsText } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
 import { commands, filterCommands, paletteTemplate } from './modules/palette.js';
 
@@ -172,6 +172,9 @@ const projectPicker = () => {
         state.memories = [];
         state.memoryThread = [];
         state.memoryProposals = null;
+        state.journal = [];
+        state.review = null;
+        state.reviewMember = '';
         document.querySelector('#project-picker').remove();
         commit();
       }),
@@ -495,6 +498,10 @@ const bind = () => {
     state.memories = [];
     state.memoryThread = [];
     state.memoryProposals = null;
+    // A journal and its reviews are the most private thing here.
+    state.journal = [];
+    state.review = null;
+    state.reviewMember = '';
     persist();
     render();
   });
@@ -720,6 +727,109 @@ const bind = () => {
     syncProjectFromApi();
   });
   const memoryPath = () => `/projects/${state.project.id}/memories`;
+  document.querySelectorAll('[data-memory-tab]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        state.memoryTab = button.dataset.memoryTab;
+        render();
+      }),
+  );
+  document.querySelector('#journal-day')?.addEventListener('change', (event) => {
+    state.journalDay = event.target.value;
+  });
+  document.querySelector('#journal-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const day = document.querySelector('#journal-day').value;
+    const lines = document
+      .querySelector('#journal-text')
+      .value.split('\n')
+      .map((line) => line.trim().replace(/^[-*•]\s*/, ''))
+      .filter(Boolean);
+    if (!lines.length) return notify('Write at least one thing you did.');
+    const long = lines.findIndex((line) => line.length > 280);
+    if (long >= 0) return notify(`Line ${long + 1} is over 280 characters. Split it in two.`);
+    if (lines.length > 30) return notify('That is more than 30 lines. Add them in two goes.');
+    const button = event.target.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      const added = await apiRequest(
+        `/projects/${state.project.id}/work-entries`,
+        { method: 'POST', body: JSON.stringify(lines.map((text) => ({ day, text }))) },
+        state.token,
+      );
+      state.journalDay = day;
+      // Newest day first, and in the order written within a day.
+      state.journal = [...added, ...state.journal].sort(
+        (a, b) => b.day.localeCompare(a.day) || a.created_at.localeCompare(b.created_at),
+      );
+      state.review = null; // it no longer matches the record
+      persist();
+      render();
+      notify(`${lines.length} ${lines.length === 1 ? 'thing' : 'things'} added to your journal.`);
+    } catch (error) {
+      button.disabled = false;
+      notify(error.message || 'Could not add that to your journal.');
+    }
+  });
+  document.querySelectorAll('[data-unlog]').forEach(
+    (button) =>
+      (button.onclick = async () => {
+        const id = button.dataset.unlog;
+        const previous = state.journal;
+        state.journal = previous.filter((entry) => entry.id !== id);
+        persist();
+        render();
+        try {
+          await apiRequest(
+            `/projects/${state.project.id}/work-entries/${id}`,
+            { method: 'DELETE' },
+            state.token,
+          );
+        } catch (error) {
+          state.journal = previous;
+          persist();
+          render();
+          notify(error.message || 'Could not remove that entry.');
+        }
+      }),
+  );
+  document.querySelector('#review-member')?.addEventListener('change', (event) => {
+    state.reviewMember = event.target.value;
+    state.review = null;
+    render();
+  });
+  document.querySelector('#review-period')?.addEventListener('change', (event) => {
+    state.reviewPeriod = event.target.value;
+    state.review = null;
+    render();
+  });
+  document.querySelector('#write-review')?.addEventListener('click', async () => {
+    const member = document.querySelector('#review-member')?.value || state.user.id;
+    const period = document.querySelector('#review-period').value;
+    state.reviewing = true;
+    render();
+    try {
+      state.review = await apiRequest(
+        `/projects/${state.project.id}/members/${member}/review?period=${encodeURIComponent(period)}`,
+        {},
+        state.token,
+      );
+      state.reviewMember = member;
+      state.reviewPeriod = period;
+    } catch (error) {
+      notify(error.message || 'Could not write that review.');
+    }
+    state.reviewing = false;
+    render();
+  });
+  document.querySelector('#copy-review')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(reviewAsText(state.review));
+      notify('Copied. Paste it into your one-to-one notes.');
+    } catch {
+      notify('Your browser would not allow copying. Select the text instead.');
+    }
+  });
   document.querySelector('#remember')?.addEventListener('click', () => modal('memory'));
   document.querySelector('#memory-ask-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();

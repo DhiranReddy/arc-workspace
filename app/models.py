@@ -439,3 +439,57 @@ class MemoryAnswer(BaseModel):
 
 class MemoryNotes(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
+
+
+class WorkEntryCreate(BaseModel):
+    """One thing someone got done. Five small things are five entries."""
+
+    # The day the work happened, which is not always the day it was written
+    # down: Friday's work is often recorded on Monday morning.
+    day: date
+    text: str = Field(min_length=1, max_length=280)
+
+    @model_validator(mode="after")
+    def check(self) -> "WorkEntryCreate":
+        self.text = self.text.strip()
+        if not self.text:
+            raise ValueError("text must not be blank")
+        # A day of slack for whoever is already in tomorrow in their timezone.
+        if self.day > datetime.now(UTC).date() + timedelta(days=1):
+            raise ValueError("day cannot be in the future")
+        return self
+
+
+class WorkEntry(WorkEntryCreate):
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    # Always the person who wrote it. Nobody records work on someone else's behalf.
+    member_id: UUID
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class WorkReview(BaseModel):
+    """A period of one person's work, for them and their lead to talk through."""
+
+    member_id: UUID
+    member_name: str
+    period: str
+    start: date
+    end: date
+    # Counted, never judged.
+    entries_logged: int
+    days_logged: int
+    # Weekdays in the period so far, less leave: what days_logged is out of.
+    working_days: int
+    leave_days: int
+    stories_completed: int
+    points_completed: int
+    hours_logged: float
+    completed_titles: list[str]
+    # Written. Empty without a model, when the record below is the review.
+    summary: str
+    developer: str = ""
+    team_player: str = ""
+    highlights: list[str] = Field(default_factory=list)
+    generated_by: str
+    entries: list[WorkEntry]

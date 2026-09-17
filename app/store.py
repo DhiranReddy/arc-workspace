@@ -1,9 +1,20 @@
+from datetime import date
 from uuid import UUID
 
 from pymongo import MongoClient
 
 from .config import settings
-from .models import Holiday, Invitation, Issue, Member, Memory, Project, Sprint, WorkLog
+from .models import (
+    Holiday,
+    Invitation,
+    Issue,
+    Member,
+    Memory,
+    Project,
+    Sprint,
+    WorkEntry,
+    WorkLog,
+)
 
 
 class MemoryStore:
@@ -17,6 +28,7 @@ class MemoryStore:
         self.projects: dict[UUID, Project] = {}
         self.invitations: dict[UUID, Invitation] = {}
         self.memories: dict[UUID, Memory] = {}
+        self.work_entries: dict[UUID, WorkEntry] = {}
 
     def _put(self, collection_name: str, record):
         """Single write path. MongoStore overrides this one method to persist."""
@@ -172,6 +184,26 @@ class MemoryStore:
     def delete_memory(self, memory_id: UUID) -> None:
         self.memories.pop(memory_id, None)
 
+    def add_work_entries(self, entries: list[WorkEntry]) -> list[WorkEntry]:
+        return [self._put("work_entries", entry) for entry in entries]
+
+    def get_work_entry(self, entry_id: UUID) -> WorkEntry | None:
+        return self.work_entries.get(entry_id)
+
+    def get_member_work_entries(
+        self, project_id: UUID, member_id: UUID, start: date, end: date
+    ) -> list[WorkEntry]:
+        return [
+            entry
+            for entry in self.work_entries.values()
+            if entry.project_id == project_id
+            and entry.member_id == member_id
+            and start <= entry.day <= end
+        ]
+
+    def delete_work_entry(self, entry_id: UUID) -> None:
+        self.work_entries.pop(entry_id, None)
+
 
 class MongoStore(MemoryStore):
     """Reads and writes MongoDB directly.
@@ -191,6 +223,7 @@ class MongoStore(MemoryStore):
         "projects": Project,
         "invitations": Invitation,
         "memories": Memory,
+        "work_entries": WorkEntry,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -204,6 +237,7 @@ class MongoStore(MemoryStore):
         "invitations": ["project_id", "email"],
         "projects": ["owner_id", "member_ids"],
         "memories": ["project_id"],
+        "work_entries": ["member_id", "project_id", "day"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -266,6 +300,21 @@ class MongoStore(MemoryStore):
 
     def get_project_memories(self, project_id: UUID) -> list[Memory]:
         return self._many("memories", Memory, project_id=str(project_id))
+
+    def get_work_entry(self, entry_id: UUID) -> WorkEntry | None:
+        return self._one("work_entries", WorkEntry, id=str(entry_id))
+
+    def get_member_work_entries(
+        self, project_id: UUID, member_id: UUID, start: date, end: date
+    ) -> list[WorkEntry]:
+        # Days are stored as ISO strings, which sort the way the dates do.
+        return self._many(
+            "work_entries",
+            WorkEntry,
+            project_id=str(project_id),
+            member_id=str(member_id),
+            day={"$gte": start.isoformat(), "$lte": end.isoformat()},
+        )
 
     def get_sprint_work_logs(self, sprint: Sprint) -> list[WorkLog]:
         return self._many("work_logs", WorkLog, sprint_id=str(sprint.id))
@@ -365,6 +414,9 @@ class MongoStore(MemoryStore):
 
     def delete_memory(self, memory_id: UUID) -> None:
         self._delete("memories", memory_id)
+
+    def delete_work_entry(self, entry_id: UUID) -> None:
+        self._delete("work_entries", entry_id)
 
 
 def build_store() -> MemoryStore:

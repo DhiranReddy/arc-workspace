@@ -224,19 +224,19 @@ def event(project_id: UUID, summary: str) -> Memory:
 def _answer_text(facts_json: str) -> str | None:
     """Cached on the question and its memories, so asking again costs nothing."""
     # Retrieval already chose what matters, so this is writing, not reasoning.
-    return _call(ANSWER_SYSTEM, facts_json, max_tokens=600, output_config={"effort": "low"})
+    return call_model(ANSWER_SYSTEM, facts_json, max_tokens=600, output_config={"effort": "low"})
 
 
 def _extract_text(facts_json: str) -> str | None:
     # Deciding what is worth remembering is judgement, so this one thinks.
-    text = _call(EXTRACT_SYSTEM, facts_json, max_tokens=4000, thinking={"type": "adaptive"})
+    text = call_model(EXTRACT_SYSTEM, facts_json, max_tokens=4000, thinking={"type": "adaptive"})
     # Models often wrap JSON in a fenced block even when told not to.
     if text and text.startswith("```"):
         text = text.split("```")[1].removeprefix("json").strip()
     return text
 
 
-def _call(system: str, facts_json: str, **options) -> str | None:
+def call_model(system: str, facts_json: str, **options) -> str | None:
     if not settings.anthropic_api_key:
         return None
     try:

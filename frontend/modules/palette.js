@@ -40,11 +40,26 @@ export const commands = (actions) => {
       run: () => actions.modal('issue'),
     },
     {
+      id: 'new:journal',
+      group: 'Create',
+      label: 'Add to my journal',
+      hint: 'what you did today',
+      run: () => {
+        state.memoryTab = 'journal';
+        actions.goTo('memory');
+        document.querySelector('#journal-text')?.focus();
+      },
+    },
+    {
       id: 'new:memory',
       group: 'Create',
       label: 'Remember something',
       hint: 'work memory',
-      run: () => actions.modal('memory'),
+      run: () => {
+        state.memoryTab = 'knowledge';
+        actions.goTo('memory');
+        actions.modal('memory');
+      },
     },
     {
       id: 'new:leave',

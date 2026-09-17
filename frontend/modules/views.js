@@ -800,6 +800,237 @@ export const backlog = () => {
 
 const MEMORY_KINDS = ['fact', 'decision', 'preference', 'event'];
 
+/** Today as YYYY-MM-DD where the person is, not in UTC. */
+export const localDay = (at = new Date()) => {
+  const shifted = new Date(at.getTime() - at.getTimezoneOffset() * 60000);
+  return shifted.toISOString().slice(0, 10);
+};
+
+const dayLabel = (day) =>
+  new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+/** Review periods worth offering: this and recent quarters, halves and years. */
+export const periodOptions = (now = new Date()) => {
+  const year = now.getFullYear();
+  const quarter = Math.floor(now.getMonth() / 3) + 1;
+  const half = now.getMonth() < 6 ? 1 : 2;
+  const soFar = (back) => (back === 0 ? ' (so far)' : '');
+  return [
+    [
+      'Quarter',
+      [0, 1, 2, 3].map((back) => {
+        const index = quarter - back + (quarter - back < 1 ? 4 : 0);
+        const inYear = year - (quarter - back < 1 ? 1 : 0);
+        return [`${inYear}-Q${index}`, `Q${index} ${inYear}${soFar(back)}`];
+      }),
+    ],
+    [
+      'Half year',
+      [0, 1].map((back) => {
+        const index = half - back || 2;
+        const inYear = year - (half - back < 1 ? 1 : 0);
+        return [`${inYear}-H${index}`, `H${index} ${inYear}${soFar(back)}`];
+      }),
+    ],
+    ['Year', [0, 1].map((back) => [`${year - back}`, `${year - back}${soFar(back)}`])],
+  ];
+};
+
+/** A review as plain text, to paste into one-to-one notes. */
+export const reviewAsText = (review) =>
+  [
+    `${review.member_name}, ${review.period} (${review.start} to ${review.end})`,
+    '',
+    review.summary,
+    review.developer && `\nAs a developer: ${review.developer}`,
+    review.team_player && `As a team player: ${review.team_player}`,
+    review.highlights.length &&
+      `\nHighlights:\n${review.highlights.map((h) => `- ${h}`).join('\n')}`,
+    `\nCounted: ${review.entries_logged} journal entries on ${review.days_logged} of ${review.working_days} working days; ${review.stories_completed} stories finished (${review.points_completed} points); ${review.hours_logged} hours logged; ${review.leave_days} days of leave.`,
+    review.completed_titles.length &&
+      `\nStories finished:\n${review.completed_titles.map((t) => `- ${t}`).join('\n')}`,
+    review.entries.length &&
+      `\nJournal:\n${review.entries.map((e) => `${e.day}  ${e.text}`).join('\n')}`,
+  ]
+    .filter((line) => line || line === '')
+    .join('\n');
+
+/**
+ * The daily journal: what you got done, a line each.
+ *
+ * Private to its writer and the project lead. The point is that nothing done
+ * in March is forgotten by the time a one-to-one asks about it in June.
+ */
+const journal = (tabs) => {
+  const today = localDay();
+  const days = [];
+  for (const entry of state.journal) {
+    const last = days.at(-1);
+    if (last?.day === entry.day) last.entries.push(entry);
+    else days.push({ day: entry.day, entries: [entry] });
+  }
+  return `${head(
+    'Work memory',
+    'What you got done',
+    'A line for each thing you did. Your reviews are written from this, and only you and the project lead can read it.',
+  )}
+  ${tabs}
+  <section class="panel journal-panel">
+    <form id="journal-form" class="journal-form">
+      <label class="journal-day-field">Day<input type="date" id="journal-day" value="${state.journalDay || today}" max="${today}" required /></label>
+      <textarea id="journal-text" rows="5" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR&#10;Paired with Ada on the search index"></textarea>
+      <div class="plan-actions"><button class="button dark" type="submit">Add to journal <span>↗</span></button><span class="spacer">Each line becomes its own entry.</span></div>
+    </form>
+  </section>
+  ${
+    days.length
+      ? `<div class="journal-days">${days
+          .map(
+            ({ day, entries }) => `<section class="journal-day">
+          <h3>${html(dayLabel(day))}<small>${entries.length} ${entries.length === 1 ? 'thing' : 'things'}</small></h3>
+          <ul>${entries
+            .map(
+              (entry) =>
+                `<li><span>${html(entry.text)}</span><button class="link-danger" data-unlog="${entry.id}" aria-label="Remove: ${html(entry.text)}">Remove</button></li>`,
+            )
+            .join('')}</ul>
+        </section>`,
+          )
+          .join('')}</div>`
+      : '<div class="chart-empty">Nothing in the last 30 days. Add today’s work above: at review time it is the difference between remembering five things and remembering all of them.</div>'
+  }`;
+};
+
+/**
+ * Quarter, half and year reviews, written from the journal and the board.
+ *
+ * A lead can open anyone's; everyone else only their own.
+ */
+const reviews = (tabs) => {
+  const lead = state.project?.owner_id === state.user?.id;
+  const groups = periodOptions();
+  const period = state.reviewPeriod || groups[0][1][0][0];
+  const member = state.reviewMember || state.user?.id;
+  const review = state.review;
+  const controls = `<div class="board-tools review-tools">
+    ${
+      lead
+        ? `<label>Person<select id="review-member">${state.members
+            .map(
+              (person) =>
+                `<option value="${person.id}"${person.id === member ? ' selected' : ''}>${html(person.name)}</option>`,
+            )
+            .join('')}</select></label>`
+        : ''
+    }
+    <label>Period<select id="review-period">${groups
+      .map(
+        ([label, options]) =>
+          `<optgroup label="${label}">${options
+            .map(
+              ([value, name]) =>
+                `<option value="${value}"${value === period ? ' selected' : ''}>${name}</option>`,
+            )
+            .join('')}</optgroup>`,
+      )
+      .join('')}</select></label>
+    <button class="button dark" id="write-review"${state.reviewing ? ' disabled' : ''}>${state.reviewing ? 'Reading the record…' : 'Write review'}</button>
+  </div>`;
+
+  const intro = head(
+    'Work memory',
+    'Reviews',
+    lead
+      ? 'A quarter, half or year of anyone’s work, for a one-to-one. Written from their journal, the stories they finished, their hours and their leave.'
+      : 'A quarter, half or year of your work, for your one-to-one. Only you and the project lead can open it.',
+  );
+  if (!review) {
+    return `${intro}${tabs}${controls}<div class="chart-empty">Pick a period and write the review. Nothing is judged from the numbers alone.</div>`;
+  }
+
+  const tile = (value, label, note) =>
+    `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
+  const months = [];
+  for (const entry of review.entries) {
+    const month = entry.day.slice(0, 7);
+    const last = months.at(-1);
+    if (last?.month === month) last.entries.push(entry);
+    else months.push({ month, entries: [entry] });
+  }
+  const written = review.generated_by !== 'rules';
+
+  return `${intro}${tabs}${controls}
+  <div class="stats">${[
+    tile(
+      review.entries_logged,
+      'Journal entries',
+      `on ${review.days_logged} of ${review.working_days} working days`,
+    ),
+    tile(review.stories_completed, 'Stories finished', `${review.points_completed} points`),
+    tile(`${review.hours_logged}h`, 'Hours logged', 'against sprints'),
+    tile(review.leave_days, 'Days of leave', 'not counted as gaps'),
+  ].join('')}</div>
+  <section class="panel review-panel">
+    <p class="eyebrow">${html(review.member_name)} · ${html(review.period)} · ${html(review.start)} to ${html(review.end)}</p>
+    <h2>Summary</h2>
+    <p>${html(review.summary)}</p>
+    ${
+      written
+        ? `<div class="review-columns">
+        <div><h3>As a developer</h3><p>${html(review.developer)}</p></div>
+        <div><h3>As a team player</h3><p>${html(review.team_player)}</p></div>
+      </div>
+      ${review.highlights.length ? `<h3>Highlights</h3><ul class="review-highlights">${review.highlights.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}`
+        : ''
+    }
+    <div class="plan-actions">
+      <button class="button" id="copy-review">Copy for a one-to-one</button>
+      <span class="spacer">${
+        written
+          ? `Written by ${html(review.generated_by)} from the record below. Check it against the record before relying on it.`
+          : 'Written remarks need a model to be configured. Everything counted and recorded is below.'
+      }</span>
+    </div>
+  </section>
+  ${
+    review.completed_titles.length
+      ? `<div class="section-title" style="margin-top:var(--s6)"><h2>Stories finished</h2></div><ul class="review-record">${review.completed_titles.map((title) => `<li>${html(title)}</li>`).join('')}</ul>`
+      : ''
+  }
+  <div class="section-title" style="margin-top:var(--s6)"><h2>The journal</h2></div>
+  ${
+    months.length
+      ? months
+          .map(
+            ({ month, entries }) => `<details class="review-month" open>
+        <summary>${html(new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}<small>${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}</small></summary>
+        <ul class="review-record">${entries.map((entry) => `<li><time>${html(entry.day.slice(5))}</time>${html(entry.text)}</li>`).join('')}</ul>
+      </details>`,
+          )
+          .join('')
+      : '<div class="chart-empty">No journal entries in this period.</div>'
+  }`;
+};
+
+const MEMORY_TABS = [
+  ['journal', 'My journal'],
+  ['reviews', 'Reviews'],
+  ['knowledge', 'Team knowledge'],
+];
+
+export const memory = () => {
+  const tabs = `<div class="memory-tabs" role="tablist">${MEMORY_TABS.map(
+    ([id, label]) =>
+      `<button type="button" role="tab" class="memory-tab${state.memoryTab === id ? ' active' : ''}" data-memory-tab="${id}" aria-selected="${state.memoryTab === id}">${label}</button>`,
+  ).join('')}</div>`;
+  return ({ journal, reviews, knowledge }[state.memoryTab] || journal)(tabs);
+};
+
 /**
  * The team's work memory: ask it, feed it notes, see what it holds.
  *
@@ -807,7 +1038,7 @@ const MEMORY_KINDS = ['fact', 'decision', 'preference', 'event'];
  * than trust prose. Extracted notes are a proposal, like a sprint plan: nothing
  * is kept until someone ticks it.
  */
-export const memory = () => {
+const knowledge = (tabs) => {
   const nameOf = (id) => state.members.find((member) => member.id === id)?.name;
   const sources = (items) =>
     items.length
@@ -905,6 +1136,7 @@ export const memory = () => {
     `${state.memories.length} ${state.memories.length === 1 ? 'memory' : 'memories'}. The planner reads what is recorded about each person.`,
     '<button class="button dark" id="remember">Remember something <span>+</span></button>',
   )}
+  ${tabs}
   <div class="grid-two memory-grid">${ask}${notes}</div>
   <div class="section-title" style="margin-top:var(--s6)"><h2>Recorded</h2></div>
   <div class="board-tools memory-tools">
