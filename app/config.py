@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,13 +14,26 @@ class Settings(BaseSettings):
     mongodb_url: str | None = None
     mongodb_database: str = "ai_auto_scrum"
     auth_secret: str = Field(min_length=32)
-    # Optional. Without it the sprint narrative falls back to a rule-based summary.
+    # Which model answers: "anthropic" (needs a key) or "local" (a Hugging Face
+    # model through MLX, for trying the product out without one). Neither is
+    # required: everything falls back to its rule-based path.
+    model_provider: Literal["anthropic", "local"] = "anthropic"
     anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-opus-5"
+    local_model: str = "mlx-community/Qwen2.5-3B-Instruct-4bit"
+    # A small model is slow, so this caps what any one call may generate.
+    local_model_max_tokens: int = 1200
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None
     smtp_password: str | None = None
     email_from: str = "AI Auto Scrum <no-reply@example.com>"
+    # Where the app is reached, so emails can carry whole links. Paths alone without it.
+    public_url: str = ""
+    # The in-process job that posts standups and sends journal reminders. Off
+    # for tests, and for every worker but one if you would rather not rely on
+    # the sent-once record to keep them from doubling up.
+    scheduler_enabled: bool = True
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

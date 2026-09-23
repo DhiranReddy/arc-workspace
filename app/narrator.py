@@ -10,12 +10,11 @@ import logging
 from datetime import date
 from functools import lru_cache
 
-from .config import settings
+from . import model
 from .models import BurndownPoint, MemberSprintSummary, Signal, SignalLevel, Sprint, SprintNarrative
 
 logger = logging.getLogger(__name__)
 
-MODEL = "claude-opus-5"
 
 SYSTEM = """You write the daily standup note for an engineering team's sprint board.
 
@@ -107,7 +106,7 @@ def narrate(
             generated_by="rules",
         )
     return SprintNarrative(
-        headline=headline, narrative=narrative, signals=signals, generated_by=MODEL
+        headline=headline, narrative=narrative, signals=signals, generated_by=model.name()
     )
 
 
@@ -115,39 +114,11 @@ def narrate(
 def _generate(facts_json: str) -> str | None:
     """One model call per distinct sprint state.
 
-    Cached on the facts themselves, so the dashboard re-rendering, several teammates
-    opening the same board, or a refresh that changed nothing all cost nothing. A
-    None return means the caller should fall back to the rule-based narrative.
+    Cached on the facts themselves, so the dashboard re-rendering, several
+    teammates opening the same board, or a refresh that changed nothing all cost
+    nothing. A None return means the caller falls back to the rule-based
+    narrative.
     """
-    if not settings.anthropic_api_key:
-        return None
-    try:
-        import anthropic
-    except ImportError:
-        logger.info("anthropic package is not installed; using the rule-based narrative")
-        return None
-
-    try:
-        client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=30.0)
-        response = client.messages.create(
-            model=MODEL,
-            max_tokens=1000,
-            system=SYSTEM,
-            # The facts are pre-computed, so this is a writing task, not a reasoning
-            # one. Low effort keeps a dashboard request fast and cheap.
-            output_config={"effort": "low"},
-            messages=[{"role": "user", "content": facts_json}],
-        )
-    except Exception:
-        # A sprint board must still render when the model is unreachable, rate
-        # limited, or refuses. The signals below the narrative carry the real content.
-        logger.warning(
-            "Sprint narrative generation failed; using the rule-based one", exc_info=True
-        )
-        return None
-
-    if response.stop_reason == "refusal":
-        logger.warning("Sprint narrative refused: %s", response.stop_details)
-        return None
-    text = "\n\n".join(block.text.strip() for block in response.content if block.type == "text")
-    return text or None
+    # The facts are pre-computed, so this is writing, not reasoning. Low effort
+    # keeps a dashboard request fast and cheap.
+    return model.ask(SYSTEM, facts_json, max_tokens=1000, output_config={"effort": "low"})

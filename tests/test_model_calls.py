@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app import narrator, planner
+from app import model, narrator, planner
 
 
 def fake_client(blocks=None, stop_reason='end_turn'):
@@ -29,7 +29,7 @@ def fake_client(blocks=None, stop_reason='end_turn'):
 def call_ask(module, facts='{}', **kwargs):
     client = fake_client(**kwargs)
     with (
-        patch.object(module.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
         patch('anthropic.Anthropic', return_value=client),
     ):
         result = module._ask(facts) if module is planner else module._generate(facts)
@@ -93,7 +93,7 @@ def test_a_failed_call_falls_back_instead_of_raising(module) -> None:
     client = MagicMock()
     client.messages.create.side_effect = RuntimeError('overloaded')
     with (
-        patch.object(module.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
         patch('anthropic.Anthropic', return_value=client),
     ):
         result = module._ask('{}') if module is planner else module._generate('{}')
@@ -106,7 +106,7 @@ def test_no_api_key_means_no_call_at_all(module) -> None:
     if module is narrator:
         narrator._generate.cache_clear()
     with (
-        patch.object(module.settings, 'anthropic_api_key', None),
+        patch.object(model.settings, 'anthropic_api_key', None),
         patch('anthropic.Anthropic') as constructor,
     ):
         result = module._ask('{}') if module is planner else module._generate('{}')
@@ -125,7 +125,7 @@ def test_the_narrative_is_asked_for_once_per_distinct_sprint_state() -> None:
     narrator._generate.cache_clear()
     client = fake_client(blocks=[SimpleNamespace(type='text', text='All on track.')])
     with (
-        patch.object(narrator.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
         patch('anthropic.Anthropic', return_value=client),
     ):
         first = narrator._generate('{"sprint": "06"}')
@@ -135,3 +135,40 @@ def test_the_narrative_is_asked_for_once_per_distinct_sprint_state() -> None:
     assert first == again == 'All on track.'
     assert changed == 'All on track.'
     assert client.messages.create.call_count == 2  # not 3
+
+
+# -- which model answers -------------------------------------------------
+
+def test_the_provider_decides_who_answers_and_what_it_is_called() -> None:
+    with patch.object(model.settings, 'model_provider', 'anthropic'):
+        assert model.name() == 'claude-opus-5'
+        with patch.object(model.settings, 'anthropic_api_key', None):
+            assert model.available() is False
+            assert model.ask('system', 'prompt') is None
+
+    with patch.object(model.settings, 'model_provider', 'local'):
+        assert model.name() == 'Qwen2.5-3B-Instruct-4bit (local)'
+        # A local model needs no key to be available.
+        with patch.object(model.settings, 'anthropic_api_key', None):
+            assert model.available() is True
+
+
+def test_a_local_model_is_asked_plainly_and_capped() -> None:
+    with (
+        patch.object(model.settings, 'model_provider', 'local'),
+        patch.object(model.settings, 'local_model_max_tokens', 800),
+        patch('app.model._ask_local', return_value='answered') as local,
+    ):
+        answer = model.ask('system', 'prompt', max_tokens=4000, thinking={'type': 'adaptive'})
+
+    # Anthropic's options mean nothing here, so they are not passed on.
+    assert answer == 'answered'
+    assert local.call_args.args == ('system', 'prompt', 4000)
+
+
+def test_the_local_model_falls_back_rather_than_raising() -> None:
+    with (
+        patch.object(model.settings, 'model_provider', 'local'),
+        patch('mlx_lm.load', side_effect=RuntimeError('no weights here')),
+    ):
+        assert model.ask('system', 'prompt') is None

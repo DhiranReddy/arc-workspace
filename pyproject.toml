@@ -17,6 +17,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Runs a Hugging Face model on this machine, for trying the product without an
+# API key. Apple silicon only; everything works without it.
+local-model = [
+    "mlx-lm>=0.20.0",
+]
 dev = [
     "httpx>=0.27.0,<1.0.0",
     "mongomock>=4.3.0,<5.0.0",
