@@ -1,0 +1,144 @@
+"""A person's own data: everything held about them, and erasing it."""
+
+from datetime import date
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from ..auth import verify_password
+from ..dependencies import current_user
+from ..models import AccountDeletion, Project, WorkStatus
+from ..store import store
+
+router = APIRouter(prefix="/auth/me", tags=["account"])
+PRIVATE = ("password_hash", "token_version")
+
+
+def dump(items) -> list[dict]:
+    return [item.model_dump(mode="json") for item in items]
+
+
+@router.get("/export")
+def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
+    """Everything stored about you, as JSON, in every project you are part of."""
+    me = UUID(user["id"])
+    projects = store.get_user_projects(me)
+    return {
+        "account": {
+            key: value for key, value in user.items() if key not in PRIVATE
+        },
+        "projects": [
+            {
+                "id": str(project.id),
+                "name": project.name,
+                "role": "owner"
+                if project.owner_id == me
+                else "lead"
+                if me in project.lead_ids
+                else "member",
+                "journal": dump(store.get_member_work_entries(project.id, me, date.min, date.max)),
+                "goals": dump(store.get_member_goals(project.id, me)),
+                "saved_reviews": dump(store.get_saved_reviews(project.id, me)),
+                "leave": dump(
+                    h for h in store.get_project_holidays(project) if h.member_id == me
+                ),
+                "work_logs": dump(
+                    log for log in store.get_project_work_logs(project) if log.member_id == me
+                ),
+                "assigned_stories": dump(
+                    issue for issue in store.get_project_issues(project) if issue.assignee_id == me
+                ),
+                "memories": dump(
+                    memory
+                    for memory in store.get_project_memories(project.id)
+                    if me in (memory.author_id, memory.member_id)
+                ),
+            }
+            for project in projects
+        ],
+    }
+
+
+@router.delete("", status_code=204)
+def delete_my_account(
+    payload: AccountDeletion, user: dict[str, str] = Depends(current_user)
+) -> None:
+    """Erase your account and what is personal to you.
+
+    Your journal, goals, reviews, leave and the memories filed about you go. Work
+    the team delivered stays -- finished stories and logged hours are the team's
+    record -- and open stories lose your name so they show as needing an owner.
+    A project you own with other people in it has to be handed over first; one
+    you own alone is deleted with everything in it.
+    """
+    if not verify_password(payload.password, user["password_hash"]):
+        raise HTTPException(status_code=403, detail="That password is not right")
+    me = UUID(user["id"])
+    projects = store.get_user_projects(me)
+    shared = [p for p in projects if p.owner_id == me and len(p.member_ids) > 1]
+    if shared:
+        names = ", ".join(project.name for project in shared)
+        raise HTTPException(
+            status_code=409, detail=f"Hand these projects to someone first: {names}"
+        )
+    for project in projects:
+        if project.owner_id == me:
+            _delete_project(project)
+        else:
+            _forget_name(project, me, user["name"])
+            _leave_project(project, me)
+    store.delete_where("holidays", member_id=me)
+    store.delete_where("members", id=me)
+    store.delete_user(me)
+
+
+def _forget_name(project: Project, me: UUID, name: str) -> None:
+    """Take a deleted person's name out of what the team's feed says happened.
+
+    The events themselves are the team's record and stay: a sprint was still
+    closed, a story still finished. Only the name goes.
+    """
+    for item in store.get_project_activity(project.id, limit=1000):
+        if item.actor_id != me and name not in item.message:
+            continue
+        item.message = item.message.replace(name, "A former member")
+        item.actor_id = None
+        store.save_activity(item)
+
+
+def _leave_project(project: Project, me: UUID) -> None:
+    for issue in store.get_project_issues(project):
+        if issue.assignee_id == me and issue.status is not WorkStatus.DONE:
+            issue.assignee_id = None
+            store.save_issue(issue)
+    for memory in store.get_project_memories(project.id):
+        if memory.member_id == me:
+            store.delete_memory(memory.id)
+        elif memory.author_id == me:
+            # Team knowledge stays with the team; only who wrote it is forgotten.
+            memory.author_id = None
+            store.add_memories([memory])
+    for collection in ("work_entries", "goals", "saved_reviews"):
+        store.delete_where(collection, project_id=project.id, member_id=me)
+    project.member_ids = [member for member in project.member_ids if member != me]
+    project.lead_ids = [lead for lead in project.lead_ids if lead != me]
+    store.save_project(project)
+
+
+def _delete_project(project: Project) -> None:
+    for sprint in store.get_project_sprints(project.id):
+        store.delete_where("work_logs", sprint_id=sprint.id)
+    for collection in (
+        "sprints",
+        "issues",
+        "memories",
+        "work_entries",
+        "goals",
+        "saved_reviews",
+        "activities",
+        "invitations",
+        "holidays",
+    ):
+        store.delete_where(collection, project_id=project.id)
+    store.delete_where("integrations", id=project.id)
+    store.delete_where("projects", id=project.id)
