@@ -1,4 +1,4 @@
-import { activeSprint, colors, persist, sprintStatus, state } from './state.js';
+import { activeSprint, colors, isLead, persist, sprintStatus, state } from './state.js';
 
 // Hydration from the API. Announces itself with an event rather than calling
 // render directly, which would make state, views and the shell circular.
@@ -23,13 +23,23 @@ export const syncProjectFromApi = async () => {
       state.members = members.map((member, index) => ({
         id: member.id,
         name: member.name,
-        role: index === 0 ? 'Project lead' : 'Member',
+        role:
+          member.id === state.project?.owner_id
+            ? 'Owner'
+            : state.project?.lead_ids?.includes(member.id)
+              ? 'Lead'
+              : 'Member',
         skills: member.skills || '',
+        githubLogin: member.github_login || '',
         capacityPerDay: member.capacity_hours_per_day,
         focus: member.skills || 'No skills set',
         color: colors[index % colors.length],
       }));
     }
+    // Leads only: what is connected, never the secrets.
+    state.integrations = isLead() ? await get('/integrations') : null;
+    // The server's record, so every teammate sees the same feed.
+    state.activities = (await get('/activity')) || state.activities;
     state.memories = (await get('/memories')) || state.memories;
     state.journal = (await get('/work-entries')) || state.journal;
     const sprints = await get('/sprints');
@@ -79,6 +89,8 @@ export const syncProjectFromApi = async () => {
         assignee: issue.assignee_id,
         blockedBy: issue.blocked_by || [],
         version: issue.version,
+        completedOn: issue.completed_on,
+        number: issue.number,
       }));
       state.summary = null;
       state.narrative = null;
@@ -109,8 +121,14 @@ export const syncProjectsFromApi = async () => {
     if (!response.ok) return;
     const projects = await response.json();
     state.projects = projects;
-    if (!state.project && projects.length) state.project = projects[0];
+    // The open project is replaced by the server's copy too. Keeping the one
+    // from when it was opened meant a new role, owner or timezone set by
+    // someone else never showed until the project was switched.
+    const fresh = projects.find((project) => project.id === state.project?.id);
+    if (fresh) state.project = fresh;
+    else if (!state.project && projects.length) state.project = projects[0];
     persist();
+    if (fresh) announce();
   } catch {
     /* Local project list remains available when the API is offline. */
   }

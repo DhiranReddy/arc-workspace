@@ -1,4 +1,16 @@
 // Presentation helpers with no knowledge of the workspace.
+
+/**
+ * A day as YYYY-MM-DD where the person is.
+ *
+ * toISOString() gives the UTC date, which is yesterday or tomorrow for part of
+ * every day in most of the world: the calendar marked the wrong "today", and a
+ * sprint could read as finished in the evening before it had.
+ */
+export const localDay = (at = new Date()) => {
+  const shifted = new Date(at.getTime() - at.getTimezoneOffset() * 60000);
+  return shifted.toISOString().slice(0, 10);
+};
 export const uid = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 export const initials = (name) =>
   name

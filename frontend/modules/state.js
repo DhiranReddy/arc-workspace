@@ -1,4 +1,4 @@
-import { uid } from './format.js';
+import { localDay } from './format.js';
 import { storage } from './storage.js';
 
 // The workspace model: what is on screen, how it is cached, and the reads
@@ -27,7 +27,7 @@ export const state = {
   view: storage('view', 'overview'),
   setupDismissed: storage('setupDismissed', false),
   // The month the calendar is showing, as YYYY-MM.
-  month: storage('month', new Date().toISOString().slice(0, 7)),
+  month: storage('month', localDay().slice(0, 7)),
   year: 2026,
   issueQuery: '',
   issueAssignee: 'all',
@@ -39,10 +39,18 @@ export const state = {
   memoryTab: 'journal',
   // The day being written up, kept while several things are added for it.
   journalDay: '',
+  journalShared: true,
   review: null,
   reviewPeriod: '',
   reviewMember: '',
   reviewing: false,
+  goals: [],
+  integrations: null,
+  githubSetup: null,
+  importPreview: null,
+  importCsv: '',
+  savedReviews: [],
+  dismissedSuggestions: storage('dismissedSuggestions', []),
   memoryKind: 'all',
   memoryQuery: '',
   memoryThread: [],
@@ -77,6 +85,7 @@ export const persist = () => {
     'plan',
     'memories',
     'journal',
+    'dismissedSuggestions',
     'view',
     'setupDismissed',
     'month',
@@ -85,15 +94,15 @@ export const persist = () => {
   if (state.token) localStorage.setItem('aas_token', state.token);
   else localStorage.removeItem('aas_token');
 };
-export const record = (message, tone = 'neutral') => {
-  state.activities.unshift({ id: uid('activity'), message, tone, at: new Date().toISOString() });
-  state.activities = state.activities.slice(0, 30);
-  persist();
-};
+/** The project owner: the one who hands out roles and can hand the project over. */
+export const isOwner = () => Boolean(state.user && state.project?.owner_id === state.user.id);
+/** A lead manages the team: settings, invitations, and anyone's review. */
+export const isLead = () =>
+  isOwner() || Boolean(state.user && state.project?.lead_ids?.includes(state.user.id));
 /** Where a sprint sits relative to today. */
 export const sprintStatus = (start, end, closedAt = null) => {
   if (closedAt) return 'Closed';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   if (end && end < today) return 'Complete';
   if (start && start > today) return 'Planned';
   return 'Current';

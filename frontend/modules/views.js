@@ -1,5 +1,5 @@
-import { activeSprint, hoursFor, memberStats, pointsFor, state } from './state.js';
-import { html, initials } from './format.js';
+import { activeSprint, hoursFor, isLead, isOwner, memberStats, pointsFor, state } from './state.js';
+import { html, initials, localDay } from './format.js';
 import { setupPending, setupSteps } from './setup.js';
 
 // Every export here returns an HTML string and touches nothing else.
@@ -9,26 +9,59 @@ export const authTemplate = (mode) => {
   const signup = mode === 'signup';
   return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${signup ? 'Start a workspace' : 'Welcome back'}</p><h2>${signup ? 'Create your account.' : 'Sign in to your sprint.'}</h2><p class="hint">${signup ? 'Set up your team rhythm in less than a minute.' : 'Your team has work to do. Let’s see where it stands.'}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${signup ? '<label>Full name<input name="name" required placeholder="Alex Morgan" /></label>' : ''}<label>Work email<input name="email" type="email" required placeholder="you@company.com" /></label><label>Password<input name="password" type="password" required placeholder="••••••••" /></label><p class="auth-error" id="auth-error"></p><button class="auth-submit" type="submit">${signup ? 'Create workspace' : 'Sign in'} <span>↗</span></button></form><p class="auth-switch">${signup ? 'Already have an account?' : 'New to AI Auto Scrum?'} <button type="button" data-auth="${signup ? 'signin' : 'signup'}">${signup ? 'Sign in' : 'Create an account'}</button></p></div></section></div>`;
 };
+/**
+ * Stroke icons, drawn inline.
+ *
+ * The sidebar used unicode glyphs (◈ ☰ ◷ ▤ ✦), which arrive at whatever weight
+ * and size a font decides and never line up with each other. These are one set,
+ * one stroke width, sized by font-size and coloured by currentColor.
+ */
+const PATHS = {
+  overview: '<path d="M3 9.5 10 4l7 5.5V16a1 1 0 0 1-1 1h-3v-4H7v4H4a1 1 0 0 1-1-1z"/>',
+  work: '<rect x="3" y="4" width="4.5" height="12" rx="1.2"/><rect x="8.75" y="4" width="4.5" height="8" rx="1.2"/><rect x="14.5" y="4" width="2.5" height="12" rx="1.2"/>',
+  standup: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4.2l2.8 1.8"/>',
+  backlog: '<path d="M4 5.5h12M4 10h12M4 14.5h7"/>',
+  plan: '<path d="M10 3.2 11.8 8l4.8 1.8-4.8 1.8L10 16.4 8.2 11.6 3.4 9.8 8.2 8z"/>',
+  memory: '<path d="M10 3.2 16.2 10 10 16.8 3.8 10z"/>',
+  analytics: '<path d="M4 15.5V9m4 6.5V5m4 10.5v-4.5m4 4.5V7.5"/>',
+  sprints: '<rect x="3.5" y="4.5" width="13" height="11" rx="2"/><path d="M3.5 8.5h13"/>',
+  calendar:
+    '<rect x="3.5" y="4.5" width="13" height="12" rx="2"/><path d="M3.5 8.5h13M7 3v3M13 3v3"/>',
+  team: '<circle cx="7.5" cy="8" r="2.6"/><path d="M3 16a4.6 4.6 0 0 1 9 0"/><path d="M13.2 6.2a2.4 2.4 0 0 1 0 4.4M14 16a4.4 4.4 0 0 0-1.4-3.2"/>',
+  search: '<circle cx="9" cy="9" r="5.2"/><path d="m13 13 3.4 3.4"/>',
+  plus: '<path d="M10 4.5v11M4.5 10h11"/>',
+  arrow: '<path d="M4.5 10h11M11 5.5l4.5 4.5L11 14.5"/>',
+  external: '<path d="M7 4.5h8.5V13M15.5 4.5 7.5 12.5"/><path d="M12 15.5H4.5V8"/>',
+  chevron: '<path d="m6 8.5 4 4 4-4"/>',
+};
+
+export const icon = (name, size = 18) =>
+  `<svg class="icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ''}</svg>`;
+
 export const appTemplate = () =>
-  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette"><span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs ↗</a></nav><button class="user-chip" id="logout">${initials(state.user.name)} · ${html(state.user.name.split(' ')[0])}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch">${html(state.project?.name || 'Set up project')}<span>⌄</span></button>${[
-    ['overview', '◈', 'Overview'],
-    ['work', '☰', 'Board'],
-    ['standup', '◷', 'Standup'],
-    ['backlog', '▤', 'Backlog'],
-    ['plan', '✦', 'Plan sprint'],
-    ['memory', '◇', 'Memory'],
-    ['analytics', '◐', 'Analytics'],
-    ['sprints', '⧉', 'Sprints'],
-    ['calendar', '▦', 'Calendar'],
-    ['team', '◎', 'Team'],
+  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs${icon('external', 13)}</a></nav><button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
+    ['overview', 'Overview'],
+    ['work', 'Board'],
+    ['standup', 'Standup'],
+    ['backlog', 'Backlog'],
+    ['plan', 'Plan sprint'],
+    ['memory', 'Memory'],
+    ['analytics', 'Analytics'],
+    ['sprints', 'Sprints'],
+    ['calendar', 'Calendar'],
+    ['team', 'Team'],
   ]
     .map(
-      ([id, icon, label]) =>
-        `<button class="side-link ${state.view === id ? 'active' : ''}" data-view="${id}"><span>${icon}</span>${label}</button>`,
+      ([id, label]) =>
+        `<button class="side-link ${state.view === id ? 'active' : ''}" data-view="${id}">${icon(id)}<span class="side-label">${label}</span>${
+          id === 'memory' && unwrittenDays().length
+            ? '<i class="nav-dot" title="Your journal is missing recent days"></i>'
+            : ''
+        }</button>`,
     )
     .join(
       '',
-    )}<div class="side-bottom"><p>${state.invites.length ? `${state.invites.length} invitation${state.invites.length > 1 ? 's' : ''} waiting to send.` : 'Add teammates to plan against their real capacity.'}</p><button id="invite-side">+ Invite teammate</button></div></aside><main class="content">${viewTemplate()}</main></div></div>`;
+    )}<div class="side-bottom"><p>${state.invites.length ? `${state.invites.length} invitation${state.invites.length > 1 ? 's' : ''} waiting to send.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><main class="content">${viewTemplate()}</main></div></div>`;
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
@@ -70,8 +103,11 @@ export const head = (label, title, copy, action = '') =>
   `<div class="page-head"><div><p class="eyebrow">${label}</p><h1>${title}</h1><p class="subhead">${copy}</p></div>${action}</div>`;
 export const stats = () => {
   const sprint = activeSprint();
-  const points = pointsFor(sprint.id);
-  const hours = hoursFor(sprint.id);
+  // The server's numbers, which the burndown, analytics and reviews all use.
+  // These were counted from work-log points here, so a team that logs hours
+  // without points -- most of them -- read "0% complete" beside a full board.
+  const points = state.summary?.completed_story_points ?? pointsFor(sprint.id);
+  const hours = state.summary?.total_hours_worked ?? hoursFor(sprint.id);
   const capacity = state.members.reduce((sum, member) => sum + memberStats(member).available, 0);
   const scoped = state.summary?.scoped_story_points ?? 0;
   const tile = (value, label, note) =>
@@ -108,7 +144,11 @@ export const activityPanel = () =>
       .slice(0, 6)
       .map(
         (activity) =>
-          `<div class="activity-item"><i class="activity-dot ${activity.tone}"></i><span>${html(activity.message)}</span><time>${new Date(activity.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>`,
+          `<div class="activity-item"><i class="activity-dot ${activity.tone}"></i><span>${html(activity.message)}</span><time>${
+            localDay(new Date(activity.at)) === localDay()
+              ? new Date(activity.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : new Date(activity.at).toLocaleDateString([], { day: 'numeric', month: 'short' })
+          }</time></div>`,
       )
       .join('') || '<p class="subhead">Your team activity will appear here.</p>'
   }</div></section>`;
@@ -116,7 +156,9 @@ export const teamPanel = () =>
   `<section><div class="section-title"><h2>Team capacity</h2><a href="#" data-view="team">View team →</a></div><div class="members">${state.members
     .map((member) => {
       const m = memberStats(member);
-      return `<div class="member"><div class="person"><i class="avatar">${initials(m.name)}</i>${html(m.name)}</div><small>${html(m.focus)}</small><div class="meter"><i style="width:${Math.min(100, m.utilization)}%"></i></div><span>${m.points} pts</span></div>`;
+      // Hours and utilisation beside the bar: a bar alone says "some" and
+      // leaves the reader to guess what it is a share of.
+      return `<div class="member"><div class="person"><i class="avatar">${initials(m.name)}</i>${html(m.name)}</div><small>${html(m.focus)}</small><div class="meter${m.utilization > 100 ? ' over' : ''}"><i style="width:${Math.min(100, m.utilization)}%"></i></div><span class="member-load">${Math.round(m.hours)}h<small> of ${Math.round(m.available)}h</small></span><span>${m.points} pts</span></div>`;
     })
     .join('')}</div></section>`;
 export const sprintPanel = () =>
@@ -149,8 +191,8 @@ const velocityChart = (rows) => {
       .map((row, index) => {
         const left = pad.left + band * index + (band - barWidth * 2 - 4) / 2;
         return `<g>
-          <rect class="bar-committed" x="${left}" y="${y(row.committed)}" width="${barWidth}" height="${Math.max(1, base - y(row.committed))}" rx="2"><title>${html(row.name)}: ${row.committed} committed</title></rect>
-          <rect class="bar-delivered" x="${left + barWidth + 4}" y="${y(row.delivered)}" width="${barWidth}" height="${Math.max(1, base - y(row.delivered))}" rx="2"><title>${html(row.name)}: ${row.delivered} delivered</title></rect>
+          <rect class="bar-committed" x="${left}" y="${y(row.committed)}" width="${barWidth}" height="${Math.max(1, base - y(row.committed))}" rx="3"><title>${html(row.name)}: ${row.committed} committed</title></rect>
+          <rect class="bar-delivered" x="${left + barWidth + 4}" y="${y(row.delivered)}" width="${barWidth}" height="${Math.max(1, base - y(row.delivered))}" rx="3"><title>${html(row.name)}: ${row.delivered} delivered</title></rect>
           <text class="tick" x="${left + barWidth + 2}" y="${height - 12}">${html(row.short)}</text>
         </g>`;
       })
@@ -195,13 +237,17 @@ export const analytics = () => {
   const deliveredPoints = rows.reduce((sum, row) => sum + row.delivered, 0);
   const perPoint = deliveredPoints ? (hours / deliveredPoints).toFixed(1) : '—';
 
-  const byPerson = state.members
-    .map((member) => ({
-      name: member.name,
-      hours: state.logs
-        .filter((log) => log.memberId === member.id)
-        .reduce((sum, log) => sum + Number(log.hours || 0), 0),
-    }))
+  // Grouped from the logs, not from who is on the team today: hours worked by
+  // someone who has since left were dropping out of these bars while still
+  // counting in the total above them.
+  const names = new Map(state.members.map((member) => [member.id, member.name]));
+  const totals = new Map();
+  for (const log of state.logs) {
+    const key = names.has(log.memberId) ? log.memberId : 'former';
+    totals.set(key, (totals.get(key) || 0) + Number(log.hours || 0));
+  }
+  const byPerson = [...totals]
+    .map(([key, worked]) => ({ name: names.get(key) || 'Former teammates', hours: worked }))
     .sort((a, b) => b.hours - a.hours);
   const peak = Math.max(...byPerson.map((row) => row.hours), 1);
 
@@ -308,7 +354,7 @@ export const calendar = () => {
   const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const sprint = activeSprint();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
 
   const byMember = new Map(state.members.map((member) => [member.id, member]));
   const leaveOn = (date) =>
@@ -328,8 +374,9 @@ export const calendar = () => {
       .slice(0, 3)
       .map((leave) => {
         const person = byMember.get(leave.member_id);
-        const name = person ? person.name : 'Teammate';
-        return `<i class="cal-away" title="${html(name)} — ${html(leave.reason || 'Leave')}">${initials(name)}</i>`;
+        const name = leave.member_id ? person?.name || 'Teammate' : 'Everyone';
+        const label = `${name} — ${leave.reason || 'Leave'}${leave.half_day ? ' (half day)' : ''}`;
+        return `<i class="cal-away${leave.member_id ? '' : ' team'}" title="${html(label)}">${leave.member_id ? initials(name) : 'All'}</i>`;
       })
       .join('');
     const classes = [
@@ -360,8 +407,8 @@ export const calendar = () => {
           ? leave.start_date
           : `${leave.start_date} → ${leave.end_date}`;
       return `<div class="leave-row">
-        <span class="person"><i class="avatar">${initials(person ? person.name : '?')}</i>${html(person ? person.name : 'Teammate')}</span>
-        <span>${html(span)}</span>
+        <span class="person"><i class="avatar">${leave.member_id ? initials(person ? person.name : '?') : 'All'}</i>${html(leave.member_id ? person?.name || 'Teammate' : 'Everyone')}</span>
+        <span>${html(span)}${leave.half_day ? ' · half day' : ''}</span>
         <span class="reason">${html(leave.reason || 'Leave')}</span>
         <button class="link-danger" data-remove-leave="${leave.id}" aria-label="Remove this leave">Remove</button>
       </div>`;
@@ -395,7 +442,7 @@ export const calendar = () => {
 
 export const team = () => {
   const away = (member) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const days = state.holidays
       .filter((leave) => leave.member_id === member.id && leave.end_date >= today)
       .map((leave) =>
@@ -409,9 +456,14 @@ export const team = () => {
     .map((member) => {
       const stats = memberStats(member);
       return `<div class="team-row" data-member="${member.id}">
-        <div class="person"><i class="avatar">${initials(member.name)}</i><span>${html(member.name)}<small>${html(member.role)}</small></span></div>
+        <div class="person"><i class="avatar">${initials(member.name)}</i><span>${html(member.name)}${
+          isOwner() && member.id !== state.project.owner_id
+            ? `<select class="role-select" data-role-member="${member.id}" aria-label="Role for ${html(member.name)}"><option value="member"${member.role === 'Lead' ? '' : ' selected'}>Member</option><option value="lead"${member.role === 'Lead' ? ' selected' : ''}>Lead</option></select>`
+            : `<small>${html(member.role)}</small>`
+        }</span></div>
         <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
         <label class="field wide"><span>Skills the planner matches on</span><input type="text" value="${html(member.skills || '')}" placeholder="React, Postgres, CI" data-field="skills" /></label>
+        <label class="field"><span>GitHub username</span><input type="text" value="${html(member.githubLogin || '')}" placeholder="gracehopper" data-field="github_login" /></label>
         <div class="team-meta">
           <span class="meter"><i style="width:${Math.min(100, stats.utilization)}%"></i></span>
           <small>${stats.utilization}% used · ${away(member)}</small>
@@ -420,11 +472,63 @@ export const team = () => {
       </div>`;
     })
     .join('');
-  return `${head('Team', 'People and capacity', 'Hours and skills are what the planner assigns against. Edit them here.', '<button class="button dark" id="invite-team">+ Invite teammate</button>')}
+  const current = state.project?.timezone || 'UTC';
+  // The saved zone is always offered. Browsers spell some zones the old way
+  // ("Asia/Calcutta"), and a saved "Asia/Kolkata" missing from the list left
+  // nothing selected -- so saving any other setting moved the team to UTC.
+  const zones = [
+    ...new Set([current, 'UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])]),
+  ].sort();
+  const settings = isLead()
+    ? `<section class="panel project-settings">
+      <div class="panel-head"><div><h2>Project settings</h2><p>“Today” for the standup, the burndown, reviews and when a story was finished is the date in this timezone.</p></div></div>
+      <form id="project-settings" class="board-tools">
+        <label>Timezone<select id="project-timezone">${zones
+          .map((zone) => `<option${zone === current ? ' selected' : ''}>${html(zone)}</option>`)
+          .join('')}</select></label>
+        <label>Post standup to Slack at<input type="time" id="standup-time" value="${html(state.project?.standup_post_time || '')}" /></label>
+        <label>Remind about journals at<input type="time" id="reminder-time" value="${html(state.project?.journal_reminder_time || '')}" /></label>
+        <button class="button dark" type="submit">Save settings</button>
+      </form>
+      <p class="muted-note">Weekdays only, in the timezone above. Leave a time empty to turn it off. Reminders go to whoever has written nothing that day and is not away.</p>
+      <div class="board-tools slack-tools">
+        ${
+          state.integrations?.github_connected
+            ? '<span class="pill">GitHub connected</span><button class="link-danger" id="github-disconnect" type="button">Disconnect</button>'
+            : '<button class="button" id="github-connect" type="button">Connect GitHub</button>'
+        }
+        ${
+          state.githubSetup
+            ? `<div class="github-setup"><p><b>Add this webhook to your repository</b>, for pull request events only. The secret is shown once.</p><code>${html(location.origin)}${html(state.githubSetup.webhook_path)}</code><code>${html(state.githubSetup.secret)}</code><p class="muted-note">A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12, in its title, body or branch) marks that story done.</p><button class="button" id="github-done" type="button">Done</button></div>`
+            : ''
+        }
+      </div>
+      <div class="board-tools slack-tools">
+        ${
+          state.integrations?.slack_connected
+            ? `<span class="pill">Slack connected</span><button class="button" id="slack-post" type="button">Post today’s standup now</button><button class="link-danger" id="slack-disconnect" type="button">Disconnect</button>`
+            : `<label>Slack webhook<input type="url" id="slack-webhook" placeholder="https://hooks.slack.com/services/…" /></label><button class="button" id="slack-connect" type="button">Connect Slack</button>`
+        }
+      </div>
+      ${
+        isOwner() && state.members.length > 1
+          ? `<div class="board-tools transfer-tools">
+        <label>Hand the project to<select id="transfer-to">${state.members
+          .filter((member) => member.id !== state.project.owner_id)
+          .map((member) => `<option value="${member.id}">${html(member.name)}</option>`)
+          .join('')}</select></label>
+        <button class="button" id="transfer-project" type="button">Hand over ownership</button>
+      </div>`
+          : ''
+      }
+    </section>`
+    : '';
+  return `${head('Team', 'People and capacity', 'Hours and skills are what the planner assigns against. Edit them here.', isLead() ? '<button class="button dark" id="invite-team">+ Invite teammate</button>' : '')}
     <div class="panel">
       <div class="panel-head"><div><h2>${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</h2><p>${state.invites.length} pending ${state.invites.length === 1 ? 'invitation' : 'invitations'}</p></div><button class="button outline" id="book-leave-team">+ Book leave</button></div>
       <div class="team-list">${rows || '<div class="chart-empty">Invite teammates to plan against their capacity.</div>'}</div>
-    </div>`;
+    </div>
+    ${settings}`;
 };
 
 const COLUMNS = [
@@ -438,17 +542,21 @@ const issueCard = (issue) => {
   const waiting = (issue.blockedBy || [])
     .map((id) => state.issues.find((item) => item.id === id))
     .filter((blocker) => blocker && blocker.status !== 'done');
-  return `<article class="issue-card${waiting.length ? ' blocked' : ''}" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
+  // The key a pull request names, so the board and GitHub talk about the same
+  // story. Stories made before numbering have none, and simply show none.
+  const key = issue.number ? `${state.project?.key || ''}-${issue.number}` : '';
+  return `<article class="issue-card${waiting.length ? ' blocked' : ''}${issue.status === 'done' ? ' done' : ''}" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
     ${waiting.length ? `<p class="blocked-flag" title="${html(waiting.map((b) => b.title).join(', '))}">Waiting on ${html(waiting[0].title)}${waiting.length > 1 ? ` +${waiting.length - 1}` : ''}</p>` : ''}
-    <div class="issue-type">${html(issue.type || 'story')}<span>${issue.points} pts</span></div>
+    <div class="issue-type"><span class="issue-key">${html(key || issue.type || 'story')}</span><span class="issue-points">${issue.points} pts</span></div>
     <h3>${html(issue.title)}</h3>
+    ${issue.description ? `<p class="issue-note">${html(issue.description.slice(0, 90))}${issue.description.length > 90 ? '…' : ''}</p>` : ''}
     <div class="issue-foot">
       ${
         owner
           ? `<i class="avatar" title="${html(owner.name)}">${initials(owner.name)}</i><small>${html(owner.name.split(' ')[0])}</small>`
           : '<i class="avatar none" title="Unassigned">–</i><small class="muted">Unassigned</small>'
       }
-      ${issue.description ? '<span class="has-note" title="Has a description">≡</span>' : ''}
+      ${issue.type && issue.type !== 'story' ? `<span class="issue-tag ${html(issue.type)}">${html(issue.type)}</span>` : ''}
     </div>
   </article>`;
 };
@@ -590,8 +698,8 @@ export const burndownChart = () => {
     return '<p class="chart-empty">A burndown appears once the sprint has working days and a commitment.</p>';
   }
   const width = 560;
-  const height = 200;
-  const pad = { top: 12, right: 12, bottom: 26, left: 32 };
+  const height = 168;
+  const pad = { top: 14, right: 14, bottom: 26, left: 34 };
   const ceiling = Math.max(...series.map((point) => point.ideal_remaining), 1);
   const x = (index) =>
     pad.left + (index * (width - pad.left - pad.right)) / Math.max(1, series.length - 1);
@@ -607,14 +715,33 @@ export const burndownChart = () => {
   const last = elapsed[elapsed.length - 1];
   const label = (day) => day.slice(5).replace('-', '/');
 
-  return `<svg class="burndown" viewBox="0 0 ${width} ${height}" role="img" aria-label="Sprint burndown: ${
+  const area =
+    path((point) => point.actual_remaining) &&
+    `${path((point) => point.actual_remaining)} L${x(elapsed.length - 1)} ${y(0)} L${x(0)} ${y(0)} Z`;
+  // Four lines across, so a reader can place a point without tracing to the axis.
+  const grid = [0, 0.25, 0.5, 0.75, 1].map((share) => y(ceiling * share));
+
+  return `<svg class="burndown" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Sprint burndown: ${
     last ? `${last.actual_remaining} points remaining` : 'not started'
   }">
-    <line class="axis" x1="${pad.left}" y1="${y(0)}" x2="${width - pad.right}" y2="${y(0)}" />
+    <defs>
+      <linearGradient id="burndown-fill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.18" />
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
+      </linearGradient>
+    </defs>
+    ${grid.map((line) => `<line class="grid" x1="${pad.left}" y1="${line}" x2="${width - pad.right}" y2="${line}" />`).join('')}
     <text class="tick" x="${pad.left - 8}" y="${y(ceiling) + 4}">${Math.round(ceiling)}</text>
+    <text class="tick" x="${pad.left - 8}" y="${y(ceiling / 2) + 4}">${Math.round(ceiling / 2)}</text>
     <text class="tick" x="${pad.left - 8}" y="${y(0) + 4}">0</text>
     <path class="ideal" d="${path((point) => point.ideal_remaining)}" />
+    ${area ? `<path class="area" d="${area}" fill="url(#burndown-fill)" />` : ''}
     <path class="actual" d="${path((point) => point.actual_remaining)}" />
+    ${
+      last
+        ? `<circle class="dot today" cx="${x(elapsed.length - 1)}" cy="${y(last.actual_remaining)}" r="4.5" />`
+        : ''
+    }
     ${elapsed
       .map(
         (point, index) =>
@@ -639,7 +766,7 @@ export const insightPanel = () => {
   const signals = (narrative.signals || [])
     .map(
       (signal) =>
-        `<li class="signal ${signal.level}"><b>${signal.level}</b><span>${html(signal.message)}${
+        `<li class="signal ${signal.level}"><b aria-hidden="true"></b><span class="sr-only">${signal.level}: </span><span>${html(signal.message)}${
           // The one signal with a fix the product can propose in a click.
           signal.code === 'over_assigned'
             ? ' <button type="button" data-rebalance>Rebalance the sprint</button>'
@@ -790,7 +917,24 @@ export const backlog = () => {
     )
     .join('');
 
-  return `${head('Backlog', 'Work waiting to be scheduled', `${state.backlog.length} ${state.backlog.length === 1 ? 'story' : 'stories'}, ${points} points collected.`, `<button class="button" id="new-backlog-issue">+ Add story</button>${action}`)}
+  const preview = state.importPreview
+    ? `<section class="panel import-preview">
+      <div class="panel-head"><div><h2>${state.importPreview.rows.length} ${state.importPreview.rows.length === 1 ? 'story' : 'stories'} ready to import</h2><p>Nothing is written until you accept. They arrive in the backlog.</p></div></div>
+      ${state.importPreview.warnings.length ? `<ul class="review-record">${state.importPreview.warnings.map((warning) => `<li>${html(warning)}</li>`).join('')}</ul>` : ''}
+      <ul class="review-record">${state.importPreview.rows
+        .slice(0, 12)
+        .map(
+          (row) =>
+            `<li>${html(row.title)} <small>${row.story_points} pts · ${html(row.issue_type)}${row.assignee_name ? ` · ${html(row.assignee_name)}` : ''}</small></li>`,
+        )
+        .join(
+          '',
+        )}${state.importPreview.rows.length > 12 ? `<li class="muted-note">and ${state.importPreview.rows.length - 12} more</li>` : ''}</ul>
+      <div class="plan-actions">${state.importPreview.rows.length ? '<button class="button dark" id="import-accept">Import them</button>' : ''}<button class="button" id="import-cancel">Cancel</button></div>
+    </section>`
+    : '';
+  return `${head('Backlog', 'Work waiting to be scheduled', `${state.backlog.length} ${state.backlog.length === 1 ? 'story' : 'stories'}, ${points} points collected.`, `<button class="button" id="new-backlog-issue">+ Add story</button>${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
+    ${preview}
     ${
       rows
         ? `<div class="backlog-list">${rows}</div>`
@@ -800,11 +944,43 @@ export const backlog = () => {
 
 const MEMORY_KINDS = ['fact', 'decision', 'preference', 'event'];
 
-/** Today as YYYY-MM-DD where the person is, not in UTC. */
-export const localDay = (at = new Date()) => {
-  const shifted = new Date(at.getTime() - at.getTimezoneOffset() * 60000);
-  return shifted.toISOString().slice(0, 10);
+/**
+ * Recent working days with nothing in your journal, oldest first.
+ *
+ * Looks back over the last three weekdays before today -- today is not over --
+ * and skips days you were on leave and days before your first entry, so
+ * someone who has just started is not greeted with a list of failures.
+ */
+export const unwrittenDays = (
+  journal = state.journal,
+  holidays = state.holidays,
+  memberId = state.user?.id,
+  today = localDay(),
+) => {
+  const written = new Set(journal.map((entry) => entry.day));
+  if (!written.size) return [];
+  const first = [...written].sort()[0];
+  const [year, month, day] = today.split('-').map(Number);
+  const missing = [];
+  for (let back = 1, weekdays = 0; weekdays < 3 && back <= 7; back += 1) {
+    const date = new Date(year, month - 1, day - back);
+    if (date.getDay() === 0 || date.getDay() === 6) continue;
+    weekdays += 1;
+    const iso = localDay(date);
+    const away = holidays.some(
+      (leave) => leave.member_id === memberId && leave.start_date <= iso && iso <= leave.end_date,
+    );
+    if (iso >= first && !written.has(iso) && !away) missing.unshift(iso);
+  }
+  return missing;
 };
+
+// "Mon 14 Sep": short enough to list several in one sentence without the
+// commas inside a longer date blurring into the commas between dates.
+const shortDay = (day) =>
+  new Date(`${day}T00:00:00`)
+    .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+    .replace(',', '');
 
 const dayLabel = (day) =>
   new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {
@@ -820,13 +996,18 @@ export const periodOptions = (now = new Date()) => {
   const quarter = Math.floor(now.getMonth() / 3) + 1;
   const half = now.getMonth() < 6 ? 1 : 2;
   const soFar = (back) => (back === 0 ? ' (so far)' : '');
+  // The next quarter is offered so its goals can be set before it starts.
   return [
     [
       'Quarter',
-      [0, 1, 2, 3].map((back) => {
-        const index = quarter - back + (quarter - back < 1 ? 4 : 0);
-        const inYear = year - (quarter - back < 1 ? 1 : 0);
-        return [`${inYear}-Q${index}`, `Q${index} ${inYear}${soFar(back)}`];
+      [-1, 0, 1, 2, 3].map((back) => {
+        const raw = quarter - back;
+        const index = raw < 1 ? raw + 4 : raw > 4 ? raw - 4 : raw;
+        const inYear = year - (raw < 1 ? 1 : 0) + (raw > 4 ? 1 : 0);
+        return [
+          `${inYear}-Q${index}`,
+          `Q${index} ${inYear}${back === -1 ? ' (next)' : soFar(back)}`,
+        ];
       }),
     ],
     [
@@ -843,22 +1024,37 @@ export const periodOptions = (now = new Date()) => {
 
 /** A review as plain text, to paste into one-to-one notes. */
 export const reviewAsText = (review) =>
-  [
-    `${review.member_name}, ${review.period} (${review.start} to ${review.end})`,
-    '',
-    review.summary,
-    review.developer && `\nAs a developer: ${review.developer}`,
-    review.team_player && `As a team player: ${review.team_player}`,
-    review.highlights.length &&
-      `\nHighlights:\n${review.highlights.map((h) => `- ${h}`).join('\n')}`,
-    `\nCounted: ${review.entries_logged} journal entries on ${review.days_logged} of ${review.working_days} working days; ${review.stories_completed} stories finished (${review.points_completed} points); ${review.hours_logged} hours logged; ${review.leave_days} days of leave.`,
-    review.completed_titles.length &&
-      `\nStories finished:\n${review.completed_titles.map((t) => `- ${t}`).join('\n')}`,
-    review.entries.length &&
-      `\nJournal:\n${review.entries.map((e) => `${e.day}  ${e.text}`).join('\n')}`,
-  ]
-    .filter((line) => line || line === '')
-    .join('\n');
+  review.people
+    ? [
+        `Whole team, ${review.period} (${review.start} to ${review.end})`,
+        '',
+        review.summary,
+        review.delivery && `\nDelivery: ${review.delivery}`,
+        review.collaboration && `Working together: ${review.collaboration}`,
+        review.highlights.length &&
+          `\nHighlights:\n${review.highlights.map((h) => `- ${h}`).join('\n')}`,
+        review.sprints.length &&
+          `\nSprints:\n${review.sprints.map((s) => `- ${s.name}: ${s.delivered} of ${s.committed} points`).join('\n')}`,
+        `\nPeople:\n${review.people.map((p) => `- ${p.member_name}: ${p.entries_logged} entries on ${p.days_logged} of ${p.working_days} working days, ${p.stories_completed} stories (${p.points_completed} points), ${p.hours_logged}h`).join('\n')}`,
+      ]
+        .filter((line) => line || line === '')
+        .join('\n')
+    : [
+        `${review.member_name}, ${review.period} (${review.start} to ${review.end})`,
+        '',
+        review.summary,
+        review.developer && `\nAs a developer: ${review.developer}`,
+        review.team_player && `As a team player: ${review.team_player}`,
+        review.highlights.length &&
+          `\nHighlights:\n${review.highlights.map((h) => `- ${h}`).join('\n')}`,
+        `\nCounted: ${review.entries_logged} journal entries on ${review.days_logged} of ${review.working_days} working days; ${review.stories_completed} stories finished (${review.points_completed} points); ${review.hours_logged} hours logged; ${review.leave_days} days of leave.`,
+        review.completed_titles.length &&
+          `\nStories finished:\n${review.completed_titles.map((t) => `- ${t}`).join('\n')}`,
+        review.entries.length &&
+          `\nJournal:\n${review.entries.map((e) => `${e.day}  ${e.text}`).join('\n')}`,
+      ]
+        .filter((line) => line || line === '')
+        .join('\n');
 
 /**
  * The daily journal: what you got done, a line each.
@@ -866,8 +1062,40 @@ export const reviewAsText = (review) =>
  * Private to its writer and the project lead. The point is that nothing done
  * in March is forgotten by the time a one-to-one asks about it in June.
  */
+/**
+ * Stories you finished lately that your journal does not mention yet.
+ *
+ * The board already knows about them, so offering them costs a click instead
+ * of retyping. Dismissed ones stay dismissed on this device.
+ */
+export const journalSuggestions = (
+  issues = state.issues,
+  journal = state.journal,
+  dismissed = state.dismissedSuggestions,
+  memberId = state.user?.id,
+  today = localDay(),
+) => {
+  const [year, month, day] = today.split('-').map(Number);
+  const since = localDay(new Date(year, month - 1, day - 7));
+  return issues.filter(
+    (issue) =>
+      issue.assignee === memberId &&
+      issue.status === 'done' &&
+      issue.completedOn &&
+      issue.completedOn >= since &&
+      !dismissed.includes(issue.id) &&
+      !journal.some(
+        (entry) =>
+          entry.day === issue.completedOn &&
+          entry.text.toLowerCase().includes(issue.title.toLowerCase()),
+      ),
+  );
+};
+
 const journal = (tabs) => {
   const today = localDay();
+  const missing = unwrittenDays();
+  const suggestions = journalSuggestions();
   const days = [];
   for (const entry of state.journal) {
     const last = days.at(-1);
@@ -877,13 +1105,36 @@ const journal = (tabs) => {
   return `${head(
     'Work memory',
     'What you got done',
-    'A line for each thing you did. Your reviews are written from this, and only you and the project lead can read it.',
+    'A line for each thing you did. Your reviews are written from it and stay between you and the project lead; lines you share also appear in the team’s standup.',
   )}
   ${tabs}
+  ${
+    missing.length
+      ? `<div class="journal-nudge"><p>Nothing written for ${html(
+          missing.map(shortDay).join(missing.length === 2 ? ' or ' : ', '),
+        )} yet.</p>${missing
+          .map(
+            (day) =>
+              `<button type="button" class="button" data-journal-day="${day}">Write up ${html(shortDay(day))}</button>`,
+          )
+          .join('')}</div>`
+      : ''
+  }
+  ${
+    suggestions.length
+      ? `<section class="panel journal-suggestions"><p class="standup-label">Finished on the board, not in your journal yet</p><ul>${suggestions
+          .map(
+            (issue) =>
+              `<li><span>${html(issue.title)}<small>${html(shortDay(issue.completedOn))}</small></span><button type="button" class="button" data-suggest-add="${issue.id}">Add</button><button type="button" class="link-danger" data-suggest-dismiss="${issue.id}">Dismiss</button></li>`,
+          )
+          .join('')}</ul></section>`
+      : ''
+  }
   <section class="panel journal-panel">
     <form id="journal-form" class="journal-form">
       <label class="journal-day-field">Day<input type="date" id="journal-day" value="${state.journalDay || today}" max="${today}" required /></label>
       <textarea id="journal-text" rows="5" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR&#10;Paired with Ada on the search index"></textarea>
+      <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Show these in the team’s standup</label>
       <div class="plan-actions"><button class="button dark" type="submit">Add to journal <span>↗</span></button><span class="spacer">Each line becomes its own entry.</span></div>
     </form>
   </section>
@@ -896,7 +1147,7 @@ const journal = (tabs) => {
           <ul>${entries
             .map(
               (entry) =>
-                `<li><span>${html(entry.text)}</span><button class="link-danger" data-unlog="${entry.id}" aria-label="Remove: ${html(entry.text)}">Remove</button></li>`,
+                `<li><span>${html(entry.text)}${entry.shared === false ? ' <small class="pill">private</small>' : ''}</span><button class="link-danger" data-unlog="${entry.id}" aria-label="Remove: ${html(entry.text)}">Remove</button></li>`,
             )
             .join('')}</ul>
         </section>`,
@@ -906,21 +1157,79 @@ const journal = (tabs) => {
   }`;
 };
 
+/** The whole team's period: totals, sprints, remarks, and everyone's counts. */
+const teamReview = (review) => {
+  const tile = (value, label, note) =>
+    `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
+  const delivered = review.sprints.reduce((sum, sprint) => sum + sprint.delivered, 0);
+  const committed = review.sprints.reduce((sum, sprint) => sum + sprint.committed, 0);
+  const written = review.generated_by !== 'rules';
+  return `<div class="stats">${[
+    tile(review.stories_completed, 'Stories finished', `${review.points_completed} points`),
+    tile(
+      review.sprints.length,
+      review.sprints.length === 1 ? 'Sprint ended' : 'Sprints ended',
+      committed ? `${delivered} of ${committed} points delivered` : 'none in this period',
+    ),
+    tile(`${review.hours_logged}h`, 'Hours logged', 'against sprints'),
+    tile(review.people.length, 'People', 'counted below, never ranked'),
+  ].join('')}</div>
+  <section class="panel review-panel">
+    <p class="eyebrow">Whole team · ${html(review.period)} · ${html(review.start)} to ${html(review.end)}</p>
+    <h2>Summary</h2>
+    <p>${html(review.summary)}</p>
+    ${
+      written
+        ? `<div class="review-columns">
+        <div><h3>Delivery</h3><p>${html(review.delivery)}</p></div>
+        <div><h3>Working together</h3><p>${html(review.collaboration)}</p></div>
+      </div>
+      ${review.highlights.length ? `<h3>Highlights</h3><ul class="review-highlights">${review.highlights.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}`
+        : ''
+    }
+    <div class="plan-actions">
+      <button class="button" id="copy-review">Copy as text</button>
+      <span class="spacer">${
+        written
+          ? `Written by ${html(review.generated_by)} from every journal, story and sprint in the period.`
+          : 'Written remarks need a model to be configured. Everything counted is below.'
+      }</span>
+    </div>
+  </section>
+  ${
+    review.sprints.length
+      ? `<div class="section-title" style="margin-top:var(--s6)"><h2>Sprints that ended</h2></div><ul class="review-record">${review.sprints.map((sprint) => `<li>${html(sprint.name)}: ${sprint.delivered} of ${sprint.committed} points</li>`).join('')}</ul>`
+      : ''
+  }
+  <div class="section-title" style="margin-top:var(--s6)"><h2>Everyone’s record</h2></div>
+  <div class="table-scroll"><table class="review-table">
+    <thead><tr><th>Person</th><th>Journal entries</th><th>Days written</th><th>Leave</th><th>Stories</th><th>Points</th><th>Hours</th></tr></thead>
+    <tbody>${review.people
+      .map(
+        (person) =>
+          `<tr><td>${html(person.member_name)}</td><td>${person.entries_logged}</td><td>${person.days_logged} of ${person.working_days}</td><td>${person.leave_days}</td><td>${person.stories_completed}</td><td>${person.points_completed}</td><td>${person.hours_logged}</td></tr>`,
+      )
+      .join('')}</tbody>
+  </table></div>
+  <p class="muted-note">In the order people joined. Open someone’s own review for what they did.</p>`;
+};
+
 /**
  * Quarter, half and year reviews, written from the journal and the board.
  *
  * A lead can open anyone's; everyone else only their own.
  */
 const reviews = (tabs) => {
-  const lead = state.project?.owner_id === state.user?.id;
+  const lead = isLead();
   const groups = periodOptions();
-  const period = state.reviewPeriod || groups[0][1][0][0];
+  // The quarter so far, not the next one listed above it.
+  const period = state.reviewPeriod || groups[0][1][1][0];
   const member = state.reviewMember || state.user?.id;
   const review = state.review;
   const controls = `<div class="board-tools review-tools">
     ${
       lead
-        ? `<label>Person<select id="review-member">${state.members
+        ? `<label>Person<select id="review-member"><option value="team"${member === 'team' ? ' selected' : ''}>Whole team</option>${state.members
             .map(
               (person) =>
                 `<option value="${person.id}"${person.id === member ? ' selected' : ''}>${html(person.name)}</option>`,
@@ -949,9 +1258,51 @@ const reviews = (tabs) => {
       ? 'A quarter, half or year of anyone’s work, for a one-to-one. Written from their journal, the stories they finished, their hours and their leave.'
       : 'A quarter, half or year of your work, for your one-to-one. Only you and the project lead can open it.',
   );
+  const person = member !== 'team';
+  const me = member === state.user?.id;
+  const periodName = (value) =>
+    groups.flatMap(([, options]) => options).find(([key]) => key === value)?.[1] || value;
+  const goals = state.goals.filter((goal) => goal.period === period);
+  const goalsPanel = person
+    ? `<section class="panel goals-panel">
+      <div class="panel-head"><div><h2>Goals for ${html(periodName(period).replace(/ \((so far|next)\)$/, ''))}</h2><p>${me ? 'What you mean to do this period.' : 'What they mean to do this period.'} Reviews report what the record shows against each one.</p></div></div>
+      ${goals.length ? `<ul class="goal-list">${goals.map((goal) => `<li><span>${html(goal.text)}</span><button class="link-danger" data-drop-goal="${goal.id}" aria-label="Remove goal: ${html(goal.text)}">Remove</button></li>`).join('')}</ul>` : '<p class="muted-note">No goals set for this period.</p>'}
+      <form id="goal-form" class="memory-ask-form"><input id="goal-text" maxlength="280" autocomplete="off" aria-label="New goal" placeholder="Own the billing service end to end" /><button class="button" type="submit">Add goal</button></form>
+    </section>`
+    : '';
+  const past =
+    person && state.savedReviews.length
+      ? `<div class="past-reviews"><span class="standup-label">Saved reviews</span>${state.savedReviews
+          .map(
+            (saved) =>
+              `<button type="button" class="chip${saved.period === period && review ? ' active' : ''}" data-open-review="${saved.period}">${html(periodName(saved.period).replace(/ \((so far|next)\)$/, ''))}</button>`,
+          )
+          .join('')}</div>`
+      : '';
   if (!review) {
-    return `${intro}${tabs}${controls}<div class="chart-empty">Pick a period and write the review. Nothing is judged from the numbers alone.</div>`;
+    return `${intro}${tabs}${controls}${past}${goalsPanel}<div class="chart-empty">Pick a period and write the review. Nothing is judged from the numbers alone.</div>`;
   }
+  if (review.people) return `${intro}${tabs}${controls}${teamReview(review)}`;
+  const saved = state.savedReviews.find((item) => item.period === review.period);
+  const leadWrites = isLead() && !me;
+  const notes = saved
+    ? `<section class="panel review-notes">
+      <p class="eyebrow">Saved ${html(new Date(saved.saved_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))} for the one-to-one</p>
+      <div class="review-columns">
+        <div><h3>Self-review</h3>${
+          me
+            ? `<textarea id="self-review" rows="5" maxlength="4000" placeholder="How the period went for you, in your words.">${html(saved.self_review)}</textarea>`
+            : `<p>${html(saved.self_review) || '<span class="muted-note">Not written yet.</span>'}</p>`
+        }</div>
+        <div><h3>Lead’s comment</h3>${
+          leadWrites
+            ? `<textarea id="lead-comment" rows="5" maxlength="4000" placeholder="What you want to say about this period.">${html(saved.lead_comment)}</textarea>`
+            : `<p>${html(saved.lead_comment) || '<span class="muted-note">Not written yet.</span>'}</p>`
+        }</div>
+      </div>
+      ${me || leadWrites ? '<div class="plan-actions"><button class="button dark" id="save-review-notes">Save notes</button></div>' : ''}
+    </section>`
+    : '';
 
   const tile = (value, label, note) =>
     `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
@@ -964,7 +1315,7 @@ const reviews = (tabs) => {
   }
   const written = review.generated_by !== 'rules';
 
-  return `${intro}${tabs}${controls}
+  return `${intro}${tabs}${controls}${past}
   <div class="stats">${[
     tile(
       review.entries_logged,
@@ -988,8 +1339,14 @@ const reviews = (tabs) => {
       ${review.highlights.length ? `<h3>Highlights</h3><ul class="review-highlights">${review.highlights.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}`
         : ''
     }
+    ${
+      review.goals?.length
+        ? `<h3>Against the goals</h3><ul class="review-highlights">${review.goals.map((goal) => `<li>${html(goal.text)}</li>`).join('')}</ul>${review.against_goals ? `<p>${html(review.against_goals)}</p>` : ''}`
+        : ''
+    }
     <div class="plan-actions">
-      <button class="button" id="copy-review">Copy for a one-to-one</button>
+      <button class="button dark" id="save-review">${saved ? 'Update the saved review' : 'Save for the one-to-one'}</button>
+      <button class="button" id="copy-review">Copy as text</button>
       <span class="spacer">${
         written
           ? `Written by ${html(review.generated_by)} from the record below. Check it against the record before relying on it.`
@@ -997,6 +1354,8 @@ const reviews = (tabs) => {
       }</span>
     </div>
   </section>
+  ${notes}
+  ${goalsPanel}
   ${
     review.completed_titles.length
       ? `<div class="section-title" style="margin-top:var(--s6)"><h2>Stories finished</h2></div><ul class="review-record">${review.completed_titles.map((title) => `<li>${html(title)}</li>`).join('')}</ul>`
@@ -1192,7 +1551,8 @@ export const standup = () => {
     <div class="standup-cols">
       <div>
         <span class="standup-label">Finished</span>
-        ${row.finished.length ? `<ul>${list(row.finished)}</ul>` : '<p class="muted-note">Nothing yet.</p>'}
+        ${row.finished.length ? `<ul>${list(row.finished)}</ul>` : row.noted?.length ? '' : '<p class="muted-note">Nothing yet.</p>'}
+        ${row.noted?.length ? `<span class="standup-label">From their journal</span><ul class="standup-noted">${list(row.noted)}</ul>` : ''}
       </div>
       <div>
         <span class="standup-label">In flight</span>

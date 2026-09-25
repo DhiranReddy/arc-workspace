@@ -35,6 +35,14 @@ beforeEach(async () => {
   localStorage.setItem('aas_sprints', JSON.stringify(sprints));
   localStorage.setItem('aas_members', JSON.stringify([{ id: 'u1', name: 'Ada' }]));
   localStorage.setItem(
+    'aas_logs',
+    JSON.stringify([
+      { id: 'l1', sprintId: 'S1', memberId: 'u1', hours: 30 },
+      // Logged by someone who has since left the project.
+      { id: 'l2', sprintId: 'S1', memberId: 'gone', hours: 12 },
+    ]),
+  );
+  localStorage.setItem(
     'aas_issues',
     JSON.stringify(
       sprints.flatMap((s) =>
@@ -84,4 +92,13 @@ test('predictability is measured over finished sprints only', () => {
 test('the velocity chart still shows every sprint, including the open one', () => {
   // Leaving it off the chart would hide where the team currently is.
   expect(document.querySelectorAll('.velocity rect')).toHaveLength(6);
+});
+
+test('hours worked by someone who has left still appear under the bars', () => {
+  const rows = [...document.querySelectorAll('.hours-row')].map((row) =>
+    row.textContent.replace(/\s+/g, ' ').trim(),
+  );
+
+  // 30h and 12h: the bars add up to the 42h counted above them.
+  expect(rows).toEqual(['AAda 30h', 'FTFormer teammates 12h']);
 });

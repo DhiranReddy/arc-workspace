@@ -2,6 +2,8 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const SUMMARY = {
+  completed_story_points: 8,
+  total_hours_worked: 40,
   members: [
     {
       member_id: 'u1',
@@ -73,7 +75,9 @@ test('the burndown is drawn from the server series, not invented', async () => {
   const chart = document.querySelector('svg.burndown');
   expect(chart).not.toBeNull();
   // Ideal is dashed across all five days; actual stops at the three elapsed ones.
-  expect(chart.querySelectorAll('circle.dot')).toHaveLength(3);
+  expect(chart.querySelectorAll('circle.dot:not(.today)')).toHaveLength(3);
+  // One marker on the last elapsed day: where the team is right now.
+  expect(chart.querySelectorAll('circle.today')).toHaveLength(1);
   expect(chart.querySelector('path.actual').getAttribute('d').split('L')).toHaveLength(3);
   expect(chart.querySelector('path.ideal').getAttribute('d').split('L')).toHaveLength(5);
   expect(chart.textContent).toContain('09/07');
@@ -129,4 +133,17 @@ test('a hostile sprint name cannot inject markup', async () => {
 
   expect(document.querySelector('img')).toBeNull();
   expect(document.body.textContent).toContain('<img src=x onerror=alert(1)>');
+});
+
+test('the headline figures are the ones the server counted, not work-log points', async () => {
+  // Hours logged without points is normal; it used to read 0% beside a full board.
+  seed({ summary: SUMMARY, logs: [{ id: 'l1', sprintId: 's1', points: 0, hours: 40 }] });
+  vi.resetModules();
+  await import('../product.js');
+
+  const tiles = [...document.querySelectorAll('.stat')].map((tile) =>
+    tile.textContent.replace(/\s+/g, ' '),
+  );
+  expect(tiles[0]).toContain('40%');
+  expect(tiles[0]).toContain('8 of 20 points');
 });

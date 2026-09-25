@@ -1,5 +1,5 @@
-import { html, notify, paintToasts, uid } from './modules/format.js';
-import { activeSprint, persist, record, state } from './modules/state.js';
+import { html, localDay, notify, paintToasts, uid } from './modules/format.js';
+import { activeSprint, persist, state } from './modules/state.js';
 import { SYNCED, syncProjectFromApi, syncProjectsFromApi } from './modules/sync.js';
 import { appTemplate, authTemplate, invitationTemplate, reviewAsText } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
@@ -71,7 +71,7 @@ const openPalette = () => {
     newSprint: () => newSprint(),
     plan: () => planSprint(),
     switchProject: () => projectPicker(),
-    logout: () => document.querySelector('#logout')?.click(),
+    logout: () => signOut(),
     openIssue: (id) => {
       state.view = 'work';
       state.openIssue = id;
@@ -172,9 +172,13 @@ const projectPicker = () => {
         state.memories = [];
         state.memoryThread = [];
         state.memoryProposals = null;
+        state.githubSetup = null;
+        state.importPreview = null;
         state.journal = [];
         state.review = null;
         state.reviewMember = '';
+        state.goals = [];
+        state.savedReviews = [];
         document.querySelector('#project-picker').remove();
         commit();
       }),
@@ -197,6 +201,85 @@ const people = (selected) =>
     .join('');
 
 const MODALS = {
+  account: {
+    eyebrow: 'Your account',
+    title: 'Account',
+    blurb: 'Your email settings, your data, and signing out.',
+    submit: 'Save',
+    fields: () => `
+      <label class="check"><input type="checkbox" name="email_notifications"${state.user?.email_notifications === false ? '' : ' checked'} /> Email me when work is put on my name, and remind me to write up my day</label>
+      <div class="account-actions">
+        <button type="button" class="button" id="export-data">Download my data</button>
+        <button type="button" class="button" id="logout">Sign out</button>
+      </div>
+      <details class="danger-zone">
+        <summary>Delete my account</summary>
+        <p>Your journal, goals, reviews and leave are erased. Stories you finished stay with the team. A project you own with other people in it has to be handed over first.</p>
+        <label>Your password<input type="password" id="delete-password" autocomplete="current-password" /></label>
+        <button type="button" class="button danger" id="delete-account">Delete my account for good</button>
+      </details>`,
+    run: async (data) => {
+      state.user = {
+        ...state.user,
+        ...(await apiRequest(
+          '/auth/me',
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ email_notifications: Boolean(data.email_notifications) }),
+          },
+          state.token,
+        )),
+      };
+      return data.email_notifications ? 'Emails are on.' : 'Emails are off.';
+    },
+    bind: (close) => {
+      document.querySelector('#logout').onclick = () => {
+        close();
+        signOut();
+      };
+      document.querySelector('#export-data').onclick = async () => {
+        try {
+          const data = await apiRequest('/auth/me/export', {}, state.token);
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(
+            new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+          );
+          link.download = `ai-auto-scrum-${localDay()}.json`;
+          link.click();
+          URL.revokeObjectURL(link.href);
+        } catch (error) {
+          notify(error.message || 'Could not export your data.');
+        }
+      };
+      document.querySelector('#delete-account').onclick = async () => {
+        const password = document.querySelector('#delete-password').value;
+        const error = document.querySelector('#modal-error');
+        if (!password) {
+          error.textContent = 'Enter your password to delete your account.';
+          return;
+        }
+        if (
+          !window.confirm(
+            'Delete your account and everything personal to you? This cannot be undone.',
+          )
+        ) {
+          return;
+        }
+        try {
+          await apiRequest(
+            '/auth/me',
+            { method: 'DELETE', body: JSON.stringify({ password }) },
+            state.token,
+          );
+          close();
+          await signOut();
+          notify('Your account has been deleted.');
+        } catch (failure) {
+          error.textContent = failure.message || 'Could not delete your account.';
+        }
+      };
+    },
+  },
   project: {
     eyebrow: 'New workspace',
     title: 'Create a project',
@@ -204,15 +287,40 @@ const MODALS = {
     submit: 'Create project',
     fields: () => `
       <label>Project name<input name="name" required placeholder="Atlas launch" /></label>
-      <label>Project key<input name="key" required maxlength="10" placeholder="ATL" /></label>`,
+      <label>Project key<input name="key" required maxlength="10" placeholder="ATL" /></label>
+      <button type="button" class="link-quiet" id="open-demo">or open a demo workspace to look around</button>`,
     run: async (data) => {
       state.project = await apiRequest(
         '/projects',
-        { method: 'POST', body: JSON.stringify({ name: data.name, key: data.key.toUpperCase() }) },
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name: data.name,
+            key: data.key.toUpperCase(),
+            // Where this browser is: the best first guess at where the team works.
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          }),
+        },
         state.token,
       );
-      record(`${state.user.name} created ${state.project.name}`, 'success');
       return `${state.project.name} created. You are project lead.`;
+    },
+    bind: (close) => {
+      document.querySelector('#open-demo').onclick = async (event) => {
+        event.target.disabled = true;
+        event.target.textContent = 'Building it…';
+        try {
+          state.project = await apiRequest('/projects/demo', { method: 'POST' }, state.token);
+          close();
+          commit();
+          notify('A demo team, sprint and history to look around.');
+        } catch (error) {
+          document.querySelector('#modal-error').textContent =
+            error.message || 'Could not open the demo.';
+          event.target.disabled = false;
+          event.target.textContent = 'or open a demo workspace to look around';
+        }
+      };
     },
   },
   holiday: {
@@ -221,11 +329,12 @@ const MODALS = {
     blurb: 'These hours come straight out of what the planner has to work with.',
     submit: 'Book leave',
     fields: (options = {}) => {
-      const start = options.start || new Date().toISOString().slice(0, 10);
+      const start = options.start || localDay();
       return `
-      <label>Person<select name="member_id">${people(state.user?.id)}</select></label>
+      <label>Person<select name="member_id"><option value="">Everyone (a team holiday)</option>${people(state.user?.id)}</select></label>
       <label>First day<input name="start_date" type="date" required value="${start}" /></label>
       <label>Last day<input name="end_date" type="date" required value="${start}" /></label>
+      <label class="check"><input type="checkbox" name="half_day" /> Only half of the first day</label>
       <label>Reason<input name="reason" maxlength="120" placeholder="Annual leave" /></label>`;
     },
     run: async (data) => {
@@ -233,13 +342,21 @@ const MODALS = {
         `/projects/${state.project.id}/holidays`,
         {
           method: 'POST',
-          body: JSON.stringify({ ...data, reason: data.reason || 'Leave' }),
+          body: JSON.stringify({
+            // Empty means everyone: a public holiday takes the day from the whole team.
+            member_id: data.member_id || null,
+            start_date: data.start_date,
+            end_date: data.half_day ? data.start_date : data.end_date,
+            half_day: Boolean(data.half_day),
+            reason: data.reason || 'Leave',
+          }),
         },
         state.token,
       );
-      const person = state.members.find((member) => member.id === data.member_id);
-      record(`${person?.name || 'A teammate'} booked leave`, 'warning');
-      return 'Leave booked. Capacity updated.';
+      if (!data.member_id) return 'Team holiday booked. Everyone’s capacity updated.';
+      return data.half_day
+        ? 'Half day booked. Capacity updated.'
+        : 'Leave booked. Capacity updated.';
     },
   },
   memory: {
@@ -262,8 +379,34 @@ const MODALS = {
         },
         state.token,
       );
-      record(`${state.user.name} added to the team memory`, 'success');
       return 'Remembered.';
+    },
+  },
+  import: {
+    eyebrow: 'Bring work across',
+    title: 'Import a CSV',
+    blurb: 'A Jira or Trello export. Stories arrive in the backlog, and you see them first.',
+    submit: 'Read the file',
+    fields: () => `
+      <label>CSV file<input type="file" id="import-file" accept=".csv,text/csv" /></label>
+      <label>…or paste it<textarea name="csv" placeholder="Summary,Status,Story Points,Assignee"></textarea></label>`,
+    run: async (data) => {
+      const csv = (data.csv || '').trim();
+      if (!csv) throw new Error('Choose a file or paste the CSV first.');
+      state.importCsv = csv;
+      state.importPreview = await apiRequest(
+        `/projects/${state.project.id}/import`,
+        { method: 'POST', body: JSON.stringify({ csv, dry_run: true }) },
+        state.token,
+      );
+      state.view = 'backlog';
+      return `${state.importPreview.rows.length} stories read. Nothing is saved yet.`;
+    },
+    bind: () => {
+      document.querySelector('#import-file').onchange = async (event) => {
+        const file = event.target.files?.[0];
+        if (file) document.querySelector('[name="csv"]').value = await file.text();
+      };
     },
   },
   issue: {
@@ -297,7 +440,6 @@ const MODALS = {
       );
       const toBacklog = options.backlog || !state.sprints.length;
       const where = toBacklog ? 'the backlog' : sprint.name;
-      record(`${state.user.name} added ${data.title} to ${where}`, 'success');
       return `Story added to ${where}.`;
     },
   },
@@ -309,7 +451,7 @@ const MODALS = {
     fields: (options = {}) => {
       // Only sprints still to come. Carrying work backwards into one that has
       // already ended would rewrite history rather than reschedule the work.
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localDay();
       const others = state.sprints.filter(
         (sprint) =>
           sprint.id !== options.sprintId &&
@@ -328,7 +470,6 @@ const MODALS = {
         { method: 'POST', body: JSON.stringify({ carry_over_to: data.carry_over_to || null }) },
         state.token,
       );
-      record(`${state.user.name} closed ${report.sprint.name}`, 'success');
       return report.carried_story_points
         ? `Closed. ${report.delivered_story_points} pts delivered, ${report.carried_story_points} carried${report.carried_to ? ` to ${report.carried_to}` : ' over'}.`
         : `Closed with all ${report.delivered_story_points} points delivered.`;
@@ -387,7 +528,6 @@ const MODALS = {
         },
         state.token,
       );
-      record(`${state.user.name} logged ${data.title}`, 'success');
       return 'Work logged. Capacity updated.';
     },
   },
@@ -406,7 +546,6 @@ const MODALS = {
           state.token,
         ),
       );
-      record(`${state.user.name} invited ${data.email}`, 'success');
       return `Invitation sent to ${data.email}.`;
     },
   },
@@ -431,6 +570,8 @@ const modal = (type, options = {}) => {
     close();
   });
   backdrop.querySelector('input, textarea, select')?.focus();
+  // Buttons inside a modal that are not its submit: an account menu's sign out.
+  spec.bind?.(close);
 
   document.querySelector('#modal-form').onsubmit = async (event) => {
     event.preventDefault();
@@ -475,36 +616,7 @@ const bind = () => {
       else if (!state.project) modal('project');
       else commit();
     };
-  document.querySelector('#logout')?.addEventListener('click', async () => {
-    // Revoke server-side first, while the token is still valid. If that fails
-    // the local session still ends -- a signed-out user must not stay signed in
-    // because the network did not cooperate.
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' }, state.token);
-    } catch {
-      /* The token expires on its own within the week. */
-    }
-    state.user = null;
-    state.token = '';
-    state.project = null;
-    state.projects = [];
-    state.members = [];
-    state.sprints = [];
-    state.issues = [];
-    state.logs = [];
-    state.summary = null;
-    state.narrative = null;
-    state.activities = [];
-    state.memories = [];
-    state.memoryThread = [];
-    state.memoryProposals = null;
-    // A journal and its reviews are the most private thing here.
-    state.journal = [];
-    state.review = null;
-    state.reviewMember = '';
-    persist();
-    render();
-  });
+  document.querySelector('#account')?.addEventListener('click', () => modal('account'));
   document.querySelectorAll('[data-view]').forEach(
     (button) =>
       (button.onclick = (event) => {
@@ -557,7 +669,6 @@ const bind = () => {
         { method: 'POST', body: JSON.stringify([...rows, ...cleared]) },
         state.token,
       );
-      record(`${state.user.name} assigned ${rows.length} stories`, 'success');
       state.plan = null;
       state.view = 'work';
       commit();
@@ -699,7 +810,7 @@ const bind = () => {
   document.querySelector('#prev-month')?.addEventListener('click', () => shiftMonth(-1));
   document.querySelector('#next-month')?.addEventListener('click', () => shiftMonth(1));
   document.querySelector('#this-month')?.addEventListener('click', () => {
-    state.month = new Date().toISOString().slice(0, 7);
+    state.month = localDay().slice(0, 7);
     persist();
     render();
   });
@@ -726,20 +837,193 @@ const bind = () => {
     event.target.textContent = 'reading…';
     syncProjectFromApi();
   });
+  const slack = async (method, path = '', body) => {
+    try {
+      const result = await apiRequest(
+        `/projects/${state.project.id}/integrations/slack${path}`,
+        { method, ...(body ? { body: JSON.stringify(body) } : {}) },
+        state.token,
+      );
+      if (result) state.integrations = result;
+      render();
+      return true;
+    } catch (error) {
+      notify(error.message || 'Slack did not work.');
+      return false;
+    }
+  };
+  document.querySelector('#github-connect')?.addEventListener('click', async () => {
+    try {
+      state.githubSetup = await apiRequest(
+        `/projects/${state.project.id}/integrations/github`,
+        { method: 'POST' },
+        state.token,
+      );
+      state.integrations = { ...state.integrations, github_connected: true };
+      render();
+    } catch (error) {
+      notify(error.message || 'Could not connect GitHub.');
+    }
+  });
+  document.querySelector('#github-disconnect')?.addEventListener('click', async () => {
+    try {
+      state.integrations = await apiRequest(
+        `/projects/${state.project.id}/integrations/github`,
+        { method: 'DELETE' },
+        state.token,
+      );
+      state.githubSetup = null;
+      render();
+      notify('GitHub disconnected.');
+    } catch (error) {
+      notify(error.message || 'Could not disconnect GitHub.');
+    }
+  });
+  document.querySelector('#github-done')?.addEventListener('click', () => {
+    // The secret is not shown again: it only ever existed on this screen.
+    state.githubSetup = null;
+    render();
+  });
+  document.querySelector('#import-csv')?.addEventListener('click', () => modal('import'));
+  document.querySelector('#import-cancel')?.addEventListener('click', () => {
+    state.importPreview = null;
+    render();
+  });
+  document.querySelector('#import-accept')?.addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    try {
+      const done = await apiRequest(
+        `/projects/${state.project.id}/import`,
+        { method: 'POST', body: JSON.stringify({ csv: state.importCsv, dry_run: false }) },
+        state.token,
+      );
+      state.importPreview = null;
+      state.importCsv = '';
+      commit();
+      notify(`${done.imported} stories imported into the backlog.`);
+    } catch (error) {
+      notify(error.message || 'Could not import those stories.');
+      render();
+    }
+  });
+  document.querySelector('#slack-connect')?.addEventListener('click', async () => {
+    const url = document.querySelector('#slack-webhook').value.trim();
+    if (await slack('PUT', '', { webhook_url: url })) notify('Slack connected.');
+  });
+  document.querySelector('#slack-disconnect')?.addEventListener('click', async () => {
+    if (await slack('DELETE')) notify('Slack disconnected.');
+  });
+  document.querySelector('#slack-post')?.addEventListener('click', async () => {
+    if (await slack('POST', '/standup')) notify('Today’s standup is in Slack.');
+  });
+  document.querySelectorAll('[data-role-member]').forEach(
+    (select) =>
+      (select.onchange = async () => {
+        try {
+          state.project = await apiRequest(
+            `/projects/${state.project.id}/members/${select.dataset.roleMember}/role`,
+            { method: 'PUT', body: JSON.stringify({ role: select.value }) },
+            state.token,
+          );
+          commit();
+          notify(select.value === 'lead' ? 'Now a project lead.' : 'Now a member.');
+        } catch (error) {
+          notify(error.message || 'Could not change that role.');
+          render();
+        }
+      }),
+  );
+  document.querySelector('#transfer-project')?.addEventListener('click', async () => {
+    const select = document.querySelector('#transfer-to');
+    const name = select.selectedOptions[0]?.textContent;
+    if (!window.confirm(`Hand ${state.project.name} to ${name}? You stay on as a lead.`)) return;
+    try {
+      state.project = await apiRequest(
+        `/projects/${state.project.id}/transfer`,
+        { method: 'POST', body: JSON.stringify({ member_id: select.value }) },
+        state.token,
+      );
+      commit();
+      notify(`${name} now owns ${state.project.name}.`);
+    } catch (error) {
+      notify(error.message || 'Could not hand the project over.');
+    }
+  });
+  document.querySelector('#project-settings')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const time = (id) => document.querySelector(id)?.value || null;
+    try {
+      state.project = await apiRequest(
+        `/projects/${state.project.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            timezone: document.querySelector('#project-timezone').value,
+            standup_post_time: time('#standup-time'),
+            journal_reminder_time: time('#reminder-time'),
+          }),
+        },
+        state.token,
+      );
+      state.projects = state.projects.map((project) =>
+        project.id === state.project.id ? state.project : project,
+      );
+      commit();
+      notify(`Settings saved. Today is now worked out in ${state.project.timezone}.`);
+    } catch (error) {
+      notify(error.message || 'Could not save the settings.');
+    }
+  });
   const memoryPath = () => `/projects/${state.project.id}/memories`;
+  const reviewsPath = (member) => `/projects/${state.project.id}/members/${member}`;
+  // A person's goals and saved reviews, fetched when they are picked. A saved
+  // review for the period on screen opens straight away: it is what was
+  // discussed, and writing a fresh one should be a choice.
+  const loadPerson = async (member) => {
+    state.goals = [];
+    state.savedReviews = [];
+    if (!member || member === 'team') return render();
+    try {
+      [state.goals, state.savedReviews] = await Promise.all([
+        apiRequest(`${reviewsPath(member)}/goals`, {}, state.token),
+        apiRequest(`${reviewsPath(member)}/reviews`, {}, state.token),
+      ]);
+      const period = document.querySelector('#review-period')?.value;
+      state.review =
+        state.savedReviews.find((saved) => saved.period === period)?.review || state.review;
+    } catch (error) {
+      notify(error.message || 'Could not load their goals and reviews.');
+    }
+    render();
+  };
+  const currentMember = () =>
+    document.querySelector('#review-member')?.value || state.reviewMember || state.user.id;
   document.querySelectorAll('[data-memory-tab]').forEach(
     (button) =>
       (button.onclick = () => {
         state.memoryTab = button.dataset.memoryTab;
         render();
+        if (state.memoryTab === 'reviews') loadPerson(currentMember());
       }),
   );
   document.querySelector('#journal-day')?.addEventListener('change', (event) => {
     state.journalDay = event.target.value;
   });
+  document.querySelector('#journal-shared')?.addEventListener('change', (event) => {
+    state.journalShared = event.target.checked;
+  });
+  document.querySelectorAll('[data-journal-day]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        state.journalDay = button.dataset.journalDay;
+        render();
+        document.querySelector('#journal-text')?.focus();
+      }),
+  );
   document.querySelector('#journal-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const day = document.querySelector('#journal-day').value;
+    const shared = document.querySelector('#journal-shared').checked;
     const lines = document
       .querySelector('#journal-text')
       .value.split('\n')
@@ -754,7 +1038,7 @@ const bind = () => {
     try {
       const added = await apiRequest(
         `/projects/${state.project.id}/work-entries`,
-        { method: 'POST', body: JSON.stringify(lines.map((text) => ({ day, text }))) },
+        { method: 'POST', body: JSON.stringify(lines.map((text) => ({ day, text, shared }))) },
         state.token,
       );
       state.journalDay = day;
@@ -771,6 +1055,38 @@ const bind = () => {
       notify(error.message || 'Could not add that to your journal.');
     }
   });
+  document.querySelectorAll('[data-suggest-add]').forEach(
+    (button) =>
+      (button.onclick = async () => {
+        const issue = state.issues.find((item) => item.id === button.dataset.suggestAdd);
+        if (!issue) return;
+        try {
+          const added = await apiRequest(
+            `/projects/${state.project.id}/work-entries`,
+            {
+              method: 'POST',
+              body: JSON.stringify([{ day: issue.completedOn, text: issue.title, shared: true }]),
+            },
+            state.token,
+          );
+          state.journal = [...added, ...state.journal].sort(
+            (a, b) => b.day.localeCompare(a.day) || a.created_at.localeCompare(b.created_at),
+          );
+          persist();
+          render();
+        } catch (error) {
+          notify(error.message || 'Could not add that to your journal.');
+        }
+      }),
+  );
+  document.querySelectorAll('[data-suggest-dismiss]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        state.dismissedSuggestions = [...state.dismissedSuggestions, button.dataset.suggestDismiss];
+        persist();
+        render();
+      }),
+  );
   document.querySelectorAll('[data-unlog]').forEach(
     (button) =>
       (button.onclick = async () => {
@@ -797,11 +1113,100 @@ const bind = () => {
     state.reviewMember = event.target.value;
     state.review = null;
     render();
+    loadPerson(state.reviewMember);
   });
   document.querySelector('#review-period')?.addEventListener('change', (event) => {
     state.reviewPeriod = event.target.value;
-    state.review = null;
+    state.review =
+      state.savedReviews.find((saved) => saved.period === state.reviewPeriod)?.review || null;
     render();
+  });
+  document.querySelectorAll('[data-open-review]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        state.reviewPeriod = button.dataset.openReview;
+        state.review = state.savedReviews.find(
+          (saved) => saved.period === state.reviewPeriod,
+        )?.review;
+        render();
+      }),
+  );
+  document.querySelector('#goal-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = document.querySelector('#goal-text').value.trim();
+    if (!text) return;
+    try {
+      const goal = await apiRequest(
+        `${reviewsPath(currentMember())}/goals`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ period: document.querySelector('#review-period').value, text }),
+        },
+        state.token,
+      );
+      state.goals = [...state.goals, goal];
+      render();
+      document.querySelector('#goal-text')?.focus();
+    } catch (error) {
+      notify(error.message || 'Could not add that goal.');
+    }
+  });
+  document.querySelectorAll('[data-drop-goal]').forEach(
+    (button) =>
+      (button.onclick = async () => {
+        try {
+          await apiRequest(
+            `${reviewsPath(currentMember())}/goals/${button.dataset.dropGoal}`,
+            { method: 'DELETE' },
+            state.token,
+          );
+          state.goals = state.goals.filter((goal) => goal.id !== button.dataset.dropGoal);
+          render();
+        } catch (error) {
+          notify(error.message || 'Could not remove that goal.');
+        }
+      }),
+  );
+  document.querySelector('#save-review')?.addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    try {
+      const saved = await apiRequest(
+        `${reviewsPath(state.review.member_id)}/reviews/${state.review.period}`,
+        { method: 'POST' },
+        state.token,
+      );
+      state.savedReviews = [
+        saved,
+        ...state.savedReviews.filter((item) => item.period !== saved.period),
+      ];
+      state.review = saved.review;
+      render();
+      notify('Saved. Both of you can now write your notes on it.');
+    } catch (error) {
+      notify(error.message || 'Could not save the review.');
+      render();
+    }
+  });
+  document.querySelector('#save-review-notes')?.addEventListener('click', async () => {
+    const notes = {};
+    const self = document.querySelector('#self-review');
+    const lead = document.querySelector('#lead-comment');
+    if (self) notes.self_review = self.value;
+    if (lead) notes.lead_comment = lead.value;
+    try {
+      const saved = await apiRequest(
+        `${reviewsPath(state.review.member_id)}/reviews/${state.review.period}`,
+        { method: 'PATCH', body: JSON.stringify(notes) },
+        state.token,
+      );
+      state.savedReviews = state.savedReviews.map((item) =>
+        item.period === saved.period ? saved : item,
+      );
+      render();
+      notify('Notes saved.');
+    } catch (error) {
+      notify(error.message || 'Could not save your notes.');
+    }
   });
   document.querySelector('#write-review')?.addEventListener('click', async () => {
     const member = document.querySelector('#review-member')?.value || state.user.id;
@@ -809,8 +1214,11 @@ const bind = () => {
     state.reviewing = true;
     render();
     try {
+      const query = `review?period=${encodeURIComponent(period)}`;
       state.review = await apiRequest(
-        `/projects/${state.project.id}/members/${member}/review?period=${encodeURIComponent(period)}`,
+        member === 'team'
+          ? `/projects/${state.project.id}/${query}`
+          : `/projects/${state.project.id}/members/${member}/${query}`,
         {},
         state.token,
       );
@@ -891,7 +1299,6 @@ const bind = () => {
     try {
       await apiRequest(memoryPath(), { method: 'POST', body: JSON.stringify(kept) }, state.token);
       state.memoryProposals = null;
-      record(`${state.user.name} added ${kept.length} to the team memory`, 'success');
       commit();
       notify(`${kept.length} ${kept.length === 1 ? 'memory' : 'memories'} kept.`);
     } catch (error) {
@@ -1131,6 +1538,39 @@ const planSprint = async ({ backlog = false, rebalance = false } = {}) => {
   persist();
   render();
 };
+/** End the session here and on the server, and forget the cached workspace. */
+const signOut = async () => {
+  // Revoke server-side first, while the token is still valid. If that fails
+  // the local session still ends -- a signed-out user must not stay signed in
+  // because the network did not cooperate.
+  try {
+    await apiRequest('/auth/logout', { method: 'POST' }, state.token);
+  } catch {
+    /* The token expires on its own within the week. */
+  }
+  state.user = null;
+  state.token = '';
+  state.project = null;
+  state.projects = [];
+  state.members = [];
+  state.sprints = [];
+  state.issues = [];
+  state.logs = [];
+  state.summary = null;
+  state.narrative = null;
+  state.activities = [];
+  state.memories = [];
+  state.memoryThread = [];
+  state.memoryProposals = null;
+  // A journal and its reviews are the most private thing here.
+  state.journal = [];
+  state.review = null;
+  state.reviewMember = '';
+  state.goals = [];
+  state.savedReviews = [];
+  persist();
+  render();
+};
 const newSprint = async () => {
   // Numbering from the count collides after a sprint is deleted, or when a
   // team names sprints themselves. Take the next number nothing is using.
@@ -1148,8 +1588,8 @@ const newSprint = async () => {
       body: JSON.stringify({
         name,
         project_id: state.project.id,
-        start_date: start.toISOString().slice(0, 10),
-        end_date: end.toISOString().slice(0, 10),
+        start_date: localDay(start),
+        end_date: localDay(end),
         committed_story_points: 40,
       }),
     });
@@ -1173,13 +1613,12 @@ const newSprint = async () => {
       id: uid('sprint'),
       name,
       goal: 'New delivery cycle',
-      start: start.toISOString().slice(0, 10),
-      end: end.toISOString().slice(0, 10),
+      start: localDay(start),
+      end: localDay(end),
       commitment: 40,
       status: 'Current',
     });
   }
-  record(`${state.user.name} started ${name}`, 'success');
   commit();
   notify(`${name} created. You are ready to plan.`);
 };

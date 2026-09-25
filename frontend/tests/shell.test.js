@@ -65,6 +65,7 @@ test('signing out revokes the token and clears the cached workspace', async () =
   globalThis.fetch.mockResolvedValue({ ok: true, status: 204, json: async () => null });
   await freshShell();
 
+  document.querySelector('#account').click();
   document.querySelector('#logout').click();
   await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -83,6 +84,7 @@ test('signing out still ends the session when the revoke call fails', async () =
   globalThis.fetch.mockRejectedValue(new Error('offline'));
   await freshShell();
 
+  document.querySelector('#account').click();
   document.querySelector('#logout').click();
   await new Promise((resolve) => setTimeout(resolve, 0));
 
