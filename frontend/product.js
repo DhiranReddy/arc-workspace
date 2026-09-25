@@ -1958,7 +1958,7 @@ const confirmEmail = async () => {
   try {
     const confirmed = await authRequest('verify-email', { token });
     if (state.user?.id === confirmed.id) {
-      state.user = { ...state.user, email_verified: true };
+      state.user = { ...state.user, email_verified: true, confirmation_pending: false };
       persist();
     }
     notify(`${confirmed.email} is confirmed.`);

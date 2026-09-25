@@ -7,8 +7,13 @@ from .config import settings
 logger = logging.getLogger(__name__)
 
 
+def delivers() -> bool:
+    """Whether mail really leaves this server. Without SMTP_HOST it is only logged."""
+    return bool(settings.smtp_host)
+
+
 def _deliver(email: str, subject: str, body: str) -> None:
-    if not settings.smtp_host:
+    if not delivers():
         logger.info("Email for %s -- %s\n%s", email, subject, body)
         return
     message = EmailMessage()

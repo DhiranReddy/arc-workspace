@@ -64,7 +64,13 @@ test('signing in offers a way back in for a forgotten password', async () => {
 });
 
 test('the confirmation link confirms, and the banner asking for it goes', async () => {
-  signedIn({ id: 'u1', name: 'Ada', email: 'ada@example.com', email_verified: false });
+  signedIn({
+    id: 'u1',
+    name: 'Ada',
+    email: 'ada@example.com',
+    email_verified: false,
+    confirmation_pending: true,
+  });
   await boot('/verify-email?token=xyz');
 
   expect(posted('/auth/verify-email')).toEqual([{ token: 'xyz' }]);
@@ -73,7 +79,13 @@ test('the confirmation link confirms, and the banner asking for it goes', async 
 });
 
 test('an unconfirmed address is pointed out, with a way to get the link again', async () => {
-  signedIn({ id: 'u1', name: 'Ada', email: 'ada@example.com', email_verified: false });
+  signedIn({
+    id: 'u1',
+    name: 'Ada',
+    email: 'ada@example.com',
+    email_verified: false,
+    confirmation_pending: true,
+  });
   await boot();
 
   expect(document.querySelector('.verify-banner').textContent).toContain('ada@example.com');
@@ -87,6 +99,19 @@ test('an unconfirmed address is pointed out, with a way to get the link again', 
 
 test('an account from before confirmation existed sees no banner', async () => {
   signedIn({ id: 'u1', name: 'Ada', email: 'ada@example.com' });
+  await boot();
+
+  expect(document.querySelector('.verify-banner')).toBeNull();
+});
+
+test('with no mail server there is nothing to ask for, so no banner', async () => {
+  signedIn({
+    id: 'u1',
+    name: 'Ada',
+    email: 'ada@example.com',
+    email_verified: false,
+    confirmation_pending: false,
+  });
   await boot();
 
   expect(document.querySelector('.verify-banner')).toBeNull();

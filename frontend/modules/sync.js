@@ -165,12 +165,20 @@ export const syncProjectsFromApi = async () => {
     if (!response.ok) return;
     const projects = await response.json();
     state.projects = projects;
+    // An unconfirmed account is re-read each time: the address may have been
+    // confirmed on another device, or SMTP may have been set up since, which
+    // is when a confirmation first becomes something to ask for.
     if (state.user?.email_verified === false) {
       const me = await fetch('/auth/me', { headers: { Authorization: `Bearer ${state.token}` } });
-      const fresh = me.ok ? await me.json() : null;
-      // Only ever upgraded here. This read can be answered before a
-      // confirmation made on this same page lands, and must not undo it.
-      if (fresh?.email_verified === true) state.user = { ...state.user, email_verified: true };
+      const account = me.ok ? await me.json() : null;
+      // Checked after the wait: a confirmation made on this page meanwhile wins.
+      if (typeof account?.email_verified === 'boolean' && state.user?.email_verified === false) {
+        state.user = {
+          ...state.user,
+          email_verified: account.email_verified,
+          confirmation_pending: account.confirmation_pending,
+        };
+      }
     }
     // The open project is replaced by the server's copy too. Keeping the one
     // from when it was opened meant a new role, owner or timezone set by

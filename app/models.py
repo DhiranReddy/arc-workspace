@@ -107,6 +107,9 @@ class UserPublic(BaseModel):
     # False until the address is confirmed. Accounts from before confirmation
     # existed read as confirmed.
     email_verified: bool = True
+    # Unconfirmed, and on a server that can actually send the link. Without
+    # SMTP there is no link anyone could open, so nothing is asked of them.
+    confirmation_pending: bool = False
 
 
 class UserUpdate(BaseModel):

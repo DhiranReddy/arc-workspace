@@ -421,7 +421,10 @@ prose around them is not.
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `EMAIL_FROM`
 to send real email — invitations, password resets, assignments and journal
 reminders. Without `SMTP_HOST` they are logged instead, which is enough to see
-what would have been sent. `PUBLIC_URL` puts whole links in them.
+what would have been sent. Nobody is asked to confirm their address then either:
+no link could reach them, so the banner stays away and nothing is held back
+from the log. Add SMTP later and unconfirmed accounts are asked at their next
+visit. `PUBLIC_URL` puts whole links in them.
 
 `SCHEDULER_ENABLED` (default on) runs the standup and reminder job inside the
 app, once a minute. Messages are claimed before they are sent, so several

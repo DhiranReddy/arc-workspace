@@ -85,14 +85,16 @@ def wants_email(member_id: UUID) -> bool:
     """Whether the product may email this person on its own initiative.
 
     Not until they have confirmed the address is theirs: anyone can sign up as
-    anyone, and a team could otherwise be made to send a stranger work.
-    Accounts from before confirmation existed count as confirmed.
+    anyone, and a team could otherwise be made to send a stranger work. That
+    only matters for mail that really leaves -- without SMTP a message is a line
+    in the log, which reaches nobody, so it is written as before. Accounts from
+    before confirmation existed count as confirmed.
     """
     user = store.get_user(member_id)
     return (
         bool(user)
         and user.get("email_notifications", "1") == "1"
-        and user.get("email_verified", "1") == "1"
+        and (user.get("email_verified", "1") == "1" or not emailer.delivers())
     )
 
 

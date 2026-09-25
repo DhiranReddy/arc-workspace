@@ -21,6 +21,11 @@ from app.store import store
 PASSWORD = 'correct horse battery staple'
 
 
+def delivering():
+    """A server with SMTP configured, so mail really leaves it."""
+    return patch('app.emailer.delivers', return_value=True)
+
+
 class Mail:
     def __enter__(self):
         self.sent = []
@@ -84,12 +89,12 @@ def test_nobody_is_emailed_work_until_they_confirm() -> None:
     project = SimpleNamespace(name='Atlas')  # All an assignment email reads of it.
     store.add_member(Member(id=grace, name='Grace', email='grace@example.com'))
 
-    with Mail() as mail:
+    with delivering(), Mail() as mail:
         email_assignments(project, UUID(int=0), 'Sprint 5', {grace: ['Refund webhooks']})
     assert mail.sent == []
 
     client.post('/auth/verify-email', json={'token': create_verify_token(store.get_user(grace))})
-    with Mail() as mail:
+    with delivering(), Mail() as mail:
         email_assignments(project, UUID(int=0), 'Sprint 5', {grace: ['Refund webhooks']})
     assert [to for to, *_ in mail.sent] == ['grace@example.com']
 
@@ -112,7 +117,7 @@ def test_a_new_link_can_be_asked_for_a_few_times_an_hour() -> None:
     client = TestClient(app)
     _, headers = sign_up(client)
 
-    with Mail() as mail:
+    with delivering(), Mail() as mail:
         answers = [client.post('/auth/verify-email/resend', headers=headers) for _ in range(4)]
 
     assert [answer.status_code for answer in answers] == [202, 202, 202, 429]
@@ -151,3 +156,31 @@ def test_the_links_in_emails_land_on_a_page() -> None:
         page = client.get(path)
         assert page.status_code == 200
         assert 'text/html' in page.headers['content-type']
+
+
+def test_a_server_that_can_send_asks_for_confirmation() -> None:
+    client = TestClient(app)
+    with delivering(), Mail():
+        body, headers = sign_up(client)
+        assert body['user']['confirmation_pending'] is True
+        client.post('/auth/verify-email', json={
+            'token': create_verify_token(store.find_user_by_email('grace@example.com')),
+        })
+        assert client.get('/auth/me', headers=headers).json()['confirmation_pending'] is False
+
+
+def test_without_smtp_nothing_is_asked_and_nothing_is_held_back() -> None:
+    # No link can reach anyone, so there is nothing to confirm with -- and a
+    # message that is only a line in the log reaches no stranger either.
+    client = TestClient(app)
+    body, headers = sign_up(client)
+    grace = UUID(body['user']['id'])
+    store.add_member(Member(id=grace, name='Grace', email='grace@example.com'))
+
+    assert body['user']['email_verified'] is False
+    assert body['user']['confirmation_pending'] is False
+    resend = client.post('/auth/verify-email/resend', headers=headers).json()
+    assert 'does not send email' in resend['status']
+    with Mail() as mail:
+        email_assignments(SimpleNamespace(name='Atlas'), UUID(int=0), 'S5', {grace: ['Refunds']})
+    assert [to for to, *_ in mail.sent] == ['grace@example.com']

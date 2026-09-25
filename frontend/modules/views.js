@@ -102,9 +102,13 @@ const PATHS = {
 export const icon = (name, size = 18) =>
   `<svg class="icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ''}</svg>`;
 
-/** Shown until the address is confirmed: the product will not email it meanwhile. */
+/**
+ * Shown while there is a confirmation to do: the address is unconfirmed and
+ * this server can send the link. Without SMTP nobody could open one, so it
+ * stays out of the way rather than asking for the impossible.
+ */
 const verifyBanner = () =>
-  state.user?.email_verified === false
+  state.user?.confirmation_pending
     ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
     : '';
 export const appTemplate = () =>

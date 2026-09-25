@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
-from .. import ratelimit
+from .. import emailer, ratelimit
 from ..auth import (
     create_access_token,
     create_reset_token,
@@ -45,6 +45,7 @@ def public_user(user: dict[str, str]) -> UserPublic:
         email=user["email"],
         email_notifications=user.get("email_notifications", "1") == "1",
         email_verified=user.get("email_verified", "1") == "1",
+        confirmation_pending=user.get("email_verified", "1") != "1" and emailer.delivers(),
     )
 
 
@@ -159,6 +160,8 @@ def resend_verification(
     )
     if user.get("email_verified", "1") == "1":
         return {"status": "That address is already confirmed."}
+    if not emailer.delivers():
+        return {"status": "This server does not send email yet, so there is no link to send."}
     _send_verification(user, background_tasks)
     return {"status": f"A new link is on its way to {user['email']}."}
 
