@@ -515,8 +515,12 @@ runs through MLX on Apple silicon, which a Linux container does not have.
 
 - **Data** lives in the `mongo-data` volume. It survives restarts, rebuilds
   and `docker compose down`; only `docker compose down -v` deletes it.
-- **Backups**: a dump a day into `./backups`, the last 14 kept. A volume is not
-  a backup -- it goes with the disk, and with a mistaken `down -v`. Restore one:
+- **Backups**: a dump a day into `./backups` (or `BACKUP_DIR`), the last 14
+  kept. A volume is not a backup -- it goes with the disk, and with a mistaken
+  `down -v`. On a Mac, Docker Desktop shares only `/Users`, `/Volumes`,
+  `/private` and `/tmp`, so a project kept elsewhere -- `/Applications`, say --
+  sets `BACKUP_DIR` in `.env` to an absolute folder under one of those, or adds
+  its own folder under Settings → Resources → File sharing. Restore one:
 
   ```bash
   docker compose exec -T mongo mongorestore --gzip --archive --drop \

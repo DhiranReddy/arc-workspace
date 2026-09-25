@@ -43,8 +43,11 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # A dump a day into ./backups, the last 14 kept. A volume is not a backup: it
-  # goes with the disk, and with a mistaken `down -v`. Restore one with
+  # A dump a day into ./backups (or BACKUP_DIR), the last 14 kept. A folder on
+  # the host rather than a volume: a volume goes with the disk, and with a
+  # mistaken `down -v`. On a Mac, Docker Desktop shares only /Users, /Volumes,
+  # /private and /tmp -- a project kept anywhere else needs BACKUP_DIR set to a
+  # folder under one of those. Restore one with
   #   docker compose exec -T mongo mongorestore --gzip --archive --drop \
   #     < backups/ai_auto_scrum-YYYY-MM-DD.archive.gz
   backup:
@@ -53,7 +56,7 @@ services:
       mongo:
         condition: service_healthy
     volumes:
-      - ./backups:/backups
+      - ${BACKUP_DIR:-./backups}:/backups
     entrypoint:
       - sh
       - -c
