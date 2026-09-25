@@ -1,0 +1,70 @@
+# A team server in one command: the app, MongoDB behind it, and a nightly backup.
+#
+#   docker compose up -d --build
+#
+# Settings come from .env, as they do when running locally -- AUTH_SECRET is
+# required and the app refuses to start without it. The database address is
+# set here, so a MONGODB_URL in .env meant for local work does not leak in.
+#
+# Data lives in the `mongo-data` volume and survives restarts, rebuilds and
+# `docker compose down`. Only `docker compose down -v` deletes it.
+
+services:
+  app:
+    build: .
+    ports:
+      - "${PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MONGODB_URL: mongodb://mongo:27017
+      # A local model runs through MLX on Apple silicon, which a Linux container
+      # does not have. Here it is Anthropic with ANTHROPIC_API_KEY, or rules.
+      MODEL_PROVIDER: anthropic
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:8.0
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # A dump a day into ./backups, the last 14 kept. A volume is not a backup: it
+  # goes with the disk, and with a mistaken `down -v`. Restore one with
+  #   docker compose exec -T mongo mongorestore --gzip --archive --drop \
+  #     < backups/ai_auto_scrum-YYYY-MM-DD.archive.gz
+  backup:
+    image: mongo:8.0
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - ./backups:/backups
+    entrypoint:
+      - sh
+      - -c
+      - |
+        while true; do
+          mongodump --uri=mongodb://mongo:27017/${MONGODB_DATABASE:-ai_auto_scrum} --gzip \
+            --archive=/backups/${MONGODB_DATABASE:-ai_auto_scrum}-$$(date +%Y-%m-%d).archive.gz \
+            && find /backups -name '*.archive.gz' -mtime +14 -delete
+          sleep 86400
+        done
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

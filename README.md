@@ -493,17 +493,35 @@ dependency in that bookkeeping is a screen that quietly shows stale numbers.
 
 ## Deploy
 
+A team server is one command: the app, MongoDB behind it, and a nightly backup.
+
 ```bash
-docker build -t ai-auto-scrum .
-docker run -p 8000:8000 \
-  -e AUTH_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
-  -e MONGODB_URL="mongodb://..." \
-  ai-auto-scrum
+python -c 'import secrets; print(secrets.token_urlsafe(48))'   # into .env as AUTH_SECRET
+docker compose up -d --build
 ```
+
+Settings come from `.env`, as they do locally. The database address is set by
+the compose file, so a `MONGODB_URL` meant for local work does not leak in, and
+the model is Anthropic's (with `ANTHROPIC_API_KEY`) or the rules: a local model
+runs through MLX on Apple silicon, which a Linux container does not have.
+`PORT` changes the published port.
+
+- **Data** lives in the `mongo-data` volume. It survives restarts, rebuilds
+  and `docker compose down`; only `docker compose down -v` deletes it.
+- **Backups**: a dump a day into `./backups`, the last 14 kept. A volume is not
+  a backup -- it goes with the disk, and with a mistaken `down -v`. Restore one:
+
+  ```bash
+  docker compose exec -T mongo mongorestore --gzip --archive --drop \
+    < backups/ai_auto_scrum-2026-09-26.archive.gz
+  ```
 
 The image runs as a non-root user and without `--reload`. `AUTH_SECRET` has no
 default and the app refuses to start without one, so a misconfigured container
 fails immediately rather than serving with a known secret.
+
+Running the app on the host with `MONGODB_URL` pointing at any MongoDB keeps
+everything across restarts while still using a local model.
 
 ## Test
 
