@@ -53,6 +53,11 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
                     for memory in store.get_project_memories(project.id)
                     if me in (memory.author_id, memory.member_id)
                 ),
+                "comments": dump(
+                    comment
+                    for comment in store.get_project_comments(project.id)
+                    if comment.author_id == me
+                ),
             }
             for project in projects
         ],
@@ -68,6 +73,7 @@ def delete_my_account(
     Your journal, goals, reviews, leave and the memories filed about you go. Work
     the team delivered stays -- finished stories and logged hours are the team's
     record -- and open stories lose your name so they show as needing an owner.
+    Your comments on stories stay, as "A former member".
     A project you own with other people in it has to be handed over first; one
     you own alone is deleted with everything in it.
     """
@@ -118,6 +124,12 @@ def _leave_project(project: Project, me: UUID) -> None:
             # Team knowledge stays with the team; only who wrote it is forgotten.
             memory.author_id = None
             store.add_memories([memory])
+    # Discussion on a story is the team's record of why it went the way it did,
+    # like team knowledge: it stays, and only who said it is forgotten.
+    for comment in store.get_project_comments(project.id):
+        if comment.author_id == me:
+            comment.author_id = None
+            store.add_comment(comment)
     for collection in ("work_entries", "goals", "saved_reviews"):
         store.delete_where(collection, project_id=project.id, member_id=me)
     project.member_ids = [member for member in project.member_ids if member != me]
@@ -138,6 +150,7 @@ def _delete_project(project: Project) -> None:
         "activities",
         "invitations",
         "holidays",
+        "comments",
     ):
         store.delete_where(collection, project_id=project.id)
     store.delete_where("integrations", id=project.id)

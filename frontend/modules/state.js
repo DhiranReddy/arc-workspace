@@ -46,6 +46,11 @@ export const state = {
   // Id of the story open in the side panel, if any. Not persisted: a reload
   // should land you on the board, not inside a half-finished edit.
   openIssue: null,
+  // The open story's discussion, read when it opens: { issueId, items }, with
+  // items null while it loads. Not part of the workspace sync, which would
+  // otherwise carry every story's comments on every re-read.
+  comments: null,
+  commentDraft: '',
   // Work memory. The conversation lives for the session only: it is a scratch
   // space, and what is worth keeping is saved as a memory.
   memoryTab: 'journal',

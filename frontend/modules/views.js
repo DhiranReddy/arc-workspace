@@ -654,6 +654,45 @@ export const work = () => {
 /** Every story in the project, wherever it sits. */
 const allStories = () => [...state.issues, ...state.backlog];
 
+const moment = (iso) =>
+  new Date(iso).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+/** What the team has said on a story, and a place to say more. */
+const discussion = (issue) => {
+  const thread = state.comments?.issueId === issue.id ? state.comments.items : null;
+  const said =
+    thread === null
+      ? '<p class="muted-note">Reading the discussion…</p>'
+      : thread.length
+        ? `<ol class="comment-list">${thread
+            .map(
+              (comment) => `<li class="comment">
+        <i class="avatar">${initials(comment.author_name)}</i>
+        <div>
+          <p class="comment-meta"><strong>${html(comment.author_name)}</strong><time datetime="${html(comment.created_at)}">${html(moment(comment.created_at))}</time>${
+            comment.author_id === state.user?.id
+              ? `<button class="link-danger" data-delete-comment="${comment.id}">Delete</button>`
+              : ''
+          }</p>
+          <p class="comment-text">${html(comment.text)}</p>
+        </div>
+      </li>`,
+            )
+            .join('')}</ol>`
+        : '<p class="muted-note">Nothing said yet. Questions, decisions, and why it changed belong here.</p>';
+  return `<section class="discussion" aria-label="Discussion">
+    <span class="field-label">Discussion</span>
+    ${said}
+    <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain…">${html(state.commentDraft)}</textarea></label>
+    <div class="comment-actions"><button class="button" id="post-comment"${thread === null ? ' disabled' : ''}>Comment</button><small>⌘↵ to post</small></div>
+  </section>`;
+};
+
 export const issuePanel = () => {
   const all = allStories();
   const issue = all.find((item) => item.id === state.openIssue);
@@ -700,6 +739,7 @@ export const issuePanel = () => {
       <button class="button dark" id="save-issue" data-issue="${issue.id}">Save changes</button>
       <button class="button" id="cancel-issue">Cancel</button>
     </div>
+    ${discussion(issue)}
   </aside>`;
 };
 

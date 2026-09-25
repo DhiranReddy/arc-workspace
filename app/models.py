@@ -749,3 +749,32 @@ class ProjectHistory(BaseModel):
     # Hours logged across every sprint, by member id -- people who have since
     # left included, since the total counts their hours too.
     hours_by_member: dict[UUID, float]
+
+
+class CommentCreate(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def check(self) -> "CommentCreate":
+        self.text = self.text.strip()
+        if not self.text:
+            raise ValueError("text must not be blank")
+        return self
+
+
+class Comment(CommentCreate):
+    """A line of discussion on a story."""
+
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    issue_id: UUID
+    # None once whoever wrote it deletes their account. The discussion is the
+    # team's record of why a story went the way it did, so it stays.
+    author_id: UUID | None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class CommentView(Comment):
+    # Resolved when read rather than stored, so a name is never left behind in
+    # the comment itself for account deletion to go looking for.
+    author_name: str

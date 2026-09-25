@@ -7,6 +7,7 @@ from pymongo.errors import DuplicateKeyError
 from .config import settings
 from .models import (
     Activity,
+    Comment,
     Goal,
     Holiday,
     Integrations,
@@ -38,6 +39,7 @@ class MemoryStore:
         self.goals: dict[UUID, Goal] = {}
         self.saved_reviews: dict[UUID, SavedReview] = {}
         self.integrations: dict[UUID, Integrations] = {}
+        self.comments: dict[UUID, Comment] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -270,6 +272,22 @@ class MemoryStore:
     def delete_goal(self, goal_id: UUID) -> None:
         self.goals.pop(goal_id, None)
 
+    def add_comment(self, comment: Comment) -> Comment:
+        return self._put("comments", comment)
+
+    def get_comment(self, comment_id: UUID) -> Comment | None:
+        return self.comments.get(comment_id)
+
+    def get_issue_comments(self, issue_id: UUID) -> list[Comment]:
+        found = [comment for comment in self.comments.values() if comment.issue_id == issue_id]
+        return sorted(found, key=lambda comment: comment.created_at)
+
+    def get_project_comments(self, project_id: UUID) -> list[Comment]:
+        return [comment for comment in self.comments.values() if comment.project_id == project_id]
+
+    def delete_comment(self, comment_id: UUID) -> None:
+        self.comments.pop(comment_id, None)
+
     def save_review(self, saved: SavedReview) -> SavedReview:
         return self._put("saved_reviews", saved)
 
@@ -343,6 +361,7 @@ class MongoStore(MemoryStore):
         "goals": Goal,
         "saved_reviews": SavedReview,
         "integrations": Integrations,
+        "comments": Comment,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -360,6 +379,7 @@ class MongoStore(MemoryStore):
         "activities": ["project_id", "at"],
         "goals": ["project_id", "member_id"],
         "saved_reviews": ["project_id", "member_id"],
+        "comments": ["issue_id", "project_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -428,6 +448,16 @@ class MongoStore(MemoryStore):
 
     def get_goal(self, goal_id: UUID) -> Goal | None:
         return self._one("goals", Goal, id=str(goal_id))
+
+    def get_comment(self, comment_id: UUID) -> Comment | None:
+        return self._one("comments", Comment, id=str(comment_id))
+
+    def get_issue_comments(self, issue_id: UUID) -> list[Comment]:
+        found = self._many("comments", Comment, issue_id=str(issue_id))
+        return sorted(found, key=lambda comment: comment.created_at)
+
+    def get_project_comments(self, project_id: UUID) -> list[Comment]:
+        return self._many("comments", Comment, project_id=str(project_id))
 
     def all_projects(self) -> list[Project]:
         return self._many("projects", Project)
@@ -631,6 +661,9 @@ class MongoStore(MemoryStore):
 
     def delete_goal(self, goal_id: UUID) -> None:
         self._delete("goals", goal_id)
+
+    def delete_comment(self, comment_id: UUID) -> None:
+        self._delete("comments", comment_id)
 
 
 def build_store() -> MemoryStore:

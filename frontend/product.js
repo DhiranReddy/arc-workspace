@@ -1492,6 +1492,82 @@ const bind = () => {
     });
   });
 
+  // The open story's discussion: read once when it opens, forgotten when it
+  // closes, so opening it again shows what was said in the meantime.
+  if (!state.openIssue) {
+    state.comments = null;
+    state.commentDraft = '';
+  } else if (state.comments?.issueId !== state.openIssue) {
+    const issueId = state.openIssue;
+    state.comments = { issueId, items: null };
+    state.commentDraft = '';
+    apiRequest(`/projects/${state.project.id}/issues/${issueId}/comments`, {}, state.token)
+      .then((items) => items || [])
+      .catch((error) => {
+        notify(error.message || 'Could not read the discussion.');
+        return [];
+      })
+      .then((items) => {
+        if (state.comments?.issueId !== issueId) return; // Closed or moved on meanwhile.
+        state.comments.items = items;
+        render();
+      });
+  }
+  const postComment = async () => {
+    const text = state.commentDraft.trim();
+    const issueId = state.openIssue;
+    if (!text || !issueId) return;
+    const button = document.querySelector('#post-comment');
+    if (button) button.disabled = true;
+    try {
+      const comment = await apiRequest(
+        `/projects/${state.project.id}/issues/${issueId}/comments`,
+        { method: 'POST', body: JSON.stringify({ text }) },
+        state.token,
+      );
+      if (state.comments?.issueId === issueId) {
+        state.comments.items = [...(state.comments.items || []), comment];
+      }
+      state.commentDraft = '';
+      render();
+      document.querySelector('#comment-text')?.focus();
+    } catch (error) {
+      notify(error.message || 'That comment did not post.');
+      if (button) button.disabled = false;
+    }
+  };
+  document.querySelector('#comment-text')?.addEventListener('input', (event) => {
+    // Kept in state so a repaint while typing does not wipe what is half written.
+    state.commentDraft = event.target.value;
+  });
+  document.querySelector('#comment-text')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      postComment();
+    }
+  });
+  document.querySelector('#post-comment')?.addEventListener('click', postComment);
+  document.querySelectorAll('[data-delete-comment]').forEach((button) => {
+    button.onclick = async () => {
+      const issueId = state.openIssue;
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/issues/${issueId}/comments/${button.dataset.deleteComment}`,
+          { method: 'DELETE' },
+          state.token,
+        );
+        if (state.comments?.issueId === issueId) {
+          state.comments.items = state.comments.items.filter(
+            (comment) => comment.id !== button.dataset.deleteComment,
+          );
+        }
+        render();
+      } catch (error) {
+        notify(error.message || 'Could not delete that comment.');
+      }
+    };
+  });
+
   const closeIssue = () => {
     state.openIssue = null;
     render();

@@ -71,6 +71,9 @@ itself against who is actually available.
 - Track stories on a drag-and-drop board, and open any story -- on the board or
   in the backlog -- in a side panel to edit the title, description, points, owner
   and status. The command palette finds both.
+- Discuss a story in its side panel: questions, the decision, why it changed.
+  The thread is read when the story opens rather than with the workspace, and
+  only whoever wrote a comment can take it back -- not a lead either.
 - Read the daily standup off the board: what each person finished since the
   last working day, what they have running, and what is in their way.
 - Say a story waits on another. Blocked work is marked on the board, raised as
@@ -278,7 +281,9 @@ against the record beneath them.
   machine should not be enough — then erases your journal, goals, reviews, leave
   and the memories filed about you. What the team delivered stays: finished
   stories keep your name, open ones lose it so they show as needing an owner,
-  and team knowledge you wrote stays without your name on it. A project you own
+  and team knowledge you wrote stays without your name on it. So do your
+  comments on stories: the discussion is how the team remembers why a story went
+  the way it did, so it reads "A former member". A project you own
   with other people in it has to be handed over first; one you own alone is
   deleted with everything in it.
 
@@ -532,6 +537,8 @@ serves is built or bundled -- the portal is still plain ES modules.
   come from the story it finishes, not from the pull request itself.
 - The CSV import brings in work still to do. Finished stories are counted and
   reported, but left out rather than dated to today.
+- Comments tell nobody. There are no emails or @mentions yet, and no count on
+  the board's cards, so a question on a story is seen when the story is opened.
 - Retrieval in the work memory is word overlap, not meaning; embeddings are the
   upgrade when a team's memory outgrows it.
 - Deleting an account takes the person's name out of the activity feed ("A

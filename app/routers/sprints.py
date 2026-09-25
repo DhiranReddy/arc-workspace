@@ -17,6 +17,9 @@ from ..insights import build_burndown, build_signals
 from ..memory import event
 from ..models import (
     AssignmentPlan,
+    Comment,
+    CommentCreate,
+    CommentView,
     Forecast,
     Holiday,
     HolidayCreate,
@@ -415,6 +418,80 @@ def update_project_issue(
     return store.save_issue(issue)
 
 
+def _project_issue(project_id: UUID, issue_id: UUID, user: dict[str, str]) -> Issue:
+    require_project_member(project_id, user)
+    issue = store.get_issue(issue_id)
+    if not issue or issue.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Issue not found")
+    return issue
+
+
+def _shown(comment: Comment) -> CommentView:
+    member = store.get_member(comment.author_id) if comment.author_id else None
+    return CommentView(
+        **comment.model_dump(), author_name=member.name if member else "A former member"
+    )
+
+
+@router.get(
+    "/projects/{project_id}/issues/{issue_id}/comments", response_model=list[CommentView]
+)
+def list_issue_comments(
+    project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[CommentView]:
+    """The discussion on a story, oldest first.
+
+    Read when the story is opened rather than with the workspace: every
+    story's comments on every re-read is the cost the workspace just shed.
+    """
+    _project_issue(project_id, issue_id, user)
+    return [_shown(comment) for comment in store.get_issue_comments(issue_id)]
+
+
+@router.post(
+    "/projects/{project_id}/issues/{issue_id}/comments",
+    response_model=CommentView,
+    status_code=201,
+)
+def add_issue_comment(
+    project_id: UUID,
+    issue_id: UUID,
+    payload: CommentCreate,
+    user: dict[str, str] = Depends(current_user),
+) -> CommentView:
+    """Say something on a story. Allowed on a closed sprint's too: talking about
+    how a story went does not change what was delivered."""
+    issue = _project_issue(project_id, issue_id, user)
+    comment = store.add_comment(
+        Comment(
+            project_id=project_id,
+            issue_id=issue_id,
+            author_id=UUID(user["id"]),
+            text=payload.text,
+        )
+    )
+    store.record(project_id, user, f"{user['name']} commented on {issue.title}")
+    return _shown(comment)
+
+
+@router.delete("/projects/{project_id}/issues/{issue_id}/comments/{comment_id}", status_code=204)
+def delete_issue_comment(
+    project_id: UUID,
+    issue_id: UUID,
+    comment_id: UUID,
+    user: dict[str, str] = Depends(current_user),
+) -> None:
+    """Only whoever wrote a comment can take it back -- not a lead either, the
+    same rule as the journal, so nobody's words are removed on their behalf."""
+    _project_issue(project_id, issue_id, user)
+    comment = store.get_comment(comment_id)
+    if not comment or comment.issue_id != issue_id:
+        raise HTTPException(status_code=404, detail="Comment not found")
+    if comment.author_id != UUID(user["id"]):
+        raise HTTPException(status_code=403, detail="Only whoever wrote a comment can remove it")
+    store.delete_comment(comment_id)
+
+
 @router.post("/projects/{project_id}/sprints/{sprint_id}/plan", response_model=AssignmentPlan)
 def plan_project_sprint(
     project_id: UUID,
@@ -679,6 +756,7 @@ def delete_project_issue(
         if sprint.closed_at:
             raise HTTPException(status_code=409, detail="This sprint is closed")
     _forget_blocker(project_id, issue_id)
+    store.delete_where("comments", issue_id=issue_id)
     store.delete_issue(issue_id)
 
 
