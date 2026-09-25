@@ -229,3 +229,69 @@ def test_blocked_work_is_raised_as_a_signal() -> None:
         f"/projects/{project['id']}/sprints/{sprint['id']}/summary", headers=headers
     ).json()
     assert not [s for s in cleared['signals'] if s['code'] == 'blocked_work']
+
+
+def test_a_backlog_story_moves_into_a_sprint_and_back() -> None:
+    # "To sprint" answered 200 and moved nothing: the update model had no
+    # sprint_id, so the field was dropped on the way in.
+    client = TestClient(app)
+    headers, project, _ = workspace(client)
+    sprint = sprint_for(client, headers, project)
+    story = add(client, headers, project, 'Dispute handling')
+    base = f"/projects/{project['id']}"
+
+    moved = client.patch(f"{base}/issues/{story['id']}", headers=headers,
+                         json={'sprint_id': sprint['id']})
+
+    assert moved.status_code == 200
+    assert moved.json()['sprint_id'] == sprint['id']
+    assert titles(client.get(f'{base}/backlog', headers=headers)) == []
+    assert titles(client.get(f"{base}/sprints/{sprint['id']}/issues", headers=headers)) == [
+        'Dispute handling'
+    ]
+    feed = client.get(f'{base}/activity', headers=headers).json()
+    assert feed[0]['message'] == 'Ada moved Dispute handling into Sprint 1'
+
+    client.patch(f"{base}/issues/{story['id']}", headers=headers, json={'sprint_id': None})
+    assert titles(client.get(f'{base}/backlog', headers=headers)) == ['Dispute handling']
+
+
+def test_a_move_only_goes_between_open_sprints_of_the_same_project() -> None:
+    client = TestClient(app)
+    headers, project, _ = workspace(client)
+    base = f"/projects/{project['id']}"
+    open_sprint = sprint_for(client, headers, project, 'Open')
+    closed = sprint_for(client, headers, project, 'Closed')
+    finished = add(client, headers, project, 'Shipped', sprint=closed)
+    # Done, so closing keeps it in the sprint; unfinished work would return
+    # to the backlog and there would be nothing to move out of a closed sprint.
+    client.patch(f"{base}/issues/{finished['id']}", headers=headers, json={'status': 'done'})
+    client.post(f"{base}/sprints/{closed['id']}/close", headers=headers, json={})
+    waiting = add(client, headers, project, 'Waiting')
+    other = client.post('/projects', headers=headers, json={'name': 'B', 'key': 'BEE'}).json()
+    elsewhere = sprint_for(client, headers, other, 'Theirs')
+
+    into_closed = client.patch(f"{base}/issues/{waiting['id']}", headers=headers,
+                               json={'sprint_id': closed['id']})
+    out_of_closed = client.patch(f"{base}/issues/{finished['id']}", headers=headers,
+                                 json={'sprint_id': open_sprint['id']})
+    into_theirs = client.patch(f"{base}/issues/{waiting['id']}", headers=headers,
+                               json={'sprint_id': elsewhere['id']})
+
+    assert into_closed.status_code == 409
+    assert out_of_closed.status_code == 409
+    assert into_theirs.status_code == 404
+    assert titles(client.get(f'{base}/backlog', headers=headers)) == ['Waiting']
+
+
+def test_an_update_with_a_field_it_does_not_know_is_refused_not_ignored() -> None:
+    client = TestClient(app)
+    headers, project, _ = workspace(client)
+    story = add(client, headers, project, 'Story')
+
+    typo = client.patch(f"/projects/{project['id']}/issues/{story['id']}", headers=headers,
+                        json={'titel': 'Renamed'})
+
+    assert typo.status_code == 422
+    assert client.patch(f"/projects/{project['id']}", headers=headers,
+                        json={'timezone': 'UTC', 'colour': 'blue'}).status_code == 422

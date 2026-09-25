@@ -314,6 +314,29 @@ def list_project_sprint_issues(
 
 
 
+def _check_move(
+    project_id: UUID, issue: Issue, fields: dict, user: dict[str, str]
+) -> str | None:
+    """Where a story is being moved, as the activity feed says it, or None.
+
+    Only an open sprint of this project takes work, and a closed sprint's
+    stories are its record, so neither end of a move may be closed. Moving a
+    story used to be silently ignored: the field was dropped on the way in.
+    """
+    if "sprint_id" not in fields or fields["sprint_id"] == issue.sprint_id:
+        return None
+    if issue.sprint_id:
+        _, current = require_project_sprint(project_id, issue.sprint_id, user)
+        if current.closed_at:
+            raise HTTPException(status_code=409, detail="This story belongs to a closed sprint")
+    if fields["sprint_id"] is None:
+        return "back to the backlog"
+    _, target = require_project_sprint(project_id, fields["sprint_id"], user)
+    if target.closed_at:
+        raise HTTPException(status_code=409, detail="That sprint is closed")
+    return f"into {target.name}"
+
+
 def _check_blockers(project_id: UUID, issue_id: UUID, blockers: list[UUID]) -> None:
     """Every blocker must be a real story in this project, and add no loop."""
     project = store.get_project(project_id)
@@ -394,6 +417,7 @@ def update_project_issue(
         )
     if "blocked_by" in fields:
         _check_blockers(project_id, issue.id, fields["blocked_by"] or [])
+    moved_to = _check_move(project_id, issue, fields, user)
     was_done = issue.status is WorkStatus.DONE
     previous_owner = issue.assignee_id
     for field, value in fields.items():
@@ -401,6 +425,8 @@ def update_project_issue(
     issue.version += 1
     if issue.status is WorkStatus.DONE and not was_done:
         store.record(project_id, user, f"{user['name']} finished {issue.title}", "success")
+    if moved_to is not None:
+        store.record(project_id, user, f"{user['name']} moved {issue.title} {moved_to}")
     if issue.assignee_id and issue.assignee_id != previous_owner:
         background_tasks.add_task(
             email_assignments,

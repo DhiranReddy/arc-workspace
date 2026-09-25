@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 # Scrum sprints run one to four weeks. The cap is generous, but bounded: every
 # summary walks the sprint day by day for each member.
@@ -56,6 +56,13 @@ class Issue(IssueCreate):
 
 
 class IssueUpdate(BaseModel):
+    # An update carrying a field this does not know is refused rather than
+    # answered 200 with nothing changed -- which is how moving a story into a
+    # sprint went unnoticed: the field was dropped and the reply said success.
+    model_config = ConfigDict(extra="forbid")
+
+    # Into a sprint of this project, or null to return it to the backlog.
+    sprint_id: UUID | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=4000)
     story_points: int | None = Field(default=None, ge=0)
@@ -106,6 +113,11 @@ class UserUpdate(BaseModel):
     # Assignment emails and journal reminders. Invitations and password resets
     # are always sent: they are asked for.
     email_notifications: bool | None = None
+    # An update carrying a field this does not know is refused rather than
+    # answered 200 with nothing changed -- which is how moving a story into a
+    # sprint went unnoticed: the field was dropped and the reply said success.
+    model_config = ConfigDict(extra="forbid")
+
 
 
 def _check_timezone(name: str | None) -> None:
@@ -137,6 +149,11 @@ class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     timezone: str | None = Field(default=None, max_length=64)
     # Times of day in the project's timezone, on weekdays. Null turns them off.
+    # An update carrying a field this does not know is refused rather than
+    # answered 200 with nothing changed -- which is how moving a story into a
+    # sprint went unnoticed: the field was dropped and the reply said success.
+    model_config = ConfigDict(extra="forbid")
+
     standup_post_time: str | None = Field(default=None, pattern=TIME_OF_DAY)
     journal_reminder_time: str | None = Field(default=None, pattern=TIME_OF_DAY)
 
@@ -231,6 +248,11 @@ class MemberUpdate(BaseModel):
     capacity_hours_per_day: float | None = Field(default=None, gt=0, le=24)
     skills: str | None = Field(default=None, max_length=300)
     github_login: str | None = Field(default=None, max_length=100)
+    # An update carrying a field this does not know is refused rather than
+    # answered 200 with nothing changed -- which is how moving a story into a
+    # sprint went unnoticed: the field was dropped and the reply said success.
+    model_config = ConfigDict(extra="forbid")
+
 
 
 class Member(MemberCreate):
@@ -257,6 +279,11 @@ class SprintUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     goal: str | None = Field(default=None, max_length=200)
     start_date: date | None = None
+    # An update carrying a field this does not know is refused rather than
+    # answered 200 with nothing changed -- which is how moving a story into a
+    # sprint went unnoticed: the field was dropped and the reply said success.
+    model_config = ConfigDict(extra="forbid")
+
     end_date: date | None = None
     committed_story_points: int | None = Field(default=None, gt=0)
 

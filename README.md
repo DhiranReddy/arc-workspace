@@ -21,7 +21,9 @@ itself against who is actually available.
 - `app/importer.py` reads a Jira or Trello CSV export into stories.
 - `app/demo.py` builds a filled-in workspace for someone trying the product.
 - `app/store.py` owns memory/MongoDB persistence.
-- `app/models.py` owns shared API contracts and their validation.
+- `app/models.py` owns shared API contracts and their validation. Update
+  bodies refuse fields they do not know, rather than answering 200 with
+  nothing changed.
 - `frontend/product.js` is the shell: render, focus, DOM wiring, and actions.
 - `frontend/modules/` holds `state` (the model and its cache), `views` (functions
   returning HTML), `sync` (API hydration), `format`, `api`, and `storage`.
