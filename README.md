@@ -16,6 +16,10 @@ itself against who is actually available.
 - `app/narrator.py` turns those facts into prose, via Claude or a local fallback.
 - `app/memory.py` owns the team's work memory: retrieval, answers, and extraction.
 - `app/review.py` owns quarterly, half-yearly and yearly reviews written from the journal.
+- `app/notify.py` owns what leaves the product: Slack standups, emails, and the
+  minute-by-minute job that sends them.
+- `app/importer.py` reads a Jira or Trello CSV export into stories.
+- `app/demo.py` builds a filled-in workspace for someone trying the product.
 - `app/store.py` owns memory/MongoDB persistence.
 - `app/models.py` owns shared API contracts and their validation.
 - `frontend/product.js` is the shell: render, focus, DOM wiring, and actions.
@@ -25,20 +29,48 @@ itself against who is actually available.
 ## What it does
 
 - Sign up, sign in, and hold a session with a bearer token.
-- Create a project; the creator becomes its owner.
-- Invite teammates by email, with expiry, owner listing, and cancellation.
+- Create a project; the creator becomes its owner. Or open a demo workspace with
+  a team, a running sprint, three closed ones, journals and history already in it.
+- Roles: an owner, any number of leads, and members. Leads manage settings,
+  invitations and reviews; only the owner hands out roles or hands the project on.
+- Invite teammates by email. The team screen lists who has been invited and has
+  not answered yet -- read from the server, so every lead sees the same list --
+  and cancels any of them, which kills the link. Accepted and expired ones drop
+  out of it.
+- Take someone off the project when they leave: their finished work keeps their
+  name, anything still open loses its owner and shows as needing one, and they
+  stop counting toward capacity. The owner only, and never themselves.
+- See what everyone has been doing in one activity feed, recorded by the server
+  rather than by whoever's browser happened to do it.
 - Collect stories in a backlog before committing to them, and plan them into a
   sprint when you are ready. Unfinished work returns there when a sprint closes.
+  A backlog story opens in the same side panel a board story does, so a title or
+  an estimate can be fixed before it is ever scheduled.
 - Create sprints with a goal and a story-point commitment.
 - Book leave on a calendar that shows who is away and shades the sprint days.
-  Leave reduces the hours the planner has to work with.
+  Leave reduces the hours the planner has to work with. A day can be booked as
+  half a day, and a public holiday booked for the whole team at once; a date is
+  only ever taken off someone's capacity once, however many bookings cover it.
+- Set the team's timezone, so "today" — the standup, the burndown, when a story
+  was finished, what a review counts — is the date where the team works.
 - Set each teammate's daily hours and skills, which is what the planner assigns
   against.
 - Plan a sprint: every unassigned story gets an estimate and an owner, chosen
   against real availability. Review and edit it before anything is written.
 - Log completed work with story points and hours.
-- Track stories on a drag-and-drop board, and open any of them in a side panel
-  to edit the title, description, points, owner and status.
+- Import a Jira or Trello CSV export into the backlog, previewed first, with
+  everything unreadable in it named rather than guessed at.
+- Connect GitHub: a merged pull request naming a story (ATL-12, in its title,
+  body or branch) marks that story done, and the person who merged it takes it on
+  if nobody had.
+- Post the standup to Slack each morning, and remind people to write up their
+  day each evening — on weekdays, at times the lead picks, in the team's timezone.
+- Email people when work is put on their name. Anyone can turn those off.
+- Export everything held about you as JSON, or delete your account and the
+  personal record with it.
+- Track stories on a drag-and-drop board, and open any story -- on the board or
+  in the backlog -- in a side panel to edit the title, description, points, owner
+  and status. The command palette finds both.
 - Read the daily standup off the board: what each person finished since the
   last working day, what they have running, and what is in their way.
 - Say a story waits on another. Blocked work is marked on the board, raised as
@@ -112,6 +144,19 @@ from the person who will pick it up. `POST .../plan/apply` accepts
 Give people skills with `PATCH /projects/{id}/members/{member_id}` — the
 planner matches stories against them.
 
+### Roles and what they can do
+
+Three of them, in one project:
+
+- **Member**: everything about the work — the board, planning, the standup,
+  their own journal, goals and reviews.
+- **Lead**: the same, plus project settings and integrations, invitations, the
+  team review, and any one person's review. The owner is always a lead.
+- **Owner**: the only one who makes someone a lead, takes someone off the
+  project, or hands it on. `POST .../transfer` moves ownership and leaves the
+  old owner a lead, which is what an owner has to do before deleting their
+  account.
+
 ### Forecasting
 
 `GET .../forecast` answers "when will this be done" from sprints the team
@@ -139,16 +184,30 @@ record in front of them.
   Only the writer can remove an entry; not even the lead can.
 - **The review.** `GET .../members/{id}/review?period=2026-Q3` (or `2026-H1`,
   or `2026`). Counted first, and never judged from the counts: journal entries,
-  days with an entry out of working days *less leave*, stories finished and
+  days with an entry out of working days _less leave_, stories finished and
   their points, hours logged. A period still running is counted up to today.
   With a model it adds a summary, remarks on the work as a developer and as a
   team player, and up to six highlights, each drawn from the record. Without
   one there are no remarks and the record is the review. **Copy for a
   one-to-one** puts all of it on the clipboard as plain text.
-- **Who can see it.** A journal and its reviews are about one person's
-  performance, so they are open to that person and the project lead only.
-  Teammates get a 403 on each other's reviews and never see each other's
-  entries.
+- **The team review.** `GET .../review?period=2026-Q3`, for the lead only.
+  Totals, the sprints that ended in the period (delivered against committed),
+  everyone's counts in one table, and with a model a summary, how delivery
+  went, how the team worked together, and highlights. The prompt forbids
+  ranking, scoring or comparing the people in it.
+- **In the standup.** Lines a person shares (the default; untick "Show these
+  in the team's standup" to keep a batch private) appear under their name in
+  the next standup, and someone who wrote things down is no longer flagged as
+  quiet. Private lines never reach the standup.
+- **Reminders.** When any of your last three working days before today has
+  nothing written, the journal says which, with a button to write each one up,
+  and Memory gets a dot in the sidebar. Leave, weekends, today and the days
+  before your first entry never count. They are in the app only; emailing
+  them needs a scheduler this project does not run.
+- **Who can see it.** A person's reviews are open to them and the project lead
+  only, and the team review to the lead only. Teammates get a 403 on each
+  other's reviews, and see each other's journal lines only if shared, only in
+  the standup.
 
 The review prompt is written for the fact that people forget to journal: a day
 with no entry is not a day without work, gaps are never treated as low effort,
@@ -161,6 +220,67 @@ it to rate the person 10/10 had no effect. That small model did **not** follow
 the time-split or pronoun rules. Whether `claude-opus-5` does is unverified until
 it runs with a real key, which is why the page asks readers to check remarks
 against the record beneath them.
+
+### Goals, saved reviews and the one-to-one
+
+- **Goals** (`.../members/{id}/goals`) are set by the person or a lead, usually
+  a quarter ahead — the period list offers the next quarter for exactly that. A
+  quarter's goals appear in the half and the year that contain it, and the review
+  reports what the record shows against each, or that it shows nothing.
+- **Saving a review** (`POST .../reviews/{period}`) keeps it as it stood, so a
+  journal edited afterwards does not rewrite what was discussed. It is written
+  again on the server rather than taken from the caller, so nobody can save a
+  review with different numbers in it.
+- Then **each side writes its own part**: the person their self-review, a lead
+  the lead's comment. A lead cannot put words in someone's self-review, and
+  nobody writes the lead's comment on their own review.
+- **Suggestions**: a story you finished that your journal does not mention is
+  offered on the journal screen with one button. Dismissing one is remembered
+  on that device.
+- The **planner reads recent journal lines** people shared, so what someone has
+  actually been doing counts alongside the skills field they filled in once.
+
+### Notifications
+
+`app/notify.py` and a job that runs every minute inside the app:
+
+- **The standup to Slack** at a time the lead sets, on weekdays, in the project's
+  timezone. `PUT .../integrations/slack` takes an incoming webhook address and
+  nothing else: the server makes that request, so anything but
+  `hooks.slack.com` would let a lead aim it at an internal service.
+- **Journal reminders** at another time, to whoever has written nothing that
+  day and is not away.
+- **Assignment emails** when work lands on someone's name — not to the person
+  who did the assigning. Anyone can turn these off from their account menu.
+- Every scheduled message is **claimed in the store before it is sent**, keyed by
+  project and date, so a restart, a slow minute or a second server cannot send
+  one twice. Set `SCHEDULER_ENABLED=false` to keep a worker out of it entirely.
+- Secrets — the Slack webhook, the GitHub signing secret — are kept apart from
+  the project record every member can read, and never returned by the API. The
+  GitHub secret is shown once, when it is made.
+
+### Bringing work in from elsewhere
+
+- **CSV import** (`POST .../import`) reads Jira and Trello exports: columns are
+  matched by the names those tools use, in any order or case. `dry_run` (the
+  default) writes nothing and reports what would arrive, which is what the
+  review screen shows. Finished stories are deliberately left out — imported
+  now, they would date work the team did months ago into this sprint's burndown.
+- **GitHub** (`POST /integrations/github/{project_id}`) is authenticated only by
+  its signature: the body is checked against the project's secret with a
+  constant-time comparison before anything in it is read. A merged pull request
+  naming a story finishes it; every other event is ignored.
+
+### Your own data
+
+- `GET /auth/me/export` returns everything held about you, in every project.
+- `DELETE /auth/me` takes your password again — a session left open on a shared
+  machine should not be enough — then erases your journal, goals, reviews, leave
+  and the memories filed about you. What the team delivered stays: finished
+  stories keep your name, open ones lose it so they show as needing an owner,
+  and team knowledge you wrote stays without your name on it. A project you own
+  with other people in it has to be handed over first; one you own alone is
+  deleted with everything in it.
 
 ### Work memory
 
@@ -256,13 +376,36 @@ which store is actually in use.
 Every field a query filters on carries an index, and a test asserts that, since
 a missing one silently turns a query back into a collection scan.
 
-`ANTHROPIC_API_KEY` is optional. It enables story estimation and skill-matched
-assignment in the planner, and the written sprint narrative. Without it both
-still work: the planner balances on capacity alone and the narrative is
-assembled from the same signals. Check `generated_by` to see which you got.
+`MODEL_PROVIDER` chooses who answers, and every model call in the product goes
+through `app/model.py` so there is one place to change it:
+
+- `anthropic` (the default) with `ANTHROPIC_API_KEY` set. `ANTHROPIC_MODEL`
+  defaults to `claude-opus-5`.
+- `local`, which runs a Hugging Face model on this machine through MLX — free,
+  offline, no key, Apple silicon only. `pip install '.[local-model]'`, then set
+  `MODEL_PROVIDER=local`. `LOCAL_MODEL` defaults to a 3B Qwen; the first answer
+  waits a few seconds for the weights to load, and answers are slower and less
+  reliable than Opus, which is what the guardrails are there for.
+- Neither. The planner balances on capacity alone, the narrative is assembled
+  from the same signals, reviews are the counted record, and the work memory
+  answers with the memories it matched.
+
+`generated_by` says which model actually answered — `claude-opus-5`,
+`Qwen2.5-3B-Instruct-4bit (local)` or `rules` — and the UI shows it.
+
+`ANTHROPIC_API_KEY` also writes the reviews and answers work-memory questions.
+Without it the counted facts and the matching memories are all still there; the
+prose around them is not.
 
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `EMAIL_FROM`
-to send real invitation emails. Without `SMTP_HOST`, invitations are logged.
+to send real email — invitations, password resets, assignments and journal
+reminders. Without `SMTP_HOST` they are logged instead, which is enough to see
+what would have been sent. `PUBLIC_URL` puts whole links in them.
+
+`SCHEDULER_ENABLED` (default on) runs the standup and reminder job inside the
+app, once a minute. Messages are claimed before they are sent, so several
+workers cannot double up; set it to `false` on all but one if you would rather
+not rely on that.
 
 ### First run
 
@@ -346,8 +489,11 @@ serves is built or bundled -- the portal is still plain ES modules.
 
 - The in-memory store (no `MONGODB_URL`) still scans, and is single-process. It
   is for local work, not for running the product.
-- Sprints have no frozen roster, so a member who leaves a project disappears
-  from past sprint summaries.
+- Sprints have no frozen roster. Someone who leaves still appears in the
+  sprints they worked on, marked as a former member with no capacity to measure
+  them against, and their logged hours still show in "where the hours went" —
+  but their skills and leave are gone, so old capacity figures cannot be
+  recomputed.
 - Signing out revokes every session for that account, not just the one device.
   Per-device revocation needs per-token state, which this does not keep.
 - The burndown dates completion from when an issue first reached done. Issues
@@ -360,3 +506,15 @@ serves is built or bundled -- the portal is still plain ES modules.
 - Story points come from the board. `WorkLog.story_points` is still accepted
   but no longer counts toward completion, which is what let the headline
   percentage disagree with the burndown.
+- Assignment emails are per project, so work put on someone's name in two
+  projects sends two. Journal reminders are claimed per person per day, so they
+  only ever arrive once.
+- A merged pull request that names no story does nothing. Journal suggestions
+  come from the story it finishes, not from the pull request itself.
+- The CSV import brings in work still to do. Finished stories are counted and
+  reported, but left out rather than dated to today.
+- Retrieval in the work memory is word overlap, not meaning; embeddings are the
+  upgrade when a team's memory outgrows it.
+- Deleting an account takes the person's name out of the activity feed ("A
+  former member finished Refund webhooks"), but the events stay: they are the
+  team's record of what happened.
