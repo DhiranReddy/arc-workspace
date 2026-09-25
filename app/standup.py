@@ -16,6 +16,7 @@ from .models import (
     PersonStandup,
     Sprint,
     SprintStandup,
+    WorkEntry,
     WorkLog,
     WorkStatus,
 )
@@ -39,11 +40,15 @@ def build_standup(
     project_issues: list[Issue],
     today: date,
     since: date | None = None,
+    journal: list[WorkEntry] = (),
 ) -> SprintStandup:
     """One reading of where the team is, as of `today`.
 
     `project_issues` is every story in the project, because a blocker may live
     in the backlog or another sprint and still be what someone is waiting on.
+
+    `journal` is what people wrote down. Only entries they chose to share are
+    read, so a private line never reaches the team through the standup.
     """
     since = since or previous_working_day(today, sprint)
     by_id = {issue.id: issue for issue in project_issues}
@@ -78,6 +83,11 @@ def build_standup(
             and (waiting := unfinished_blockers(issue, by_id))
         ]
         hours = logged_since(member.id)
+        noted = [
+            entry.text
+            for entry in sorted(journal, key=lambda entry: (entry.day, entry.created_at))
+            if entry.member_id == member.id and entry.shared and entry.day >= since
+        ]
         people.append(
             PersonStandup(
                 member_id=member.id,
@@ -86,7 +96,10 @@ def build_standup(
                 in_flight=in_flight,
                 blocked=blocked,
                 hours_logged=hours,
-                quiet=not finished and not in_flight and hours == 0,
+                noted=noted,
+                # Someone who wrote down what they did has not been quiet, even
+                # if none of it was a story on the board.
+                quiet=not finished and not in_flight and hours == 0 and not noted,
             )
         )
 

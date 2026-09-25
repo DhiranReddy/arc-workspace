@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app import memory as engine
+from app import model
 from app.main import app
 from app.models import Member, Memory, MemoryKind, MemoryTurn
 from tests.test_rebalance import team_of_two
@@ -62,7 +63,7 @@ def test_plurals_find_their_singular() -> None:
 
 def test_without_a_model_the_matching_memories_are_the_answer() -> None:
     billing = note('Only Grace can deploy the billing service')
-    with patch.object(engine.settings, 'anthropic_api_key', ''):
+    with patch.object(model.settings, 'anthropic_api_key', ''):
         reply = engine.answer('who deploys billing?', [billing], [GRACE], [])
 
     assert reply.generated_by == 'rules'
@@ -104,7 +105,7 @@ def test_the_model_gets_numbered_memories_as_data_and_answers_at_low_effort() ->
     client = MagicMock()
     client.messages.create.return_value = response
     with (
-        patch.object(engine.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
         patch('anthropic.Anthropic', return_value=client),
     ):
         reply = engine.answer('who deploys billing?', [billing], [GRACE], [])
@@ -128,7 +129,7 @@ def test_without_a_model_each_line_of_notes_is_proposed_with_its_subject() -> No
     - We agreed: no releases on Fridays
     ok
     '''
-    with patch.object(engine.settings, 'anthropic_api_key', ''):
+    with patch.object(model.settings, 'anthropic_api_key', ''):
         found = engine.extract(notes, [GRACE, Member(name='Ada', email='ada@example.com')])
 
     assert [(item.summary, item.member_id) for item in found] == [
@@ -273,3 +274,29 @@ def test_what_is_recorded_about_someone_reaches_the_planner() -> None:
     team = {person['name']: person for person in json.loads(ask.call_args.args[0])['team']}
     assert team['Grace']['notes'] == ['Only Grace can deploy billing']
     assert team['Ada']['notes'] == []
+
+
+def test_what_someone_has_been_doing_reaches_the_planner_unless_they_kept_it_private() -> None:
+    from datetime import date
+
+    from app.models import WorkEntry
+    from app.planner import build_plan
+    from tests.test_planner import SPRINT, TODAY, issue, member
+
+    grace = member('Grace')
+    journal = [
+        WorkEntry(project_id=PROJECT, member_id=grace.id, day=date(2026, 9, 1),
+                  text='Built the refund webhooks'),
+        WorkEntry(project_id=PROJECT, member_id=grace.id, day=date(2026, 9, 2),
+                  text='Migrated billing to the new provider'),
+        WorkEntry(project_id=PROJECT, member_id=grace.id, day=date(2026, 9, 3),
+                  text='Interview at another company', shared=False),
+    ]
+    with patch('app.planner._ask', return_value=None) as ask:
+        build_plan(SPRINT, [grace], [], [], [issue('Billing webhooks', 3)], TODAY, journal=journal)
+
+    [person] = json.loads(ask.call_args.args[0])['team']
+    assert person['recent_work'] == [
+        'Migrated billing to the new provider', 'Built the refund webhooks',
+    ]
+

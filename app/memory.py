@@ -17,12 +17,11 @@ import re
 from functools import lru_cache
 from uuid import UUID
 
-from .config import settings
+from . import model
 from .models import Member, Memory, MemoryAnswer, MemoryCreate, MemoryKind, MemoryTurn
 
 logger = logging.getLogger(__name__)
 
-MODEL = "claude-opus-5"
 SUMMARY_LIMIT = 280
 # Enough to answer from, few enough that the answer can cite each one.
 SOURCES = 6
@@ -146,7 +145,7 @@ def answer(
             generated_by="rules",
             sources=sources,
         )
-    return MemoryAnswer(answer=text, generated_by=MODEL, sources=sources)
+    return MemoryAnswer(answer=text, generated_by=model.name(), sources=sources)
 
 
 def extract(text: str, members: list[Member]) -> list[MemoryCreate]:
@@ -237,24 +236,5 @@ def _extract_text(facts_json: str) -> str | None:
 
 
 def call_model(system: str, facts_json: str, **options) -> str | None:
-    if not settings.anthropic_api_key:
-        return None
-    try:
-        import anthropic
-    except ImportError:
-        return None
-    try:
-        client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60.0)
-        response = client.messages.create(
-            model=MODEL,
-            system=system,
-            messages=[{"role": "user", "content": facts_json}],
-            **options,
-        )
-    except Exception:
-        logger.warning("Work memory model call failed; answering from rules", exc_info=True)
-        return None
-    if response.stop_reason == "refusal":
-        return None
-    text = "".join(block.text for block in response.content if block.type == "text").strip()
-    return text or None
+    """The seam the tests replace. Everything model-shaped goes through app/model.py."""
+    return model.ask(system, facts_json, **options)

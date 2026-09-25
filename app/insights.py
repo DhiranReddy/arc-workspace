@@ -231,7 +231,7 @@ def build_signals(
                 level=SignalLevel.WATCH,
                 code="holiday_crunch",
                 message=(
-                    f"{holiday_days} holiday days across the team remove a quarter or more "
+                    f"{holiday_days:g} holiday days across the team remove a quarter or more "
                     f"of the sprint's capacity."
                 ),
             )

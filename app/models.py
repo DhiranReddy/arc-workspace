@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
 
@@ -40,6 +41,9 @@ class IssueCreate(BaseModel):
 
 class Issue(IssueCreate):
     id: UUID = Field(default_factory=uuid4)
+    # Its number in this project, shown as ATL-12 and what a pull request names.
+    # 0 for stories created before numbering existed.
+    number: int = 0
     # Held directly rather than reached through the sprint, because a backlog
     # story has no sprint to reach through.
     project_id: UUID
@@ -88,17 +92,102 @@ class UserPublic(BaseModel):
     id: UUID
     name: str
     email: EmailStr
+    email_notifications: bool = True
+
+
+class UserUpdate(BaseModel):
+    # Assignment emails and journal reminders. Invitations and password resets
+    # are always sent: they are asked for.
+    email_notifications: bool | None = None
+
+
+def _check_timezone(name: str | None) -> None:
+    if name is None:
+        return
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError("timezone must be an IANA name, such as Asia/Kolkata") from None
 
 
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     key: str = Field(min_length=2, max_length=10, pattern=r"^[A-Za-z0-9]+$")
+    # Where the team works. "Today" -- for the standup, the burndown, reviews and
+    # the day a story was finished -- is the date there, not in UTC.
+    timezone: str = Field(default="UTC", max_length=64)
+
+    @model_validator(mode="after")
+    def check_timezone(self) -> "ProjectCreate":
+        _check_timezone(self.timezone)
+        return self
+
+
+TIME_OF_DAY = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    timezone: str | None = Field(default=None, max_length=64)
+    # Times of day in the project's timezone, on weekdays. Null turns them off.
+    standup_post_time: str | None = Field(default=None, pattern=TIME_OF_DAY)
+    journal_reminder_time: str | None = Field(default=None, pattern=TIME_OF_DAY)
+
+    @model_validator(mode="after")
+    def check_timezone(self) -> "ProjectUpdate":
+        _check_timezone(self.timezone)
+        return self
 
 
 class Project(ProjectCreate):
     id: UUID = Field(default_factory=uuid4)
     owner_id: UUID
     member_ids: list[UUID] = Field(default_factory=list)
+    # People who manage the team alongside the owner: settings, invitations and
+    # everyone's reviews. The owner is always a lead without being listed here.
+    lead_ids: list[UUID] = Field(default_factory=list)
+    # When the standup is posted to Slack, and when people without a journal
+    # entry that day are reminded. Local times in `timezone`; None is off.
+    standup_post_time: str | None = None
+    journal_reminder_time: str | None = None
+
+
+class Integrations(BaseModel):
+    """A project's connections to other services.
+
+    Kept apart from Project because these are secrets: anyone holding the Slack
+    webhook can post to the channel, and anyone with the GitHub secret can forge
+    events. Project is sent to every member; this never leaves the server.
+    """
+
+    id: UUID  # the project's id
+    slack_webhook_url: str | None = None
+    github_secret: str | None = None
+
+
+class IntegrationStatus(BaseModel):
+    slack_connected: bool
+    github_connected: bool
+
+
+class SlackConnect(BaseModel):
+    webhook_url: str = Field(max_length=300)
+
+    @model_validator(mode="after")
+    def check_host(self) -> "SlackConnect":
+        # The server makes a request to this address. Anything but Slack's own
+        # webhook host would let a lead aim it at internal services.
+        if not self.webhook_url.startswith("https://hooks.slack.com/services/"):
+            raise ValueError("webhook_url must be a Slack incoming webhook address")
+        return self
+
+
+class RoleChange(BaseModel):
+    role: Literal["lead", "member"]
+
+
+class OwnershipTransfer(BaseModel):
+    member_id: UUID
 
 
 class InvitationCreate(BaseModel):
@@ -127,11 +216,14 @@ class MemberCreate(BaseModel):
     # Free text: "React, design systems" or "Postgres, data pipelines". The
     # planner matches stories against it.
     skills: str = Field(default="", max_length=300)
+    # Their GitHub username, to match the author of a merged pull request.
+    github_login: str = Field(default="", max_length=100)
 
 
 class MemberUpdate(BaseModel):
     capacity_hours_per_day: float | None = Field(default=None, gt=0, le=24)
     skills: str | None = Field(default=None, max_length=300)
+    github_login: str | None = Field(default=None, max_length=100)
 
 
 class Member(MemberCreate):
@@ -192,20 +284,28 @@ class Sprint(SprintCreate):
 
 
 class HolidayCreate(BaseModel):
-    member_id: UUID
+    # Null books it for the whole team: a public holiday, an offsite. Required
+    # either way, so forgetting it cannot silently take everyone's day away.
+    member_id: UUID | None
     start_date: date
     end_date: date
     reason: str = Field(default="Holiday", max_length=120)
+    # Half of one day, for an appointment or a short day. Single days only.
+    half_day: bool = False
 
     @model_validator(mode="after")
     def check_dates(self) -> "HolidayCreate":
         if self.end_date < self.start_date:
             raise ValueError("end_date must be on or after start_date")
+        if self.half_day and self.end_date != self.start_date:
+            raise ValueError("a half day must start and end on the same day")
         return self
 
 
 class Holiday(HolidayCreate):
     id: UUID = Field(default_factory=uuid4)
+    # A team-wide holiday has no member to reach its project through.
+    project_id: UUID | None = None
 
 
 class WorkLogCreate(BaseModel):
@@ -226,11 +326,14 @@ class MemberSprintSummary(BaseModel):
     member_id: UUID
     member_name: str
     working_days: int
-    holiday_days: int
+    holiday_days: float
     available_hours: float
     hours_worked: float
     story_points_completed: int
     utilization_percent: float
+    # True for someone who has left the project but worked in this sprint. Their
+    # work stays in the record; they have no capacity to measure it against.
+    former: bool = False
 
 
 class SignalLevel(StrEnum):
@@ -283,7 +386,7 @@ class UnplannedIssue(BaseModel):
 class WorkloadRow(BaseModel):
     member_id: UUID
     member_name: str
-    holiday_days: int
+    holiday_days: float
     available_hours: float
     # Work this person already owned before planning ran. The planner counts it
     # but cannot move it unless asked to rebalance, so it is reported separately:
@@ -332,6 +435,8 @@ class PersonStandup(BaseModel):
     in_flight: list[str]
     blocked: list[BlockedItem]
     hours_logged: float
+    # What they wrote in their journal since the last standup, if they shared it.
+    noted: list[str] = Field(default_factory=list)
     # True when someone has nothing running and nothing finished: not an
     # accusation, but the thing a lead would otherwise miss.
     quiet: bool
@@ -448,6 +553,8 @@ class WorkEntryCreate(BaseModel):
     # down: Friday's work is often recorded on Monday morning.
     day: date
     text: str = Field(min_length=1, max_length=280)
+    # Shown to the team in that day's standup. Reviews stay private either way.
+    shared: bool = True
 
     @model_validator(mode="after")
     def check(self) -> "WorkEntryCreate":
@@ -468,6 +575,28 @@ class WorkEntry(WorkEntryCreate):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class GoalCreate(BaseModel):
+    """Something a person means to do in a period, set so the review can speak to it."""
+
+    period: str = Field(max_length=7, pattern=r"^\d{4}(-(Q[1-4]|H[12]))?$")
+    text: str = Field(min_length=1, max_length=280)
+
+    @model_validator(mode="after")
+    def strip(self) -> "GoalCreate":
+        self.text = self.text.strip()
+        if not self.text:
+            raise ValueError("text must not be blank")
+        return self
+
+
+class Goal(GoalCreate):
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    member_id: UUID
+    created_by: UUID
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 class WorkReview(BaseModel):
     """A period of one person's work, for them and their lead to talk through."""
 
@@ -480,8 +609,8 @@ class WorkReview(BaseModel):
     entries_logged: int
     days_logged: int
     # Weekdays in the period so far, less leave: what days_logged is out of.
-    working_days: int
-    leave_days: int
+    working_days: float
+    leave_days: float
     stories_completed: int
     points_completed: int
     hours_logged: float
@@ -491,5 +620,116 @@ class WorkReview(BaseModel):
     developer: str = ""
     team_player: str = ""
     highlights: list[str] = Field(default_factory=list)
+    # Goals set for any period overlapping this one, and what the record says
+    # about each. Empty without goals or without a model.
+    goals: list[Goal] = Field(default_factory=list)
+    against_goals: str = ""
     generated_by: str
     entries: list[WorkEntry]
+
+
+class SavedReview(BaseModel):
+    """A review kept for a one-to-one, with what both sides wrote about it."""
+
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    member_id: UUID
+    period: str
+    # As it stood when saved, so a journal edited later does not rewrite a
+    # review that has already been talked through.
+    review: WorkReview
+    self_review: str = ""
+    lead_comment: str = ""
+    lead_comment_by: UUID | None = None
+    saved_by: UUID
+    saved_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class ReviewNotes(BaseModel):
+    self_review: str | None = Field(default=None, max_length=4000)
+    lead_comment: str | None = Field(default=None, max_length=4000)
+
+
+class ReviewCounts(BaseModel):
+    """One person's row in a team review: counted, never judged."""
+
+    member_id: UUID
+    member_name: str
+    entries_logged: int
+    days_logged: int
+    working_days: float
+    leave_days: float
+    stories_completed: int
+    points_completed: int
+    hours_logged: float
+
+
+class SprintOutcome(BaseModel):
+    name: str
+    end_date: date
+    committed: int
+    delivered: int
+
+
+class TeamReview(BaseModel):
+    """A period of the whole team's work, for its lead."""
+
+    period: str
+    start: date
+    end: date
+    people: list[ReviewCounts]
+    sprints: list[SprintOutcome]
+    stories_completed: int
+    points_completed: int
+    hours_logged: float
+    summary: str
+    delivery: str = ""
+    collaboration: str = ""
+    highlights: list[str] = Field(default_factory=list)
+    generated_by: str
+
+
+class Activity(BaseModel):
+    """Something that happened in a project, recorded where every teammate can see it."""
+
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    actor_id: UUID | None = None
+    message: str = Field(max_length=300)
+    tone: Literal["neutral", "success", "warning"] = "neutral"
+    at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AccountDeletion(BaseModel):
+    # Asked for again: a session left open on a shared machine should not be
+    # enough to erase someone's account.
+    password: str = Field(min_length=1, max_length=200)
+
+
+class GitHubConnection(BaseModel):
+    """Shown once, when the webhook is set up. The secret is not readable again."""
+
+    secret: str
+    webhook_path: str
+
+
+class ImportRequest(BaseModel):
+    # A Jira or Trello CSV export, pasted or read from a file by the browser.
+    csv: str = Field(min_length=1, max_length=2_000_000)
+    dry_run: bool = True
+
+
+class ImportedRow(BaseModel):
+    title: str
+    description: str = ""
+    issue_type: IssueType = IssueType.STORY
+    story_points: int = 0
+    status: WorkStatus = WorkStatus.TODO
+    assignee_id: UUID | None = None
+    assignee_name: str = ""
+
+
+class ImportPreview(BaseModel):
+    rows: list[ImportedRow]
+    warnings: list[str]
+    imported: int = 0

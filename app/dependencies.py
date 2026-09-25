@@ -1,4 +1,6 @@
+from datetime import UTC, date, datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
@@ -26,6 +28,19 @@ def require_project_member(project_id: UUID, user: dict[str, str]) -> Project:
     return project
 
 
+def is_lead(project: Project, user: dict[str, str]) -> bool:
+    user_id = UUID(user["id"])
+    return user_id == project.owner_id or user_id in project.lead_ids
+
+
+def require_project_lead(project_id: UUID, user: dict[str, str], action: str) -> Project:
+    """A member who leads the project. `action` finishes "Only a project lead can ..."."""
+    project = require_project_member(project_id, user)
+    if not is_lead(project, user):
+        raise HTTPException(status_code=403, detail=f"Only a project lead can {action}")
+    return project
+
+
 def require_project_sprint(
     project_id: UUID, sprint_id: UUID, user: dict[str, str]
 ) -> tuple[Project, Sprint]:
@@ -34,3 +49,13 @@ def require_project_sprint(
     if not sprint or sprint.project_id != project_id:
         raise HTTPException(status_code=404, detail="Sprint not found")
     return project, sprint
+
+
+def project_today(project: Project, now: datetime | None = None) -> date:
+    """Today where the team works.
+
+    UTC's date is the wrong one for most of the world for part of every day: a
+    team in India saw yesterday's standup until 5:30 in the morning, and one in
+    California had its burndown step into tomorrow each afternoon.
+    """
+    return (now or datetime.now(UTC)).astimezone(ZoneInfo(project.timezone)).date()

@@ -4,19 +4,32 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import ratelimit
-from ..dependencies import current_user, require_project_member
+from ..dependencies import (
+    current_user,
+    is_lead,
+    project_today,
+    require_project_lead,
+    require_project_member,
+)
 from ..memory import answer, extract
 from ..models import (
+    Goal,
+    GoalCreate,
+    Member,
     Memory,
     MemoryAnswer,
     MemoryCreate,
     MemoryNotes,
     MemoryQuestion,
+    Project,
+    ReviewNotes,
+    SavedReview,
+    TeamReview,
     WorkEntry,
     WorkEntryCreate,
     WorkReview,
 )
-from ..review import build_review, parse_period
+from ..review import build_review, build_team_review, parse_period
 from ..store import store
 
 router = APIRouter(tags=["memory"])
@@ -46,12 +59,21 @@ def remember(
         raise HTTPException(status_code=400, detail="Send between 1 and 50 memories")
     if any(item.member_id and item.member_id not in project.member_ids for item in payload):
         raise HTTPException(status_code=400, detail="A memory is about someone not in the project")
-    return store.add_memories(
+    saved = store.add_memories(
         [
             Memory(project_id=project_id, author_id=UUID(user["id"]), **item.model_dump())
             for item in payload
         ]
     )
+    store.record(
+        project_id,
+        user,
+        f"{user['name']} added {len(saved)} to the team memory"
+        if len(saved) > 1
+        else f"{user['name']} remembered: {saved[0].summary}",
+        "success",
+    )
+    return saved
 
 
 @router.delete("/projects/{project_id}/memories/{memory_id}", status_code=204)
@@ -126,8 +148,7 @@ def my_work(
 
     Only ever your own. A lead sees someone else's through their review.
     """
-    require_project_member(project_id, user)
-    today = datetime.now(UTC).date()
+    today = project_today(require_project_member(project_id, user))
     entries = store.get_member_work_entries(
         project_id,
         UUID(user["id"]),
@@ -163,23 +184,189 @@ def review_work(
     when no model wrote remarks; the counted facts and entries are complete
     either way.
     """
+    project, member = _person(project_id, member_id, user)
+    _limit(user)
+    return _review(project, member, period)
+
+
+def _person(project_id: UUID, member_id: UUID, user: dict[str, str]) -> tuple[Project, Member]:
+    """The member being reviewed, if the caller is them or leads the project."""
     project = require_project_member(project_id, user)
     member = store.get_member(member_id) if member_id in project.member_ids else None
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
-    if UUID(user["id"]) not in (member_id, project.owner_id):
-        lead = "" if member_id == project.owner_id else " and the project lead"
+    if UUID(user["id"]) != member_id and not is_lead(project, user):
         raise HTTPException(
-            status_code=403, detail=f"Only {member.name}{lead} can see this review"
+            status_code=403, detail=f"Only {member.name} and project leads can see this review"
         )
-    _limit(user)
+    return project, member
+
+
+def _review(project: Project, member: Member, period: str) -> WorkReview:
     start, end = parse_period(period)
     return build_review(
         member,
         period,
-        store.get_member_work_entries(project_id, member_id, start, end),
+        store.get_member_work_entries(project.id, member.id, start, end),
         store.get_project_issues(project),
         store.get_project_work_logs(project),
         store.get_project_holidays(project),
-        datetime.now(UTC).date(),
+        project_today(project),
+        store.get_member_goals(project.id, member.id),
+    )
+
+
+@router.get("/projects/{project_id}/members/{member_id}/goals", response_model=list[Goal])
+def list_goals(
+    project_id: UUID, member_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[Goal]:
+    """Every goal set for this person, soonest period first."""
+    _person(project_id, member_id, user)
+    return sorted(
+        store.get_member_goals(project_id, member_id),
+        key=lambda goal: (parse_period(goal.period)[0], goal.created_at),
+    )
+
+
+@router.post(
+    "/projects/{project_id}/members/{member_id}/goals", response_model=Goal, status_code=201
+)
+def set_goal(
+    project_id: UUID,
+    member_id: UUID,
+    payload: GoalCreate,
+    user: dict[str, str] = Depends(current_user),
+) -> Goal:
+    """Set by the person or their lead, usually at the start of a quarter."""
+    _person(project_id, member_id, user)
+    return store.add_goal(
+        Goal(
+            project_id=project_id,
+            member_id=member_id,
+            created_by=UUID(user["id"]),
+            **payload.model_dump(),
+        )
+    )
+
+
+@router.delete("/projects/{project_id}/members/{member_id}/goals/{goal_id}", status_code=204)
+def drop_goal(
+    project_id: UUID, member_id: UUID, goal_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> None:
+    _person(project_id, member_id, user)
+    goal = store.get_goal(goal_id)
+    if not goal or goal.project_id != project_id or goal.member_id != member_id:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    store.delete_goal(goal_id)
+
+
+@router.get(
+    "/projects/{project_id}/members/{member_id}/reviews", response_model=list[SavedReview]
+)
+def list_saved_reviews(
+    project_id: UUID, member_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[SavedReview]:
+    """Reviews kept for past one-to-ones, newest first."""
+    _person(project_id, member_id, user)
+    return sorted(
+        store.get_saved_reviews(project_id, member_id),
+        key=lambda saved: saved.saved_at,
+        reverse=True,
+    )
+
+
+@router.post(
+    "/projects/{project_id}/members/{member_id}/reviews/{period}", response_model=SavedReview
+)
+def save_review(
+    project_id: UUID, member_id: UUID, period: str, user: dict[str, str] = Depends(current_user)
+) -> SavedReview:
+    """Keep this period's review as it stands now.
+
+    Written again on the server rather than taken from the caller, so nobody
+    can save a review with different numbers in it. Saving again replaces the
+    snapshot and keeps what both people wrote about it.
+    """
+    project, member = _person(project_id, member_id, user)
+    _limit(user)
+    review = _review(project, member, period)
+    existing = _saved(project_id, member_id, period)
+    if existing:
+        existing.review = review
+        existing.saved_by = UUID(user["id"])
+        existing.saved_at = datetime.now(UTC)
+        return store.save_review(existing)
+    return store.save_review(
+        SavedReview(
+            project_id=project_id,
+            member_id=member_id,
+            period=period,
+            review=review,
+            saved_by=UUID(user["id"]),
+        )
+    )
+
+
+@router.patch(
+    "/projects/{project_id}/members/{member_id}/reviews/{period}", response_model=SavedReview
+)
+def write_review_notes(
+    project_id: UUID,
+    member_id: UUID,
+    period: str,
+    payload: ReviewNotes,
+    user: dict[str, str] = Depends(current_user),
+) -> SavedReview:
+    """The person writes their self-review; a lead writes the lead's comment.
+
+    Each only their own part: a lead cannot put words in the self-review, and
+    nobody writes the lead's comment on their own review.
+    """
+    project, _ = _person(project_id, member_id, user)
+    saved = _saved(project_id, member_id, period)
+    if not saved:
+        raise HTTPException(status_code=404, detail="Save the review before writing about it")
+    me = UUID(user["id"])
+    if payload.self_review is not None:
+        if me != member_id:
+            raise HTTPException(status_code=403, detail="Only they can write their self-review")
+        saved.self_review = payload.self_review.strip()
+    if payload.lead_comment is not None:
+        if me == member_id or not is_lead(project, user):
+            raise HTTPException(
+                status_code=403, detail="Only another project lead can write the lead's comment"
+            )
+        saved.lead_comment = payload.lead_comment.strip()
+        saved.lead_comment_by = me
+    return store.save_review(saved)
+
+
+def _saved(project_id: UUID, member_id: UUID, period: str) -> SavedReview | None:
+    return next(
+        (s for s in store.get_saved_reviews(project_id, member_id) if s.period == period), None
+    )
+
+
+@router.get("/projects/{project_id}/review", response_model=TeamReview)
+def review_team(
+    project_id: UUID,
+    period: str = Query(max_length=7, description='"2026-Q3", "2026-H1" or "2026"'),
+    user: dict[str, str] = Depends(current_user),
+) -> TeamReview:
+    """A quarter, half or year of the whole team's work, for its lead only.
+
+    It reads every journal in the project, which is why nobody else can open it.
+    """
+    project = require_project_lead(project_id, user, "see the team review")
+    _limit(user)
+    start, end = parse_period(period)
+    return build_team_review(
+        period,
+        store.get_project_members(project),
+        store.get_project_work_entries(project_id, start, end),
+        store.get_project_issues(project),
+        store.get_project_work_logs(project),
+        store.get_project_holidays(project),
+        store.get_project_sprints(project_id),
+        project_today(project),
     )

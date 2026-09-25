@@ -1,16 +1,21 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from uuid import UUID
 
-from pymongo import MongoClient
+from pymongo import MongoClient, ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from .config import settings
 from .models import (
+    Activity,
+    Goal,
     Holiday,
+    Integrations,
     Invitation,
     Issue,
     Member,
     Memory,
     Project,
+    SavedReview,
     Sprint,
     WorkEntry,
     WorkLog,
@@ -29,6 +34,14 @@ class MemoryStore:
         self.invitations: dict[UUID, Invitation] = {}
         self.memories: dict[UUID, Memory] = {}
         self.work_entries: dict[UUID, WorkEntry] = {}
+        self.activities: dict[UUID, Activity] = {}
+        self.goals: dict[UUID, Goal] = {}
+        self.saved_reviews: dict[UUID, SavedReview] = {}
+        self.integrations: dict[UUID, Integrations] = {}
+        # Keys of scheduled messages already sent, so none goes out twice.
+        self.sent: dict[str, bool] = {}
+        # The last story number handed out per project.
+        self.counters: dict[UUID, int] = {}
 
     def _put(self, collection_name: str, record):
         """Single write path. MongoStore overrides this one method to persist."""
@@ -51,7 +64,29 @@ class MemoryStore:
         return self._put("work_logs", work_log)
 
     def add_issue(self, issue: Issue) -> Issue:
+        if not issue.number:
+            issue.number = self.next_issue_number(issue.project_id)
         return self._put("issues", issue)
+
+    def next_issue_number(self, project_id: UUID) -> int:
+        """The project's next story number, handed out once.
+
+        A counter rather than a scan of what exists: two stories created in the
+        same instant were both taking the highest number plus one, so a team
+        importing a backlog could end up with two ATL-12s.
+        """
+        counter = self.counters.get(project_id) or self._highest_issue_number(project_id)
+        self.counters[project_id] = counter + 1
+        return counter + 1
+
+    def _highest_issue_number(self, project_id: UUID) -> int:
+        """Where the counter starts for a project that predates it."""
+        return max(
+            (issue.number for issue in self.get_project_issues_by_id(project_id)), default=0
+        )
+
+    def get_project_issues_by_id(self, project_id: UUID) -> list[Issue]:
+        return [issue for issue in self.issues.values() if issue.project_id == project_id]
 
     def save_issue(self, issue: Issue) -> Issue:
         return self._put("issues", issue)
@@ -66,10 +101,12 @@ class MemoryStore:
         return self.sprints.get(sprint_id)
 
     def get_project_holidays(self, project: Project) -> list[Holiday]:
+        """Everyone's own leave, and the holidays booked for this whole team."""
         return [
             holiday
             for holiday in self.holidays.values()
             if holiday.member_id in project.member_ids
+            or (holiday.member_id is None and holiday.project_id == project.id)
         ]
 
     def get_sprint_work_logs(self, sprint: Sprint) -> list[WorkLog]:
@@ -172,6 +209,77 @@ class MemoryStore:
     def delete_sprint(self, sprint_id: UUID) -> None:
         self.sprints.pop(sprint_id, None)
 
+    def delete_where(self, collection_name: str, **fields) -> None:
+        """Remove every record in a collection whose fields all match."""
+        records = getattr(self, collection_name)
+        for key, record in list(records.items()):
+            if all(getattr(record, name) == value for name, value in fields.items()):
+                del records[key]
+
+    def delete_user(self, user_id: UUID) -> None:
+        self.users.pop(user_id, None)
+
+    def record(self, project_id: UUID, user: dict | None, message: str, tone: str = "neutral"):
+        """Note something that happened, for everyone on the project to see."""
+        return self._put(
+            "activities",
+            Activity(
+                project_id=project_id,
+                actor_id=UUID(user["id"]) if user else None,
+                message=message[:300],
+                tone=tone,
+            ),
+        )
+
+    def get_project_activity(self, project_id: UUID, limit: int = 30) -> list[Activity]:
+        found = [item for item in self.activities.values() if item.project_id == project_id]
+        return sorted(found, key=lambda item: item.at, reverse=True)[:limit]
+
+    def save_activity(self, activity: Activity) -> Activity:
+        return self._put("activities", activity)
+
+    def all_projects(self) -> list[Project]:
+        return list(self.projects.values())
+
+    def get_integrations(self, project_id: UUID) -> Integrations:
+        return self.integrations.get(project_id) or Integrations(id=project_id)
+
+    def save_integrations(self, integrations: Integrations) -> Integrations:
+        return self._put("integrations", integrations)
+
+    def claim(self, key: str) -> bool:
+        """True the first time a key is claimed, False every time after."""
+        if key in self.sent:
+            return False
+        self.sent[key] = True
+        return True
+
+    def add_goal(self, goal: Goal) -> Goal:
+        return self._put("goals", goal)
+
+    def get_goal(self, goal_id: UUID) -> Goal | None:
+        return self.goals.get(goal_id)
+
+    def get_member_goals(self, project_id: UUID, member_id: UUID) -> list[Goal]:
+        return [
+            goal
+            for goal in self.goals.values()
+            if goal.project_id == project_id and goal.member_id == member_id
+        ]
+
+    def delete_goal(self, goal_id: UUID) -> None:
+        self.goals.pop(goal_id, None)
+
+    def save_review(self, saved: SavedReview) -> SavedReview:
+        return self._put("saved_reviews", saved)
+
+    def get_saved_reviews(self, project_id: UUID, member_id: UUID) -> list[SavedReview]:
+        return [
+            saved
+            for saved in self.saved_reviews.values()
+            if saved.project_id == project_id and saved.member_id == member_id
+        ]
+
     def add_memories(self, memories: list[Memory]) -> list[Memory]:
         return [self._put("memories", memory) for memory in memories]
 
@@ -201,6 +309,13 @@ class MemoryStore:
             and start <= entry.day <= end
         ]
 
+    def get_project_work_entries(self, project_id: UUID, start: date, end: date) -> list[WorkEntry]:
+        return [
+            entry
+            for entry in self.work_entries.values()
+            if entry.project_id == project_id and start <= entry.day <= end
+        ]
+
     def delete_work_entry(self, entry_id: UUID) -> None:
         self.work_entries.pop(entry_id, None)
 
@@ -224,6 +339,10 @@ class MongoStore(MemoryStore):
         "invitations": Invitation,
         "memories": Memory,
         "work_entries": WorkEntry,
+        "activities": Activity,
+        "goals": Goal,
+        "saved_reviews": SavedReview,
+        "integrations": Integrations,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -233,11 +352,14 @@ class MongoStore(MemoryStore):
         "sprints": ["project_id"],
         "issues": ["sprint_id", "assignee_id", "project_id"],
         "work_logs": ["sprint_id", "member_id"],
-        "holidays": ["member_id"],
+        "holidays": ["member_id", "project_id"],
         "invitations": ["project_id", "email"],
         "projects": ["owner_id", "member_ids"],
         "memories": ["project_id"],
         "work_entries": ["member_id", "project_id", "day"],
+        "activities": ["project_id", "at"],
+        "goals": ["project_id", "member_id"],
+        "saved_reviews": ["project_id", "member_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -304,6 +426,54 @@ class MongoStore(MemoryStore):
     def get_work_entry(self, entry_id: UUID) -> WorkEntry | None:
         return self._one("work_entries", WorkEntry, id=str(entry_id))
 
+    def get_goal(self, goal_id: UUID) -> Goal | None:
+        return self._one("goals", Goal, id=str(goal_id))
+
+    def all_projects(self) -> list[Project]:
+        return self._many("projects", Project)
+
+    def get_integrations(self, project_id: UUID) -> Integrations:
+        return self._one("integrations", Integrations, id=str(project_id)) or Integrations(
+            id=project_id
+        )
+
+    def claim(self, key: str) -> bool:
+        # The unique _id is what makes this safe across workers: two processes
+        # claiming the same standup cannot both succeed.
+        try:
+            self.database["sent"].insert_one({"_id": key, "at": datetime.now(UTC)})
+        except DuplicateKeyError:
+            return False
+        return True
+
+    def get_member_goals(self, project_id: UUID, member_id: UUID) -> list[Goal]:
+        return self._many(
+            "goals", Goal, project_id=str(project_id), member_id=str(member_id)
+        )
+
+    def get_saved_reviews(self, project_id: UUID, member_id: UUID) -> list[SavedReview]:
+        return self._many(
+            "saved_reviews", SavedReview, project_id=str(project_id), member_id=str(member_id)
+        )
+
+    def get_project_activity(self, project_id: UUID, limit: int = 30) -> list[Activity]:
+        # ISO timestamps sort as the moments do, so the newest are read first.
+        found = (
+            self.database["activities"]
+            .find({"project_id": str(project_id)})
+            .sort("at", -1)
+            .limit(limit)
+        )
+        return [Activity.model_validate(document) for document in found]
+
+    def get_project_work_entries(self, project_id: UUID, start: date, end: date) -> list[WorkEntry]:
+        return self._many(
+            "work_entries",
+            WorkEntry,
+            project_id=str(project_id),
+            day={"$gte": start.isoformat(), "$lte": end.isoformat()},
+        )
+
     def get_member_work_entries(
         self, project_id: UUID, member_id: UUID, start: date, end: date
     ) -> list[WorkEntry]:
@@ -336,6 +506,28 @@ class MongoStore(MemoryStore):
     def get_project_issues(self, project: Project) -> list[Issue]:
         return self._many("issues", Issue, project_id=str(project.id))
 
+    def get_project_issues_by_id(self, project_id: UUID) -> list[Issue]:
+        return self._many("issues", Issue, project_id=str(project_id))
+
+    def next_issue_number(self, project_id: UUID) -> int:
+        # One atomic increment, so two requests cannot read the same number.
+        counter = self.database["counters"].find_one_and_update(
+            {"_id": str(project_id)},
+            {"$inc": {"issues": 1}},
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        number = counter["issues"]
+        if number == 1:
+            # First use in a project that already has stories: start above them.
+            highest = self._highest_issue_number(project_id)
+            if highest:
+                self.database["counters"].update_one(
+                    {"_id": str(project_id)}, {"$set": {"issues": highest + 1}}
+                )
+                return highest + 1
+        return number
+
     def get_backlog(self, project_id: UUID) -> list[Issue]:
         return self._many("issues", Issue, project_id=str(project_id), sprint_id=None)
 
@@ -344,7 +536,16 @@ class MongoStore(MemoryStore):
 
     def get_project_holidays(self, project: Project) -> list[Holiday]:
         member_ids = [str(member_id) for member_id in project.member_ids]
-        return self._many("holidays", Holiday, member_id={"$in": member_ids})
+        return self._many(
+            "holidays",
+            Holiday,
+            **{
+                "$or": [
+                    {"member_id": {"$in": member_ids}},
+                    {"member_id": None, "project_id": str(project.id)},
+                ]
+            },
+        )
 
     def get_project_members(self, project: Project) -> list[Member]:
         member_ids = [str(member_id) for member_id in project.member_ids]
@@ -412,11 +613,24 @@ class MongoStore(MemoryStore):
     def delete_sprint(self, sprint_id: UUID) -> None:
         self._delete("sprints", sprint_id)
 
+    def delete_where(self, collection_name: str, **fields) -> None:
+        query = {
+            name: str(value) if isinstance(value, UUID) else value
+            for name, value in fields.items()
+        }
+        self.database[collection_name].delete_many(query)
+
+    def delete_user(self, user_id: UUID) -> None:
+        self.database["users"].delete_one({"id": str(user_id)})
+
     def delete_memory(self, memory_id: UUID) -> None:
         self._delete("memories", memory_id)
 
     def delete_work_entry(self, entry_id: UUID) -> None:
         self._delete("work_entries", entry_id)
+
+    def delete_goal(self, goal_id: UUID) -> None:
+        self._delete("goals", goal_id)
 
 
 def build_store() -> MemoryStore:

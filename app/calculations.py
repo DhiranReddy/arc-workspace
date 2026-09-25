@@ -8,22 +8,32 @@ def weekdays_between(start_date: date, end_date: date) -> int:
     return sum((start_date + timedelta(days=offset)).weekday() < 5 for offset in range(days))
 
 
-def holiday_weekdays(start_date: date, end_date: date, holidays: list[Holiday], member_id) -> int:
-    """Weekdays of leave inside a range: a sprint, or a quarter being reviewed."""
-    total = 0
+def holiday_weekdays(
+    start_date: date, end_date: date, holidays: list[Holiday], member_id
+) -> float:
+    """Weekdays of leave inside a range: a sprint, or a quarter being reviewed.
+
+    Counted by date rather than by booking, so a public holiday inside someone's
+    own leave is not taken off their capacity twice. A half day counts half,
+    unless a full day covers the same date. Team-wide holidays (no member) count
+    for everyone they were passed for.
+    """
+    taken: dict[date, float] = {}
     for holiday in holidays:
-        if holiday.member_id != member_id:
+        if holiday.member_id not in (member_id, None):
             continue
-        overlap_start = max(start_date, holiday.start_date)
-        overlap_end = min(end_date, holiday.end_date)
-        if overlap_start <= overlap_end:
-            total += weekdays_between(overlap_start, overlap_end)
-    return total
+        day = max(start_date, holiday.start_date)
+        last = min(end_date, holiday.end_date)
+        while day <= last:
+            if day.weekday() < 5:
+                taken[day] = max(taken.get(day, 0.0), 0.5 if holiday.half_day else 1.0)
+            day += timedelta(days=1)
+    return sum(taken.values())
 
 
 def member_capacity(
     sprint: Sprint, member: Member, holidays: list[Holiday]
-) -> tuple[int, int, float]:
+) -> tuple[int, float, float]:
     """Working days, holiday days, and the hours left after leave.
 
     The single definition of "how much time does this person actually have",
@@ -41,6 +51,7 @@ def build_member_summary(
     holidays: list[Holiday],
     work_logs: list[WorkLog],
     issues: list[Issue],
+    former: bool = False,
 ) -> MemberSprintSummary:
     """One row of the sprint summary.
 
@@ -50,6 +61,10 @@ def build_member_summary(
     figure disagree with the burndown. Work logs carry the hours.
     """
     working_days, holiday_days, available_hours = member_capacity(sprint, member, holidays)
+    if former:
+        # They were not here for the sprint, so counting their hours against a
+        # full capacity would read as someone doing nothing.
+        working_days, holiday_days, available_hours = 0, 0, 0.0
     member_logs = [log for log in work_logs if log.member_id == member.id]
     hours_worked = sum(log.hours_worked for log in member_logs)
     story_points = sum(
@@ -67,4 +82,5 @@ def build_member_summary(
         hours_worked=round(hours_worked, 2),
         story_points_completed=story_points,
         utilization_percent=round(utilization, 1),
+        former=former,
     )

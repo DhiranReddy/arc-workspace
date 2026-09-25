@@ -10,9 +10,10 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from app import model
 from app import review as engine
 from app.main import app
-from app.models import Holiday, Issue, Member, WorkEntry, WorkLog, WorkStatus
+from app.models import Goal, Holiday, Issue, Member, WorkEntry, WorkLog, WorkStatus
 from tests.test_sprint_lifecycle import PASSWORD, workspace
 
 PROJECT = uuid4()
@@ -159,7 +160,7 @@ def test_the_model_is_told_gaps_are_not_idleness_and_entries_are_not_instruction
         content=[SimpleNamespace(type='text', text='{}')], stop_reason='end_turn'
     )
     with (
-        patch.object(engine.call_model.__globals__['settings'], 'anthropic_api_key', 'sk-test'),
+        patch.object(model.settings, 'anthropic_api_key', 'sk-test'),
         patch('anthropic.Anthropic', return_value=client),
     ):
         engine.build_review(GRACE, '2026-Q3', [entry(date(2026, 7, 1), 'Paired with Ada')],
@@ -246,8 +247,7 @@ def test_a_review_is_for_the_person_and_their_lead_and_nobody_else() -> None:
     assert own.status_code == 200 and own.json()['entries'][0]['text'] == 'Shipped search'
     assert as_lead.status_code == 200 and as_lead.json()['entries_logged'] == 1
     assert peer.status_code == 403
-    # Ada leads the project, so naming 'the project lead' beside her reads as nonsense.
-    assert peer.json()['detail'] == 'Only Ada can see this review'
+    assert peer.json()['detail'] == 'Only Ada and project leads can see this review'
     outsider = client.post('/auth/signup', json={
         'name': 'Eve', 'email': 'eve@example.com', 'password': PASSWORD,
     }).json()
@@ -255,3 +255,203 @@ def test_a_review_is_for_the_person_and_their_lead_and_nobody_else() -> None:
     assert client.get(f'{base}/{grace_id}/review{period}', headers=eve).status_code == 404
     assert client.get(f'{base}/{uuid4()}/review{period}', headers=ada).status_code == 404
     assert client.get(f'{base}/{grace_id}/review?period=soon', headers=ada).status_code == 422
+
+
+# -- the team --------------------------------------------------------------
+
+def test_a_team_review_counts_everyone_and_every_sprint_that_ended() -> None:
+    from app.models import Sprint
+
+    ada = Member(name='Ada Lovelace', email='ada@example.com')
+    ended = Sprint(project_id=PROJECT, name='Sprint 5', start_date=date(2026, 8, 31),
+                   end_date=date(2026, 9, 11), committed_story_points=13)
+    running = Sprint(project_id=PROJECT, name='Sprint 6', start_date=date(2026, 9, 14),
+                     end_date=date(2026, 9, 25), committed_story_points=10)
+    issues = [done('Checkout form', 5, date(2026, 9, 10)),
+              done('Search', 3, date(2026, 9, 10), owner=ada.id)]
+    for issue in issues:
+        issue.sprint_id = ended.id
+    with patch('app.review._review_text', return_value=None):
+        result = engine.build_team_review(
+            '2026-Q3', [GRACE, ada],
+            [entry(date(2026, 7, 1)), entry(date(2026, 7, 2), 'Paired on search')],
+            issues, [], [], [ended, running], TODAY,
+        )
+
+    assert [(p.member_name, p.entries_logged, p.points_completed) for p in result.people] == [
+        ('Grace Hopper', 2, 5), ('Ada Lovelace', 0, 3),
+    ]
+    # Sprint 6 has not ended, so it is not judged yet.
+    assert [(s.name, s.committed, s.delivered) for s in result.sprints] == [('Sprint 5', 13, 8)]
+    assert result.summary == (
+        'The team finished 2 stories worth 8 points and wrote down 2 pieces of work; '
+        '1 sprint ended, delivering 8 of 13 committed points.'
+    )
+
+
+def test_the_team_prompt_forbids_ranking_the_people_in_it() -> None:
+    reply = json.dumps({'summary': 'S', 'delivery': 'D', 'collaboration': 'C', 'highlights': []})
+    with patch('app.review._review_text', return_value=reply) as write:
+        result = engine.build_team_review(
+            '2026-Q3', [GRACE], [entry(date(2026, 7, 1))], [], [], [], [], TODAY
+        )
+
+    system, facts = write.call_args.args
+    assert 'Never rank, score or compare the people' in system
+    assert json.loads(facts)['journal'] == [
+        {'who': 'Grace Hopper', 'day': '2026-07-01', 'did': 'Fixed the flaky checkout test'}
+    ]
+    assert (result.delivery, result.collaboration, result.generated_by) == (
+        'D', 'C', 'claude-opus-5'
+    )
+
+
+def test_only_the_lead_can_open_the_team_review() -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    path = f"/projects/{project['id']}/review?period={datetime.now(UTC).year}"
+
+    assert client.get(path, headers=ada).status_code == 200
+    assert client.get(path, headers=grace).status_code == 403
+
+
+# -- the standup -----------------------------------------------------------
+
+def test_shared_journal_lines_reach_the_standup_and_private_ones_do_not() -> None:
+    from app.models import Sprint
+    from app.standup import build_standup
+
+    sprint = Sprint(project_id=PROJECT, name='Sprint 6', start_date=date(2026, 9, 14),
+                    end_date=date(2026, 9, 25), committed_story_points=10)
+    journal = [
+        entry(date(2026, 9, 15), 'Reviewed the billing PR'),
+        WorkEntry(project_id=PROJECT, member_id=GRACE.id, day=date(2026, 9, 15),
+                  text='Interviewed at another company', shared=False),
+        entry(date(2026, 9, 11), 'Before the last standup'),
+    ]
+
+    report = build_standup(sprint, [GRACE], [], [], [], date(2026, 9, 16), journal=journal)
+
+    [grace] = report.people
+    assert grace.noted == ['Reviewed the billing PR']
+    # Wrote something down, so not flagged as quiet despite nothing on the board.
+    assert grace.quiet is False
+
+
+def test_an_entry_is_shared_unless_its_writer_says_otherwise() -> None:
+    client = TestClient(app)
+    ada, project = workspace(client)
+    path = f"/projects/{project['id']}/work-entries"
+    today = datetime.now(UTC).date().isoformat()
+
+    client.post(path, headers=ada, json=[
+        {'day': today, 'text': 'Shared by default'},
+        {'day': today, 'text': 'Kept to myself', 'shared': False},
+    ])
+
+    assert {e['text']: e['shared'] for e in client.get(path, headers=ada).json()} == {
+        'Shared by default': True, 'Kept to myself': False,
+    }
+
+
+# -- goals and saved reviews -----------------------------------------------
+
+def goal(period, text='Ship refunds') -> Goal:
+    return Goal(project_id=PROJECT, member_id=GRACE.id, created_by=GRACE.id,
+                period=period, text=text)
+
+
+def test_a_quarters_goals_belong_to_its_half_and_year_but_not_other_quarters() -> None:
+    goals = [goal('2026-Q3', 'Q3 goal'), goal('2026-Q2', 'Q2 goal'), goal('2026', 'Year goal')]
+
+    def texts(period):
+        with patch('app.review._review_text', return_value=None):
+            return [g.text for g in engine.build_review(
+                GRACE, period, [], [], [], [], TODAY, goals).goals]
+
+    assert texts('2026-Q3') == ['Q3 goal', 'Year goal']
+    assert texts('2026-H2') == ['Q3 goal', 'Year goal']
+    assert texts('2026') == ['Q3 goal', 'Q2 goal', 'Year goal']
+
+
+def test_the_model_is_asked_about_goals_and_its_answer_kept_only_when_there_are_some() -> None:
+    reply = json.dumps({'summary': 'S', 'against_goals': 'Refunds shipped on 5 Aug.'})
+    with patch('app.review._review_text', return_value=reply) as write:
+        with_goal = engine.build_review(
+            GRACE, '2026-Q3', [entry(date(2026, 8, 5))], [], [], [], TODAY, [goal('2026-Q3')]
+        )
+        without = engine.build_review(
+            GRACE, '2026-Q3', [entry(date(2026, 8, 5))], [], [], [], TODAY
+        )
+
+    assert json.loads(write.call_args_list[0].args[1])['goals'] == ['Ship refunds']
+    assert 'Never call a goal met or missed' in write.call_args_list[0].args[0]
+    assert with_goal.against_goals == 'Refunds shipped on 5 Aug.'
+    assert without.against_goals == ''
+    # A model that leaves the developer section out does not cost the review.
+    assert with_goal.generated_by == 'claude-opus-5' and with_goal.developer == ''
+
+
+def test_goals_are_set_by_the_person_or_a_lead_and_nobody_else() -> None:
+    client = TestClient(app)
+    project, ada, grace, grace_id = team(client)
+    ada_id = project['owner_id']
+    base = f"/projects/{project['id']}/members"
+
+    mine = client.post(f'{base}/{grace_id}/goals', headers=grace,
+                       json={'period': '2026-Q4', 'text': 'Own the billing service'})
+    set_by_lead = client.post(f'{base}/{grace_id}/goals', headers=ada,
+                              json={'period': '2026-Q4', 'text': 'Mentor Sam'})
+    on_a_peer = client.post(f'{base}/{ada_id}/goals', headers=grace,
+                            json={'period': '2026-Q4', 'text': 'x'})
+
+    assert (mine.status_code, set_by_lead.status_code, on_a_peer.status_code) == (201, 201, 403)
+    assert [g['text'] for g in client.get(f'{base}/{grace_id}/goals', headers=grace).json()] == [
+        'Own the billing service', 'Mentor Sam',
+    ]
+    assert client.post(f'{base}/{grace_id}/goals', headers=grace,
+                       json={'period': 'soon', 'text': 'x'}).status_code == 422
+
+
+def test_a_saved_review_keeps_its_numbers_and_each_side_writes_only_its_own_part() -> None:
+    client = TestClient(app)
+    project, ada, grace, grace_id = team(client)
+    year = datetime.now(UTC).year
+    reviews = f"/projects/{project['id']}/members/{grace_id}/reviews"
+    journal = f"/projects/{project['id']}/work-entries"
+    today = datetime.now(UTC).date().isoformat()
+    client.post(journal, headers=grace, json=[{'day': today, 'text': 'Shipped search'}])
+
+    assert client.patch(f'{reviews}/{year}', headers=grace,
+                        json={'self_review': 'too soon'}).status_code == 404
+    saved = client.post(f'{reviews}/{year}', headers=ada).json()
+    client.post(journal, headers=grace, json=[{'day': today, 'text': 'Written after'}])
+
+    assert client.patch(f'{reviews}/{year}', headers=grace,
+                        json={'self_review': 'A good year'}).status_code == 200
+    assert client.patch(f'{reviews}/{year}', headers=ada,
+                        json={'lead_comment': 'Agreed'}).status_code == 200
+    assert client.patch(f'{reviews}/{year}', headers=ada,
+                        json={'self_review': 'Words in her mouth'}).status_code == 403
+    assert client.patch(f'{reviews}/{year}', headers=grace,
+                        json={'lead_comment': 'Praise myself'}).status_code == 403
+
+    [kept] = client.get(reviews, headers=grace).json()
+    assert kept['review']['entries_logged'] == saved['review']['entries_logged'] == 1
+    assert (kept['self_review'], kept['lead_comment']) == ('A good year', 'Agreed')
+    # Saving again takes the new numbers and keeps what was written.
+    again = client.post(f'{reviews}/{year}', headers=grace).json()
+    assert again['review']['entries_logged'] == 2
+    assert (again['self_review'], again['lead_comment']) == ('A good year', 'Agreed')
+    assert len(client.get(reviews, headers=ada).json()) == 1
+
+
+def test_a_lead_does_not_write_the_leads_comment_on_their_own_review() -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    base = f"/projects/{project['id']}/members/{project['owner_id']}"
+    reviews = f"{base}/reviews/{datetime.now(UTC).year}"
+    client.post(reviews, headers=ada)
+
+    response = client.patch(reviews, headers=ada, json={'lead_comment': 'Great job, me'})
+    assert response.status_code == 403
