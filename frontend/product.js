@@ -1833,13 +1833,18 @@ document.addEventListener(
       state.user = body.user;
       state.token = body.access_token;
       persist();
-      // The reset form must not stay under whatever opens next: submitting it
-      // again would send a token that has just been spent.
-      if (mode === 'reset') render();
+      // Ask the server which projects this account has. This browser may never
+      // have seen them -- a new device, or straight after signing out -- and
+      // "none here" was sending returning users to create a project they had.
+      await syncProjectsFromApi();
+      // Repaint before anything opens over it: the form stayed underneath,
+      // frozen on "Connecting...", and a reset form resubmitted would send a
+      // token that has just been spent.
+      render();
       // Someone who arrived on an invitation link came to join a project, not
       // to create one. Show them the invitation rather than the setup modal.
-      if (state.inviteId) render();
-      else if (!state.project) modal('project');
+      if (state.inviteId) return;
+      if (!state.project) modal('project');
       else commit();
     } catch (requestError) {
       error.textContent = requestError.message;
