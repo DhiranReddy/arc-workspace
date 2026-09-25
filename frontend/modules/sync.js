@@ -38,6 +38,9 @@ export const syncProjectFromApi = async () => {
     }
     // Leads only: what is connected, never the secrets.
     state.integrations = isLead() ? await get('/integrations') : null;
+    // Leads only, and from the server: kept in this browser alone, the count
+    // never fell when someone accepted, and a lead on another machine saw none.
+    state.invites = isLead() ? (await get('/invitations')) || [] : [];
     // The server's record, so every teammate sees the same feed.
     state.activities = (await get('/activity')) || state.activities;
     state.memories = (await get('/memories')) || state.memories;

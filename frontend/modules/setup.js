@@ -7,7 +7,7 @@
  * cannot claim progress that is not there, and the whole thing disappears for
  * good once the workspace is running.
  */
-import { state } from './state.js';
+import { pendingInvites, state } from './state.js';
 
 export const setupSteps = () => {
   const me = state.members.find((member) => member.id === state.user?.id);
@@ -33,7 +33,7 @@ export const setupSteps = () => {
       id: 'team',
       label: 'Invite your team',
       hint: 'Everyone’s capacity counts toward the sprint.',
-      done: state.members.length > 1 || state.invites.length > 0,
+      done: state.members.length > 1 || pendingInvites().length > 0,
       action: 'invite',
       cta: 'Invite',
     },

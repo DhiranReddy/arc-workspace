@@ -105,13 +105,16 @@ export const commands = (actions) => {
     },
   );
 
-  for (const issue of state.issues.slice(0, 40)) {
+  // The backlog too: a story waiting to be scheduled is the one people most
+  // often go looking for by name.
+  for (const issue of [...state.issues, ...state.backlog].slice(0, 40)) {
     const owner = state.members.find((member) => member.id === issue.assignee);
+    const where = state.backlog.some((item) => item.id === issue.id) ? ' · backlog' : '';
     list.push({
       id: `issue:${issue.id}`,
       group: 'Stories',
       label: issue.title,
-      hint: `${issue.points} pts${owner ? ` · ${owner.name}` : ' · unassigned'}`,
+      hint: `${issue.points} pts${owner ? ` · ${owner.name}` : ' · unassigned'}${where}`,
       run: () => actions.openIssue(issue.id),
     });
   }

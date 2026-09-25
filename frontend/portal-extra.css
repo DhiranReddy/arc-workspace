@@ -494,14 +494,25 @@
   display: grid;
   gap: var(--s1);
 }
+/* Six tracks for six cells. There were five, so the actions wrapped onto a
+   second line under the avatar and every row cost twice the height it needed. */
 .team-row {
   display: grid;
-  grid-template-columns: minmax(150px, 1.1fr) 104px minmax(0, 1.6fr) minmax(140px, 1fr) auto;
+  grid-template-columns:
+    minmax(140px, 1fr) 92px minmax(0, 1.5fr) minmax(120px, 0.9fr)
+    minmax(150px, auto) auto;
   align-items: end;
   gap: var(--s3);
   padding: var(--s3);
   border: 1px solid transparent;
   border-radius: var(--radius);
+}
+@media (max-width: 1180px) {
+  /* Too narrow for one line: the actions go back under the person, which is
+     where they were, rather than squeezing every field. */
+  .team-row {
+    grid-template-columns: minmax(140px, 1.1fr) 92px minmax(0, 1.6fr) minmax(120px, 1fr) auto;
+  }
 }
 .team-row:hover {
   border-color: var(--border);
@@ -1166,6 +1177,21 @@ body.syncing .sync-bar {
 }
 .backlog-row:hover {
   background: var(--surface-2);
+}
+button.backlog-title {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.backlog-title:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .backlog-title strong {
   display: block;
@@ -1895,6 +1921,45 @@ body.syncing .sync-bar {
    drop target does not shrink to a sliver. */
 .board-column {
   min-height: 320px;
+}
+
+/* Pending invitations ----------------------------------------------------- */
+.invite-list {
+  display: grid;
+  gap: var(--s1);
+}
+.invite-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+.invite-row:hover {
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+.invite-who strong {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.invite-who small {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+/* Save sits beside Remove in the row's last column, so the grid keeps its
+   five tracks and the columns above still line up. */
+.team-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  align-self: end;
 }
 
 /* Settings labels stack above their control. Side by side, "Post standup to

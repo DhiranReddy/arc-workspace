@@ -73,7 +73,9 @@ const openPalette = () => {
     switchProject: () => projectPicker(),
     logout: () => signOut(),
     openIssue: (id) => {
-      state.view = 'work';
+      // Land on the screen the story is actually on, or the drawer opens over a
+      // board the story is not on.
+      state.view = state.backlog.some((issue) => issue.id === id) ? 'backlog' : 'work';
       state.openIssue = id;
       persist();
       render();
@@ -772,6 +774,45 @@ const bind = () => {
       }
     };
   });
+  document.querySelectorAll('[data-remove-member]').forEach((button) => {
+    button.onclick = async () => {
+      const member = state.members.find((item) => item.id === button.dataset.removeMember);
+      if (
+        !window.confirm(
+          `Take ${member?.name || 'this person'} off ${state.project.name}? ` +
+            'Work they finished keeps their name. Anything still open loses its owner ' +
+            'and shows as needing one.',
+        )
+      )
+        return;
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/members/${button.dataset.removeMember}`,
+          { method: 'DELETE' },
+          state.token,
+        );
+        commit();
+        notify(`${member?.name || 'They'} no longer count toward the sprint.`);
+      } catch (error) {
+        notify(error.message || 'Could not remove that person.');
+      }
+    };
+  });
+  document.querySelectorAll('[data-cancel-invite]').forEach((button) => {
+    button.onclick = async () => {
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/invitations/${button.dataset.cancelInvite}`,
+          { method: 'DELETE' },
+          state.token,
+        );
+        commit();
+        notify('Invitation cancelled. The link no longer works.');
+      } catch (error) {
+        notify(error.message || 'Could not cancel that invitation.');
+      }
+    };
+  });
   document.querySelector('#open-palette')?.addEventListener('click', () => openPalette());
   document.querySelector('#book-leave-team')?.addEventListener('click', () => modal('holiday'));
   document.querySelectorAll('[data-save-member]').forEach((button) => {
@@ -1432,6 +1473,13 @@ const bind = () => {
     };
   });
 
+  document.querySelectorAll('[data-open-issue]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.openIssue = button.dataset.openIssue;
+      render();
+    });
+  });
+
   const closeIssue = () => {
     state.openIssue = null;
     render();
@@ -1446,7 +1494,11 @@ const bind = () => {
       // Send only what this person actually changed. Sending every field made
       // the drawer overwrite edits it had never seen: two people on one story,
       // one renaming it and one repointing it, and the rename vanished.
-      const issue = state.issues.find((item) => item.id === button.dataset.issue) || {};
+      // Both lists: the drawer opens backlog stories too, and reading only the
+      // sprint's left a backlog edit with no version to send, so two people
+      // editing one story silently overwrote each other instead of getting 409.
+      const issue =
+        [...state.issues, ...state.backlog].find((item) => item.id === button.dataset.issue) || {};
       const edited = {
         title: document.querySelector('#issue-title').value.trim(),
         description: document.querySelector('#issue-description').value,

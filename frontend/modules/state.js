@@ -99,6 +99,19 @@ export const isOwner = () => Boolean(state.user && state.project?.owner_id === s
 /** A lead manages the team: settings, invitations, and anyone's review. */
 export const isLead = () =>
   isOwner() || Boolean(state.user && state.project?.lead_ids?.includes(state.user.id));
+/**
+ * Invitations still worth chasing.
+ *
+ * The server keeps every invitation it ever made, and only stamps one
+ * "expired" when somebody tries to use it -- so the date has to be read here
+ * too, or a link that died last week still reads as waiting on a reply.
+ */
+export const pendingInvites = () =>
+  state.invites.filter(
+    (invite) =>
+      (invite.status || 'pending') === 'pending' &&
+      (!invite.expires_at || new Date(invite.expires_at) > new Date()),
+  );
 /** Where a sprint sits relative to today. */
 export const sprintStatus = (start, end, closedAt = null) => {
   if (closedAt) return 'Closed';

@@ -1,4 +1,13 @@
-import { activeSprint, hoursFor, isLead, isOwner, memberStats, pointsFor, state } from './state.js';
+import {
+  activeSprint,
+  hoursFor,
+  isLead,
+  isOwner,
+  memberStats,
+  pendingInvites,
+  pointsFor,
+  state,
+} from './state.js';
 import { html, initials, localDay } from './format.js';
 import { setupPending, setupSteps } from './setup.js';
 
@@ -61,7 +70,7 @@ export const appTemplate = () =>
     )
     .join(
       '',
-    )}<div class="side-bottom"><p>${state.invites.length ? `${state.invites.length} invitation${state.invites.length > 1 ? 's' : ''} waiting to send.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><main class="content">${viewTemplate()}</main></div></div>`;
+    )}<div class="side-bottom"><p>${pendingInvites().length ? `${pendingInvites().length} invitation${pendingInvites().length > 1 ? 's' : ''} waiting to be accepted.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><main class="content">${viewTemplate()}</main></div></div>`;
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
@@ -127,7 +136,7 @@ export const stats = () => {
     tile(
       state.members.length,
       state.members.length === 1 ? 'Teammate' : 'Teammates',
-      state.invites.length ? `${state.invites.length} invited` : 'All active',
+      pendingInvites().length ? `${pendingInvites().length} invited` : 'All active',
     ),
   ].join('')}</div>`;
 };
@@ -468,7 +477,14 @@ export const team = () => {
           <span class="meter"><i style="width:${Math.min(100, stats.utilization)}%"></i></span>
           <small>${stats.utilization}% used · ${away(member)}</small>
         </div>
-        <button class="button outline" data-save-member="${member.id}">Save</button>
+        <div class="team-actions">
+          <button class="button outline" data-save-member="${member.id}">Save</button>
+          ${
+            isOwner() && member.id !== state.project.owner_id
+              ? `<button class="link-danger" data-remove-member="${member.id}">Remove</button>`
+              : ''
+          }
+        </div>
       </div>`;
     })
     .join('');
@@ -523,11 +539,31 @@ export const team = () => {
       }
     </section>`
     : '';
+  const waiting = pendingInvites();
+  // Leads only, because only a lead can read or cancel them -- and only when
+  // somebody is actually waiting. An empty panel here is a screen of nothing on
+  // the view a lead opens most, and the count is in the people panel already.
+  const invited =
+    isLead() && waiting.length
+      ? `<div class="panel">
+      <div class="panel-head"><div><h2>${waiting.length} pending ${waiting.length === 1 ? 'invitation' : 'invitations'}</h2><p>Nobody counts toward capacity until they accept.</p></div></div>
+      <div class="invite-list">${waiting
+        .map(
+          (invite) => `<div class="invite-row">
+        <i class="avatar">${initials(invite.email)}</i>
+        <div class="invite-who"><strong>${html(invite.email)}</strong><small>Invitation expires ${html((invite.expires_at || '').slice(0, 10))}</small></div>
+        <button class="link-danger" data-cancel-invite="${invite.id}">Cancel</button>
+      </div>`,
+        )
+        .join('')}</div>
+    </div>`
+      : '';
   return `${head('Team', 'People and capacity', 'Hours and skills are what the planner assigns against. Edit them here.', isLead() ? '<button class="button dark" id="invite-team">+ Invite teammate</button>' : '')}
     <div class="panel">
-      <div class="panel-head"><div><h2>${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</h2><p>${state.invites.length} pending ${state.invites.length === 1 ? 'invitation' : 'invitations'}</p></div><button class="button outline" id="book-leave-team">+ Book leave</button></div>
+      <div class="panel-head"><div><h2>${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</h2><p>${waiting.length} pending ${waiting.length === 1 ? 'invitation' : 'invitations'}</p></div><button class="button outline" id="book-leave-team">+ Book leave</button></div>
       <div class="team-list">${rows || '<div class="chart-empty">Invite teammates to plan against their capacity.</div>'}</div>
     </div>
+    ${invited}
     ${settings}`;
 };
 
@@ -906,10 +942,10 @@ export const backlog = () => {
     .map(
       (issue) => `<div class="backlog-row" data-issue="${issue.id}">
       <span class="pill">${html(issue.type || 'story')}</span>
-      <div class="backlog-title">
+      <button class="backlog-title" data-open-issue="${issue.id}">
         <strong>${html(issue.title)}</strong>
         ${issue.description ? `<small>${html(issue.description.slice(0, 110))}${issue.description.length > 110 ? '…' : ''}</small>` : ''}
-      </div>
+      </button>
       <span class="figure">${issue.points || '—'} pts</span>
       <button class="button outline" data-to-sprint="${issue.id}"${state.sprints.length ? '' : ' disabled'}>To sprint</button>
       <button class="link-danger" data-drop-issue="${issue.id}">Delete</button>
@@ -939,7 +975,8 @@ export const backlog = () => {
       rows
         ? `<div class="backlog-list">${rows}</div>`
         : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
-    }`;
+    }
+    ${issuePanel()}`;
 };
 
 const MEMORY_KINDS = ['fact', 'decision', 'preference', 'event'];
