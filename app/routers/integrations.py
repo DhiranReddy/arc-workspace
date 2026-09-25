@@ -1,0 +1,214 @@
+import hashlib
+import hmac
+import json
+import logging
+import re
+import secrets
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+
+from ..dependencies import current_user, project_today, require_project_lead
+from ..importer import read_csv
+from ..models import (
+    GitHubConnection,
+    ImportPreview,
+    ImportRequest,
+    IntegrationStatus,
+    Issue,
+    SlackConnect,
+    WorkStatus,
+)
+from ..notify import post_to_slack, standup_text
+from ..store import store
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(tags=["integrations"])
+
+
+def _status(project_id: UUID) -> IntegrationStatus:
+    integrations = store.get_integrations(project_id)
+    return IntegrationStatus(
+        slack_connected=bool(integrations.slack_webhook_url),
+        github_connected=bool(integrations.github_secret),
+    )
+
+
+@router.get("/projects/{project_id}/integrations", response_model=IntegrationStatus)
+def integration_status(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> IntegrationStatus:
+    """What is connected. Never the secrets themselves."""
+    require_project_lead(project_id, user, "see integrations")
+    return _status(project_id)
+
+
+@router.put("/projects/{project_id}/integrations/slack", response_model=IntegrationStatus)
+def connect_slack(
+    project_id: UUID, payload: SlackConnect, user: dict[str, str] = Depends(current_user)
+) -> IntegrationStatus:
+    require_project_lead(project_id, user, "connect Slack")
+    integrations = store.get_integrations(project_id)
+    integrations.slack_webhook_url = payload.webhook_url
+    store.save_integrations(integrations)
+    store.record(project_id, user, f"{user['name']} connected Slack")
+    return _status(project_id)
+
+
+@router.delete("/projects/{project_id}/integrations/slack", response_model=IntegrationStatus)
+def disconnect_slack(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> IntegrationStatus:
+    require_project_lead(project_id, user, "disconnect Slack")
+    integrations = store.get_integrations(project_id)
+    integrations.slack_webhook_url = None
+    store.save_integrations(integrations)
+    return _status(project_id)
+
+
+@router.post("/projects/{project_id}/integrations/slack/standup", status_code=204)
+def post_standup_now(project_id: UUID, user: dict[str, str] = Depends(current_user)) -> None:
+    """Post today's standup straight away: how a lead checks the connection works."""
+    project = require_project_lead(project_id, user, "post to Slack")
+    webhook = store.get_integrations(project_id).slack_webhook_url
+    if not webhook:
+        raise HTTPException(status_code=400, detail="Connect Slack first")
+    text = standup_text(project, project_today(project))
+    if not text:
+        raise HTTPException(status_code=400, detail="No sprint is running today")
+    if not post_to_slack(webhook, text):
+        raise HTTPException(status_code=502, detail="Slack did not accept the message")
+
+
+@router.post("/projects/{project_id}/integrations/github", response_model=GitHubConnection)
+def connect_github(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> GitHubConnection:
+    """Start a GitHub webhook. The secret is shown once and never again.
+
+    Point a repository's webhook at the path returned, with this secret and the
+    pull request event. A merged pull request naming a story (ATL-12, in its
+    title, body or branch) marks that story done.
+    """
+    require_project_lead(project_id, user, "connect GitHub")
+    integrations = store.get_integrations(project_id)
+    integrations.github_secret = secrets.token_urlsafe(32)
+    store.save_integrations(integrations)
+    store.record(project_id, user, f"{user['name']} connected GitHub")
+    return GitHubConnection(
+        secret=integrations.github_secret, webhook_path=f"/integrations/github/{project_id}"
+    )
+
+
+@router.delete("/projects/{project_id}/integrations/github", response_model=IntegrationStatus)
+def disconnect_github(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> IntegrationStatus:
+    require_project_lead(project_id, user, "disconnect GitHub")
+    integrations = store.get_integrations(project_id)
+    integrations.github_secret = None
+    store.save_integrations(integrations)
+    return _status(project_id)
+
+
+@router.post("/integrations/github/{project_id}", status_code=204)
+async def github_event(
+    project_id: UUID,
+    request: Request,
+    x_hub_signature_256: str = Header(default=""),
+    x_github_event: str = Header(default=""),
+) -> None:
+    """A merged pull request finishes the story it names.
+
+    Nobody signs in for this, so the signature is the whole of the
+    authentication: the body is checked against the project's secret before
+    anything in it is read.
+    """
+    secret = store.get_integrations(project_id).github_secret
+    if not secret:
+        raise HTTPException(status_code=404, detail="GitHub is not connected to this project")
+    body = await request.body()
+    expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, x_hub_signature_256):
+        raise HTTPException(status_code=401, detail="Signature does not match")
+    if x_github_event != "pull_request":
+        return
+    try:
+        payload = json.loads(body)
+        pull = payload["pull_request"]
+    except (KeyError, TypeError, ValueError):
+        logger.warning("A GitHub pull request event could not be read")
+        return
+    if payload.get("action") != "closed" or not pull.get("merged"):
+        return
+
+    project = store.get_project(project_id)
+    text = " ".join(
+        str(part or "")
+        for part in (pull.get("title"), pull.get("body"), (pull.get("head") or {}).get("ref"))
+    )
+    numbers = {
+        int(match) for match in re.findall(rf"\b{re.escape(project.key)}-(\d+)\b", text, re.I)
+    }
+    if not numbers:
+        return
+    login = str((pull.get("user") or {}).get("login", "")).lower()
+    author = next(
+        (
+            member
+            for member in store.get_project_members(project)
+            if member.github_login and member.github_login.lower() == login
+        ),
+        None,
+    )
+    by_number = {issue.number: issue for issue in store.get_project_issues(project)}
+    for number in numbers:
+        issue = by_number.get(number)
+        if not issue or issue.status is WorkStatus.DONE:
+            continue
+        issue.status = WorkStatus.DONE
+        issue.completed_on = project_today(project)
+        # Whoever merged the work owns it, if nobody had.
+        if author and not issue.assignee_id:
+            issue.assignee_id = author.id
+        issue.version += 1
+        store.save_issue(issue)
+        store.record(
+            project_id,
+            None,
+            f"{project.key}-{number} {issue.title} was finished by "
+            f"{('@' + login) if login else 'a merged pull request'}",
+            "success",
+        )
+
+
+@router.post("/projects/{project_id}/import", response_model=ImportPreview)
+def import_stories(
+    project_id: UUID, payload: ImportRequest, user: dict[str, str] = Depends(current_user)
+) -> ImportPreview:
+    """Read a Jira or Trello CSV into the backlog.
+
+    `dry_run` (the default) reads the file and reports what would arrive without
+    writing anything, which is what the review screen shows.
+    """
+    project = require_project_lead(project_id, user, "import stories")
+    rows, warnings = read_csv(payload.csv, store.get_project_members(project))
+    if payload.dry_run or not rows:
+        return ImportPreview(rows=rows, warnings=warnings)
+    for row in rows:
+        store.add_issue(
+            Issue(
+                project_id=project_id,
+                **row.model_dump(exclude={"assignee_name"}),
+            )
+        )
+    store.record(
+        project_id,
+        user,
+        f"{user['name']} imported {len(rows)} {'story' if len(rows) == 1 else 'stories'}",
+        "success",
+    )
+    return ImportPreview(rows=rows, warnings=warnings, imported=len(rows))
+
+

@@ -1,10 +1,15 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
 from ..calculations import build_member_summary
-from ..dependencies import current_user, require_project_member, require_project_sprint
+from ..dependencies import (
+    current_user,
+    project_today,
+    require_project_member,
+    require_project_sprint,
+)
 from ..dependencies_graph import would_cycle
 from ..forecast import build_forecast
 from ..insights import build_burndown, build_signals
@@ -33,6 +38,7 @@ from ..models import (
     WorkStatus,
 )
 from ..narrator import narrate
+from ..notify import email_assignments
 from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
 from ..standup import build_standup
 from ..store import store
@@ -45,7 +51,9 @@ def create_project_sprint(
     project_id: UUID, payload: SprintCreate, user: dict[str, str] = Depends(current_user)
 ) -> Sprint:
     require_project_member(project_id, user)
-    return store.add_sprint(Sprint(project_id=project_id, **payload.model_dump()))
+    sprint = store.add_sprint(Sprint(project_id=project_id, **payload.model_dump()))
+    store.record(project_id, user, f"{user['name']} started {sprint.name}", "success")
+    return sprint
 
 
 @router.get("/projects/{project_id}/sprints", response_model=list[Sprint])
@@ -61,9 +69,24 @@ def create_project_holiday(
     project_id: UUID, payload: HolidayCreate, user: dict[str, str] = Depends(current_user)
 ) -> Holiday:
     project = require_project_member(project_id, user)
-    if payload.member_id not in project.member_ids:
+    if payload.member_id and payload.member_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Member is not part of the project")
-    return store.add_holiday(Holiday(**payload.model_dump()))
+    holiday = store.add_holiday(Holiday(project_id=project_id, **payload.model_dump()))
+    who = store.get_member(payload.member_id) if payload.member_id else None
+    when = f"{holiday.start_date:%d %b}" + (
+        f" to {holiday.end_date:%d %b}" if holiday.end_date != holiday.start_date else ""
+    )
+    store.record(
+        project_id,
+        user,
+        f"Everyone is off {'half of ' if holiday.half_day else ''}{when} for {holiday.reason}"
+        if not payload.member_id
+        else f"{who.name if who else 'A teammate'} is away "
+        + ("half of " if holiday.half_day else "")
+        + when,
+        "warning",
+    )
+    return holiday
 
 
 @router.get("/projects/{project_id}/issues", response_model=list[Issue])
@@ -105,7 +128,12 @@ def delete_project_holiday(
 ) -> None:
     project = require_project_member(project_id, user)
     holiday = store.get_holiday(holiday_id)
-    if not holiday or holiday.member_id not in project.member_ids:
+    ours = holiday and (
+        holiday.member_id in project.member_ids
+        if holiday.member_id
+        else holiday.project_id == project_id
+    )
+    if not ours:
         raise HTTPException(status_code=404, detail="Holiday not found")
     store.delete_holiday(holiday_id)
 
@@ -117,7 +145,9 @@ def create_project_work_log(
     project, _ = require_project_sprint(project_id, payload.sprint_id, user)
     if payload.member_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Member is not part of the project")
-    return store.add_work_log(WorkLog(**payload.model_dump()))
+    log = store.add_work_log(WorkLog(**payload.model_dump()))
+    store.record(project_id, user, f"{user['name']} logged {log.hours_worked:g}h on {log.title}")
+    return log
 
 
 @router.get("/projects/{project_id}/work-logs", response_model=list[WorkLog])
@@ -138,11 +168,20 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
     holidays = store.get_project_holidays(project)
     work_logs = store.get_sprint_work_logs(sprint)
     issues = store.get_sprint_issues(sprint.id)
-    today = datetime.now(UTC).date()
+    today = project_today(project)
     members = [
         build_member_summary(sprint, member, holidays, work_logs, issues)
         for member in store.get_project_members(project)
     ]
+    # Whoever has left the project but worked in this sprint. Without them, a
+    # closed sprint quietly lost the work they did the moment they moved on.
+    worked = {issue.assignee_id for issue in issues} | {log.member_id for log in work_logs}
+    for member_id in worked - set(project.member_ids) - {None}:
+        gone = store.get_member(member_id)
+        if gone:
+            members.append(
+                build_member_summary(sprint, gone, holidays, work_logs, issues, former=True)
+            )
     total_available = round(sum(member.available_hours for member in members), 2)
     total_worked = round(sum(member.hours_worked for member in members), 2)
     completed_points = sum(
@@ -198,7 +237,7 @@ def get_project_sprint_narrative(
         burndown=summary.burndown,
         scoped_story_points=summary.scoped_story_points,
         completion_percent=summary.completion_percent,
-        today=datetime.now(UTC).date(),
+        today=project_today(project),
     )
 
 
@@ -229,7 +268,10 @@ def _check_blockers(project_id: UUID, issue_id: UUID, blockers: list[UUID]) -> N
 
 @router.post("/projects/{project_id}/issues", response_model=Issue, status_code=201)
 def create_project_issue(
-    project_id: UUID, payload: IssueCreate, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    payload: IssueCreate,
+    background_tasks: BackgroundTasks,
+    user: dict[str, str] = Depends(current_user),
 ) -> Issue:
     if payload.sprint_id:
         project, _ = require_project_sprint(project_id, payload.sprint_id, user)
@@ -241,7 +283,22 @@ def create_project_issue(
     if issue.blocked_by:
         _check_blockers(project_id, issue.id, issue.blocked_by)
     if issue.status is WorkStatus.DONE:
-        issue.completed_on = datetime.now(UTC).date()
+        issue.completed_on = project_today(project)
+    store.record(
+        project_id,
+        user,
+        f"{user['name']} added {issue.title} to "
+        + (store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog"),
+        "success",
+    )
+    if issue.assignee_id:
+        background_tasks.add_task(
+            email_assignments,
+            project,
+            UUID(user["id"]),
+            store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog",
+            {issue.assignee_id: [issue.title]},
+        )
     return store.add_issue(issue)
 
 
@@ -250,6 +307,7 @@ def update_project_issue(
     project_id: UUID,
     issue_id: UUID,
     payload: IssueUpdate,
+    background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> Issue:
     project = require_project_member(project_id, user)
@@ -272,13 +330,25 @@ def update_project_issue(
         )
     if "blocked_by" in fields:
         _check_blockers(project_id, issue.id, fields["blocked_by"] or [])
+    was_done = issue.status is WorkStatus.DONE
+    previous_owner = issue.assignee_id
     for field, value in fields.items():
         setattr(issue, field, value)
     issue.version += 1
+    if issue.status is WorkStatus.DONE and not was_done:
+        store.record(project_id, user, f"{user['name']} finished {issue.title}", "success")
+    if issue.assignee_id and issue.assignee_id != previous_owner:
+        background_tasks.add_task(
+            email_assignments,
+            project,
+            UUID(user["id"]),
+            store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog",
+            {issue.assignee_id: [issue.title]},
+        )
     if "completed_on" in fields:
         pass  # The caller said when it was finished; do not overwrite it.
     elif issue.status is WorkStatus.DONE and issue.completed_on is None:
-        issue.completed_on = datetime.now(UTC).date()
+        issue.completed_on = project_today(project)
     elif issue.status is not WorkStatus.DONE:
         issue.completed_on = None
     return store.save_issue(issue)
@@ -317,10 +387,13 @@ def plan_project_sprint(
             if include_backlog
             else store.get_sprint_issues(sprint_id)
         ),
-        today=datetime.now(UTC).date(),
+        today=project_today(project),
         rebalance=rebalance,
         headroom=headroom,
         memories=store.get_project_memories(project_id),
+        journal=store.get_project_work_entries(
+            project_id, project_today(project) - timedelta(days=90), project_today(project)
+        ),
     )
 
 
@@ -331,6 +404,7 @@ def apply_project_sprint_plan(
     project_id: UUID,
     sprint_id: UUID,
     payload: list[PlanApply],
+    background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
     """Write an approved plan onto the issues.
@@ -355,8 +429,11 @@ def apply_project_sprint_plan(
     saved = []
     names = {member.id: member.name for member in store.get_project_members(project)}
     moved, cleared = [], 0
+    newly_theirs: dict[UUID, list[str]] = {}
     for row in payload:
         issue = issues[row.issue_id]
+        if row.assignee_id and row.assignee_id != issue.assignee_id:
+            newly_theirs.setdefault(row.assignee_id, []).append(issue.title)
         if issue.assignee_id and issue.assignee_id != row.assignee_id:
             if row.assignee_id is None:
                 cleared += 1
@@ -374,6 +451,16 @@ def apply_project_sprint_plan(
             issue.sprint_id = sprint.id
         issue.version += 1
         saved.append(store.save_issue(issue))
+    store.record(
+        project_id,
+        user,
+        f"{user['name']} assigned {len(saved)} {'story' if len(saved) == 1 else 'stories'} "
+        f"in {sprint.name}",
+        "success",
+    )
+    background_tasks.add_task(
+        email_assignments, project, UUID(user["id"]), sprint.name, newly_theirs
+    )
     # Work changing hands is what someone asks about later ("why is Grace on
     # checkout?"). First-time assignment is not: nothing moved.
     if moved or cleared:
@@ -475,6 +562,7 @@ def close_project_sprint(
 
     sprint.closed_at = datetime.now(UTC)
     store.save_sprint(sprint)
+    store.record(project_id, user, f"{user['name']} closed {sprint.name}", "success")
     report = SprintCloseReport(
         sprint=sprint,
         delivered_story_points=sum(
@@ -581,6 +669,7 @@ def remove_project_member(
             issue.assignee_id = None
             store.save_issue(issue)
     project.member_ids.remove(member_id)
+    project.lead_ids = [lead for lead in project.lead_ids if lead != member_id]
     store.save_project(project)
 
 
@@ -605,8 +694,11 @@ def get_project_sprint_standup(
         issues=store.get_sprint_issues(sprint_id),
         work_logs=store.get_sprint_work_logs(sprint),
         project_issues=store.get_project_issues(project),
-        today=datetime.now(UTC).date(),
+        today=project_today(project),
         since=since,
+        journal=store.get_project_work_entries(
+            project_id, since or sprint.start_date, project_today(project) + timedelta(days=1)
+        ),
     )
 
 
@@ -630,6 +722,6 @@ def get_project_forecast(
     return build_forecast(
         sprints,
         store.get_project_issues(project),
-        datetime.now(UTC).date(),
+        project_today(project),
         horizon_days=round(sum(lengths) / len(lengths)) if lengths else 14,
     )

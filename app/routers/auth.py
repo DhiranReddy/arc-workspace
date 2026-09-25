@@ -19,6 +19,7 @@ from ..models import (
     PasswordResetRequest,
     UserCreate,
     UserPublic,
+    UserUpdate,
 )
 from ..store import store
 
@@ -30,7 +31,12 @@ def _token_for(user: dict[str, str]) -> str:
 
 
 def public_user(user: dict[str, str]) -> UserPublic:
-    return UserPublic(id=user["id"], name=user["name"], email=user["email"])
+    return UserPublic(
+        id=user["id"],
+        name=user["name"],
+        email=user["email"],
+        email_notifications=user.get("email_notifications", "1") == "1",
+    )
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=201)
@@ -113,4 +119,12 @@ def logout(user: dict[str, str] = Depends(current_user)) -> None:
 
 @router.get("/me", response_model=UserPublic)
 def me(user: dict[str, str] = Depends(current_user)) -> UserPublic:
+    return public_user(user)
+
+
+@router.patch("/me", response_model=UserPublic)
+def update_me(payload: UserUpdate, user: dict[str, str] = Depends(current_user)) -> UserPublic:
+    if payload.email_notifications is not None:
+        user["email_notifications"] = "1" if payload.email_notifications else "0"
+        store.add_user(user)
     return public_user(user)

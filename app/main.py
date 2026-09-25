@@ -1,4 +1,7 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -6,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND, settings
 from .routers.auth import router as auth_router
+from .routers.integrations import router as integrations_router
 from .routers.memory import router as memory_router
 from .routers.projects import router as projects_router
 from .routers.sprints import router as sprints_router
@@ -20,12 +24,36 @@ logging.basicConfig(
     format="%(levelname)s:     %(name)s - %(message)s",
 )
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+logger = logging.getLogger(__name__)
+
+
+async def _every_minute() -> None:
+    from .notify import run_due
+
+    while True:
+        try:
+            await asyncio.to_thread(run_due, datetime.now(UTC))
+        except Exception:
+            # A failed tick must not stop tomorrow's standup.
+            logger.exception("Scheduled messages failed this minute")
+        await asyncio.sleep(60)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    ticker = asyncio.create_task(_every_minute()) if settings.scheduler_enabled else None
+    yield
+    if ticker:
+        ticker.cancel()
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(sprints_router)
 app.include_router(memory_router)
+app.include_router(integrations_router)
 
 
 @app.get("/", include_in_schema=False)
