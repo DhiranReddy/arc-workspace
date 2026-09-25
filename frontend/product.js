@@ -1535,6 +1535,12 @@ const bind = () => {
         render();
       });
   }
+  // The card behind the panel keeps its count without a re-read, which would
+  // repaint away a half-written comment.
+  const countComments = (issueId, change) => {
+    const card = state.issues.find((item) => item.id === issueId);
+    if (card) card.commentCount = Math.max(0, (card.commentCount || 0) + change);
+  };
   const postComment = async () => {
     const text = state.commentDraft.trim();
     const issueId = state.openIssue;
@@ -1550,6 +1556,7 @@ const bind = () => {
       if (state.comments?.issueId === issueId) {
         state.comments.items = [...(state.comments.items || []), comment];
       }
+      countComments(issueId, 1);
       state.commentDraft = '';
       render();
       document.querySelector('#comment-text')?.focus();
@@ -1583,6 +1590,7 @@ const bind = () => {
             (comment) => comment.id !== button.dataset.deleteComment,
           );
         }
+        countComments(issueId, -1);
         render();
       } catch (error) {
         notify(error.message || 'Could not delete that comment.');

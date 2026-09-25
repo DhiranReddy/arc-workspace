@@ -809,6 +809,15 @@ class Comment(CommentCreate):
     # team's record of why a story went the way it did, so it stays.
     author_id: UUID | None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    # Who it @mentions, worked out once when it is written: they are told, and
+    # the page shows their name as a mention.
+    mentions: list[UUID] = Field(default_factory=list)
+
+
+class IssueWithComments(Issue):
+    """A story as the board shows it: with how much has been said on it."""
+
+    comment_count: int = 0
 
 
 class CommentView(Comment):

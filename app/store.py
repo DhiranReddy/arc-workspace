@@ -289,6 +289,10 @@ class MemoryStore:
     def get_project_comments(self, project_id: UUID) -> list[Comment]:
         return [comment for comment in self.comments.values() if comment.project_id == project_id]
 
+    def get_comments_on(self, issue_ids: list[UUID]) -> list[Comment]:
+        wanted = set(issue_ids)
+        return [comment for comment in self.comments.values() if comment.issue_id in wanted]
+
     def delete_comment(self, comment_id: UUID) -> None:
         self.comments.pop(comment_id, None)
 
@@ -469,6 +473,10 @@ class MongoStore(MemoryStore):
 
     def get_project_comments(self, project_id: UUID) -> list[Comment]:
         return self._many("comments", Comment, project_id=str(project_id))
+
+    def get_comments_on(self, issue_ids: list[UUID]) -> list[Comment]:
+        wanted = [str(issue_id) for issue_id in issue_ids]
+        return self._many("comments", Comment, issue_id={"$in": wanted})
 
     def all_projects(self) -> list[Project]:
         return self._many("projects", Project)

@@ -2057,3 +2057,18 @@ button.backlog-title:hover strong {
 .auth-error.ok {
   color: var(--text-2);
 }
+
+/* Comment counts on cards, and mentions in a thread ----------------------- */
+.issue-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.comment-text .mention {
+  color: var(--accent);
+  font-weight: 600;
+}

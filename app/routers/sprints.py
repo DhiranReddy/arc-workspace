@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
@@ -26,6 +26,7 @@ from ..models import (
     Issue,
     IssueCreate,
     IssueUpdate,
+    IssueWithComments,
     Member,
     MemberUpdate,
     PlanApply,
@@ -44,7 +45,7 @@ from ..models import (
     WorkStatus,
 )
 from ..narrator import narrate
-from ..notify import email_assignments
+from ..notify import email_assignments, email_comment, mentioned
 from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
 from ..standup import build_standup
 from ..store import store
@@ -305,12 +306,20 @@ def get_project_sprint_narrative(
     )
 
 
-@router.get("/projects/{project_id}/sprints/{sprint_id}/issues", response_model=list[Issue])
+@router.get(
+    "/projects/{project_id}/sprints/{sprint_id}/issues", response_model=list[IssueWithComments]
+)
 def list_project_sprint_issues(
     project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
-) -> list[Issue]:
+) -> list[IssueWithComments]:
+    """The sprint's stories, each with how many comments it has, which is what
+    the board shows so a question on a story is seen without opening it."""
     require_project_sprint(project_id, sprint_id, user)
-    return store.get_sprint_issues(sprint_id)
+    issues = store.get_sprint_issues(sprint_id)
+    said = Counter(comment.issue_id for comment in store.get_comments_on([i.id for i in issues]))
+    return [
+        IssueWithComments(**issue.model_dump(), comment_count=said[issue.id]) for issue in issues
+    ]
 
 
 
@@ -483,20 +492,24 @@ def add_issue_comment(
     project_id: UUID,
     issue_id: UUID,
     payload: CommentCreate,
+    background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> CommentView:
     """Say something on a story. Allowed on a closed sprint's too: talking about
     how a story went does not change what was delivered."""
     issue = _project_issue(project_id, issue_id, user)
+    project = store.get_project(project_id)
     comment = store.add_comment(
         Comment(
             project_id=project_id,
             issue_id=issue_id,
             author_id=UUID(user["id"]),
             text=payload.text,
+            mentions=mentioned(payload.text, store.get_project_members(project)),
         )
     )
     store.record(project_id, user, f"{user['name']} commented on {issue.title}")
+    background_tasks.add_task(email_comment, project, issue, comment)
     return _shown(comment)
 
 

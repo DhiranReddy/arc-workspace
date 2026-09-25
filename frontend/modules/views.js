@@ -97,6 +97,7 @@ const PATHS = {
   arrow: '<path d="M4.5 10h11M11 5.5l4.5 4.5L11 14.5"/>',
   external: '<path d="M7 4.5h8.5V13M15.5 4.5 7.5 12.5"/><path d="M12 15.5H4.5V8"/>',
   chevron: '<path d="m6 8.5 4 4 4-4"/>',
+  comment: '<path d="M4 5.5h12v7.5H9l-3.5 3v-3H4z"/>',
 };
 
 export const icon = (name, size = 18) =>
@@ -651,6 +652,7 @@ const issueCard = (issue) => {
           : '<i class="avatar none" title="Unassigned">–</i><small class="muted">Unassigned</small>'
       }
       ${issue.type && issue.type !== 'story' ? `<span class="issue-tag ${html(issue.type)}">${html(issue.type)}</span>` : ''}
+      ${issue.commentCount ? `<span class="issue-comments" title="${issue.commentCount} ${issue.commentCount === 1 ? 'comment' : 'comments'}">${icon('comment', 13)}${issue.commentCount}</span>` : ''}
     </div>
   </article>`;
 };
@@ -725,6 +727,27 @@ const moment = (iso) =>
     minute: '2-digit',
   });
 
+/**
+ * A comment's text with the people it mentions picked out. Escaped first, so
+ * nothing anyone writes becomes markup; only the names the server found as
+ * mentions are wrapped.
+ */
+const withMentions = (comment) => {
+  const escape = (value) => html(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let text = html(comment.text);
+  for (const id of comment.mentions || []) {
+    const member = state.members.find((item) => item.id === id);
+    if (!member) continue;
+    // Full name first, so "@Priya Nair" is one mention rather than "@Priya" and a stray word.
+    const pattern = new RegExp(
+      `@(?:${escape(member.name)}|${escape(member.name.split(' ')[0])})\\b`,
+      'gi',
+    );
+    text = text.replace(pattern, (found) => `<b class="mention">${found}</b>`);
+  }
+  return text;
+};
+
 /** What the team has said on a story, and a place to say more. */
 const discussion = (issue) => {
   const thread = state.comments?.issueId === issue.id ? state.comments.items : null;
@@ -742,7 +765,7 @@ const discussion = (issue) => {
               ? `<button class="link-danger" data-delete-comment="${comment.id}">Delete</button>`
               : ''
           }</p>
-          <p class="comment-text">${html(comment.text)}</p>
+          <p class="comment-text">${withMentions(comment)}</p>
         </div>
       </li>`,
             )
@@ -751,7 +774,7 @@ const discussion = (issue) => {
   return `<section class="discussion" aria-label="Discussion">
     <span class="field-label">Discussion</span>
     ${said}
-    <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain…">${html(state.commentDraft)}</textarea></label>
+    <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain… @name tells them">${html(state.commentDraft)}</textarea></label>
     <div class="comment-actions"><button class="button" id="post-comment"${thread === null ? ' disabled' : ''}>Comment</button><small>⌘↵ to post</small></div>
   </section>`;
 };

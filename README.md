@@ -88,6 +88,10 @@ itself against who is actually available.
 - Discuss a story in its side panel: questions, the decision, why it changed.
   The thread is read when the story opens rather than with the workspace, and
   only whoever wrote a comment can take it back -- not a lead either.
+  Whoever a comment concerns is emailed: the story's owner, anyone it
+  @mentions (by full name, or a first name nobody else on the team shares), and
+  anyone who spoke on the story before, so whoever asked hears the answer --
+  never the person who wrote it. Board cards show how many comments each story has.
 - Read the daily standup off the board: what each person finished since the
   last working day, what they have running, and what is in their way.
 - Say a story waits on another. Blocked work is marked on the board, raised as
@@ -572,8 +576,9 @@ serves is built or bundled -- the portal is still plain ES modules.
   come from the story it finishes, not from the pull request itself.
 - The CSV import brings in work still to do. Finished stories are counted and
   reported, but left out rather than dated to today.
-- Comments tell nobody. There are no emails or @mentions yet, and no count on
-  the board's cards, so a question on a story is seen when the story is opened.
+- A comment email links to the workspace, not to the story itself; the key in
+  its subject finds the story with ⌘K. Mentions are typed, with no
+  suggestions as you type.
 - Retrieval in the work memory is word overlap, not meaning; embeddings are the
   upgrade when a team's memory outgrows it.
 - Deleting an account takes the person's name out of the activity feed ("A

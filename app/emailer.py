@@ -64,6 +64,19 @@ def send_verification(email: str, name: str, verify_path: str) -> None:
     )
 
 
+def send_comment(
+    email: str, name: str, author: str, story: str, text: str, why: str
+) -> None:
+    said = text if len(text) <= 600 else text[:600].rstrip() + "…"
+    _deliver(
+        email,
+        f"{author} on {story}",
+        f"Hello {name},\n\n{author} {why} on {story}:\n\n{said}\n\n"
+        f"Reply on the story: {_link('/')} -- press ⌘K and type its key.\n\n"
+        f"Turn these emails off from your account menu.\n",
+    )
+
+
 def send_assignment(email: str, name: str, project: str, sprint: str, titles: list[str]) -> None:
     listed = "\n".join(f"  - {title}" for title in titles)
     count = f"{len(titles)} {'story' if len(titles) == 1 else 'stories'}"

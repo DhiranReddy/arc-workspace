@@ -8,14 +8,16 @@ a second server never sends one twice.
 
 import json
 import logging
+import re
 import urllib.request
+from collections import Counter
 from datetime import datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from . import emailer
 from .calculations import holiday_weekdays
-from .models import Project
+from .models import Comment, Issue, Member, Project
 from .standup import build_standup
 from .store import store
 
@@ -96,6 +98,51 @@ def wants_email(member_id: UUID) -> bool:
         and user.get("email_notifications", "1") == "1"
         and (user.get("email_verified", "1") == "1" or not emailer.delivers())
     )
+
+
+def mentioned(text: str, members: list[Member]) -> list[UUID]:
+    """Who a comment @mentions: by full name, or by first name where that is
+    unambiguous on the team. An email address is not a mention."""
+    lowered = text.lower()
+    firsts = Counter(member.name.split()[0].lower() for member in members if member.name.split())
+    found = []
+    for member in members:
+        full = member.name.lower().strip()
+        if not full:
+            continue
+        names = [full] + ([full.split()[0]] if firsts[full.split()[0]] == 1 else [])
+        if any(re.search(rf"(?<![\w.])@{re.escape(name)}\b", lowered) for name in names):
+            found.append(member.id)
+    return found
+
+
+def email_comment(project: Project, issue: Issue, comment: Comment) -> None:
+    """Tell whoever the comment concerns: the story's owner, anyone it mentions,
+    and anyone who spoke on the story before -- so a question asked there is
+    heard when it is answered. Never the person who wrote it."""
+    why: dict[UUID, str] = {}
+    for earlier in store.get_issue_comments(issue.id):
+        if earlier.author_id and earlier.id != comment.id:
+            why[earlier.author_id] = "replied"
+    if issue.assignee_id:
+        why[issue.assignee_id] = "commented on your story"
+    for member_id in comment.mentions:
+        why[member_id] = "mentioned you"
+    author = store.get_member(comment.author_id) if comment.author_id else None
+    story = f"{project.key}-{issue.number} {issue.title}" if issue.number else issue.title
+    for member_id, reason in why.items():
+        if member_id == comment.author_id or not wants_email(member_id):
+            continue
+        member = store.get_member(member_id)
+        if member:
+            emailer.send_comment(
+                member.email,
+                member.name,
+                author.name if author else "A former member",
+                story,
+                comment.text,
+                reason,
+            )
 
 
 def email_assignments(

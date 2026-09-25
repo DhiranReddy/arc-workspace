@@ -19,6 +19,7 @@ const toIssue = (issue) => ({
   version: issue.version,
   completedOn: issue.completed_on,
   number: issue.number,
+  commentCount: issue.comment_count || 0,
 });
 
 /**
