@@ -4,6 +4,7 @@ from uuid import UUID
 from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from .auth import ACCESS_TOKEN_DAYS
 from .config import settings
 from .models import (
     Activity,
@@ -256,6 +257,9 @@ class MemoryStore:
         self.sent[key] = True
         return True
 
+    def claimed(self, key: str) -> bool:
+        return key in self.sent
+
     def add_goal(self, goal: Goal) -> Goal:
         return self._put("goals", goal)
 
@@ -405,6 +409,13 @@ class MongoStore(MemoryStore):
         # One project key per owner, enforced by the database rather than only
         # by the check in the router, which two concurrent requests can both pass.
         self.database["projects"].create_index([("owner_id", 1), ("key", 1)], unique=True)
+        # Everything claimed is only asked about for a few days: a standup or a
+        # reminder on its own date, a signed-out session until its token would
+        # have expired anyway. Past that, Mongo drops it rather than keeping one
+        # row per sign-out forever.
+        self.database["sent"].create_index(
+            "at", expireAfterSeconds=(ACCESS_TOKEN_DAYS + 1) * 24 * 3600
+        )
 
     # -- reading ---------------------------------------------------------
 
@@ -475,6 +486,9 @@ class MongoStore(MemoryStore):
         except DuplicateKeyError:
             return False
         return True
+
+    def claimed(self, key: str) -> bool:
+        return self.database["sent"].find_one({"_id": key}) is not None
 
     def get_member_goals(self, project_id: UUID, member_id: UUID) -> list[Goal]:
         return self._many(

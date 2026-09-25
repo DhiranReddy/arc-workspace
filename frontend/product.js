@@ -72,6 +72,7 @@ const openPalette = () => {
     plan: () => planSprint(),
     switchProject: () => projectPicker(),
     logout: () => signOut(),
+    logoutEverywhere: () => signOut({ everywhere: true }),
     openIssue: (id) => {
       // Land on the screen the story is actually on, or the drawer opens over a
       // board the story is not on.
@@ -218,6 +219,7 @@ const MODALS = {
       <div class="account-actions">
         <button type="button" class="button" id="export-data">Download my data</button>
         <button type="button" class="button" id="logout">Sign out</button>
+        <button type="button" class="button" id="logout-everywhere" title="Every browser and device this account is signed in on">Sign out everywhere</button>
       </div>
       <details class="danger-zone">
         <summary>Delete my account</summary>
@@ -243,6 +245,10 @@ const MODALS = {
       document.querySelector('#logout').onclick = () => {
         close();
         signOut();
+      };
+      document.querySelector('#logout-everywhere').onclick = () => {
+        close();
+        signOut({ everywhere: true });
       };
       document.querySelector('#export-data').onclick = async () => {
         try {
@@ -1678,13 +1684,20 @@ const planSprint = async ({ backlog = false, rebalance = false } = {}) => {
   persist();
   render();
 };
-/** End the session here and on the server, and forget the cached workspace. */
-const signOut = async () => {
+/**
+ * End this session on the server -- or, with `everywhere`, every session the
+ * account has -- and forget the cached workspace.
+ */
+const signOut = async ({ everywhere = false } = {}) => {
   // Revoke server-side first, while the token is still valid. If that fails
   // the local session still ends -- a signed-out user must not stay signed in
   // because the network did not cooperate.
   try {
-    await apiRequest('/auth/logout', { method: 'POST' }, state.token);
+    await apiRequest(
+      `/auth/logout${everywhere ? '?everywhere=true' : ''}`,
+      { method: 'POST' },
+      state.token,
+    );
   } catch {
     /* The token expires on its own within the week. */
   }

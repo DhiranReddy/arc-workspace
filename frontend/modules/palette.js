@@ -100,8 +100,15 @@ export const commands = (actions) => {
       id: 'do:logout',
       group: 'Actions',
       label: 'Sign out',
-      hint: 'everywhere',
+      hint: 'this device',
       run: actions.logout,
+    },
+    {
+      id: 'do:logout-everywhere',
+      group: 'Actions',
+      label: 'Sign out everywhere',
+      hint: 'every device',
+      run: actions.logoutEverywhere,
     },
   );
 

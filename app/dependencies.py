@@ -12,11 +12,21 @@ from .store import store
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
+def revoked_session(session: str) -> str:
+    """The key a signed-out session is claimed under in the store."""
+    return f"revoked-session:{session}"
+
+
 def current_user(token: str = Depends(oauth2_scheme)) -> dict[str, str]:
     decoded = decode_access_token(token)
     user = store.get_user(decoded[0]) if decoded else None
-    # A token signed before the user's last sign-out is no longer theirs to use.
-    if not user or user.get("token_version", "1") != decoded[1]:
+    # A token signed before the user's last sign-out-everywhere is no longer
+    # theirs to use; nor is one whose own device was signed out.
+    if (
+        not user
+        or user.get("token_version", "1") != decoded[1]
+        or (decoded[2] and store.claimed(revoked_session(decoded[2])))
+    ):
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     return user
 

@@ -1,3 +1,4 @@
+import secrets
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -6,11 +7,12 @@ from .. import ratelimit
 from ..auth import (
     create_access_token,
     create_reset_token,
+    decode_access_token,
     decode_reset_token,
     hash_password,
     verify_password,
 )
-from ..dependencies import current_user
+from ..dependencies import current_user, oauth2_scheme, revoked_session
 from ..emailer import send_password_reset
 from ..models import (
     AuthResponse,
@@ -27,7 +29,10 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _token_for(user: dict[str, str]) -> str:
-    return create_access_token(UUID(user["id"]), user.get("token_version", "1"))
+    # A new session id per sign-in, so this device can later be signed out alone.
+    return create_access_token(
+        UUID(user["id"]), user.get("token_version", "1"), secrets.token_urlsafe(16)
+    )
 
 
 def public_user(user: dict[str, str]) -> UserPublic:
@@ -106,15 +111,25 @@ def reset_password(payload: PasswordReset, request: Request) -> AuthResponse:
 
 
 @router.post("/logout", status_code=204)
-def logout(user: dict[str, str] = Depends(current_user)) -> None:
-    """Signs the account out everywhere.
+def logout(
+    everywhere: bool = False,
+    token: str = Depends(oauth2_scheme),
+    user: dict[str, str] = Depends(current_user),
+) -> None:
+    """Signs this device out -- or, with `?everywhere=true`, every device.
 
-    Tokens are stateless, so they cannot be individually withdrawn. Bumping the
-    stored version invalidates every token already issued to this user, which is
-    what you want after a lost device or a shared password.
+    It used to be every device, always: signing out on a phone signed the laptop
+    out too. One device is ended by recording its session id as revoked. Every
+    device is ended by bumping the account's token version, which is what you
+    want after a lost device or a shared password, and what a reset does.
     """
-    user["token_version"] = str(int(user.get("token_version", "1")) + 1)
-    store.add_user(user)
+    session = decode_access_token(token)[2]
+    if everywhere or not session:
+        # A token from before sessions had ids cannot be ended on its own.
+        user["token_version"] = str(int(user.get("token_version", "1")) + 1)
+        store.add_user(user)
+    else:
+        store.claim(revoked_session(session))
 
 
 @router.get("/me", response_model=UserPublic)

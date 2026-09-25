@@ -47,7 +47,7 @@ def test_signup_login_and_current_user() -> None:
     assert client.get('/auth/me', headers={'Authorization': 'Bearer invalid'}).status_code == 401
 
 
-def test_logout_invalidates_every_token_already_issued() -> None:
+def test_signing_out_everywhere_invalidates_every_token_already_issued() -> None:
     client = TestClient(app)
     signup = client.post(
         '/auth/signup',
@@ -67,7 +67,7 @@ def test_logout_invalidates_every_token_already_issued() -> None:
     assert client.get('/auth/me', headers=laptop).status_code == 200
     assert client.get('/auth/me', headers=phone).status_code == 200
 
-    assert client.post('/auth/logout', headers=laptop).status_code == 204
+    assert client.post('/auth/logout?everywhere=true', headers=laptop).status_code == 204
 
     # Both sessions die, not just the one that called logout.
     assert client.get('/auth/me', headers=laptop).status_code == 401

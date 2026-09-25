@@ -13,6 +13,8 @@ from .config import settings
 PBKDF2_ITERATIONS = 600_000
 # Hashes written before the count was recorded were all made at this cost.
 LEGACY_ITERATIONS = 120_000
+# How long a sign-in lasts. Anything kept to revoke one outlives it by no more.
+ACCESS_TOKEN_DAYS = 7
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
@@ -88,11 +90,13 @@ def decode_reset_token(token: str, lookup) -> dict[str, str] | None:
     return user
 
 
-def create_access_token(user_id: UUID, token_version: str = "1") -> str:
-    expires = datetime.now(UTC) + timedelta(days=7)
-    return _encode(
-        {"sub": str(user_id), "exp": str(int(expires.timestamp())), "ver": token_version}
-    )
+def create_access_token(user_id: UUID, token_version: str = "1", session: str = "") -> str:
+    """A signed session. `session` names this one sign-in, so it can be ended alone."""
+    expires = datetime.now(UTC) + timedelta(days=ACCESS_TOKEN_DAYS)
+    claims = {"sub": str(user_id), "exp": str(int(expires.timestamp())), "ver": token_version}
+    if session:
+        claims["sid"] = session
+    return _encode(claims)
 
 
 def _verified_payload(token: str) -> dict[str, str] | None:
@@ -112,16 +116,17 @@ def _verified_payload(token: str) -> dict[str, str] | None:
         return None
 
 
-def decode_access_token(token: str) -> tuple[UUID, str] | None:
-    """Returns the user id and the token version it was signed with, or None.
+def decode_access_token(token: str) -> tuple[UUID, str, str] | None:
+    """The user id, the token version it was signed with, and its session id.
 
-    The version is what makes revocation possible: bumping a user's stored
-    version invalidates every token already issued to them.
+    Bumping a user's stored version ends every session at once. The session id
+    is what ends just one: it is recorded as revoked. Tokens issued before
+    sessions had ids come back with an empty one, and can only end the first way.
     """
     data = _verified_payload(token)
     if not data or data.get("purpose"):
         return None  # A reset token is not a session.
     try:
-        return UUID(data["sub"]), data.get("ver", "1")
+        return UUID(data["sub"]), data.get("ver", "1"), data.get("sid", "")
     except (KeyError, ValueError):
         return None

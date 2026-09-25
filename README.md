@@ -28,7 +28,11 @@ itself against who is actually available.
 
 ## What it does
 
-- Sign up, sign in, and hold a session with a bearer token.
+- Sign up, sign in, and hold a session with a bearer token. Signing out ends
+  that device's session; **Sign out everywhere** (`POST /auth/logout?everywhere=true`)
+  ends every one, as a password reset does. Each sign-in carries its own session
+  id, and a signed-out one is recorded until its token would have expired
+  anyway -- Mongo drops the record then, so there is no row per sign-out forever.
 - Create a project; the creator becomes its owner. Or open a demo workspace with
   a team, a running sprint, three closed ones, journals and history already in it.
 - Roles: an owner, any number of leads, and members. Leads manage settings,
@@ -518,8 +522,6 @@ serves is built or bundled -- the portal is still plain ES modules.
   them against, and their logged hours still show in "where the hours went" —
   but their skills and leave are gone, so old capacity figures cannot be
   recomputed.
-- Signing out revokes every session for that account, not just the one device.
-  Per-device revocation needs per-token state, which this does not keep.
 - The burndown dates completion from when an issue first reached done. Issues
   finished before this was introduced have no date and do not appear on it;
   `PATCH` an issue's `completed_on` to place them.
