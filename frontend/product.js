@@ -1,6 +1,14 @@
 import { html, localDay, notify, paintToasts, uid } from './modules/format.js';
-import { BACKLOG_PAGE, activeSprint, persist, recentWork, state } from './modules/state.js';
-import { SYNCED, syncProjectFromApi, syncProjectsFromApi } from './modules/sync.js';
+import {
+  BACKLOG_PAGE,
+  activeSprint,
+  allStories,
+  inBacklog,
+  persist,
+  recentWork,
+  state,
+} from './modules/state.js';
+import { SYNCED, syncProjectFromApi, syncProjectsFromApi, toIssue } from './modules/sync.js';
 import {
   appTemplate,
   authSubmitLabel,
@@ -82,15 +90,18 @@ const openPalette = () => {
     logout: () => signOut(),
     logoutEverywhere: () => signOut({ everywhere: true }),
     openIssue: (id) => {
-      // Land on the screen the story is actually on, or the drawer opens over a
-      // board the story is not on.
-      state.view = state.backlog.some((issue) => issue.id === id) ? 'backlog' : 'work';
+      // Land on the screen the story belongs on: the backlog for one with no
+      // sprint, the board for the rest -- a closed sprint's included, which
+      // opens over the running board since it has no board of its own.
+      const story = allStories().find((issue) => issue.id === id);
+      state.view = story && inBacklog(story) ? 'backlog' : 'work';
       state.openIssue = id;
       persist();
       render();
     },
   };
-  const all = commands(actions);
+  let all = commands(actions);
+  let searching;
   let active = 0;
   let matches = filterCommands(all, '');
 
@@ -125,6 +136,25 @@ const openPalette = () => {
     matches = filterCommands(all, input.value);
     active = 0;
     repaint();
+    // Then ask the server, which can see every story in the project -- the
+    // page holds only the running sprint and the backlog's first page.
+    clearTimeout(searching);
+    const query = input.value.trim();
+    if (query.length < 2 || !state.project?.id) return;
+    searching = setTimeout(async () => {
+      const found = await apiRequest(
+        `/projects/${state.project.id}/issues?q=${encodeURIComponent(query)}&limit=20`,
+        {},
+        state.token,
+      ).catch(() => null);
+      // Typed on since, or closed: this answer is for a question nobody is asking.
+      if (!found || input.value.trim() !== query || !document.querySelector('#palette')) return;
+      state.found = found.map(toIssue);
+      all = commands(actions);
+      matches = filterCommands(all, input.value);
+      active = 0;
+      repaint();
+    }, 200);
   };
   input.onkeydown = (event) => {
     if (event.key === 'ArrowDown' || (event.key === 'n' && event.ctrlKey)) {
@@ -179,6 +209,7 @@ const projectPicker = () => {
         state.members = [];
         state.sprints = [];
         state.issues = [];
+        state.found = [];
         state.backlog = [];
         state.backlogTotal = 0;
         state.backlogLimit = BACKLOG_PAGE;
@@ -1494,12 +1525,12 @@ const bind = () => {
   };
   document.querySelector('#add-blocker')?.addEventListener('change', (event) => {
     if (!event.target.value) return;
-    const issue = [...state.issues, ...state.backlog].find((i) => i.id === state.openIssue);
+    const issue = allStories().find((i) => i.id === state.openIssue);
     setBlockers(state.openIssue, [...(issue?.blockedBy || []), event.target.value]);
   });
   document.querySelectorAll('[data-unblock]').forEach((button) => {
     button.onclick = () => {
-      const issue = [...state.issues, ...state.backlog].find((i) => i.id === state.openIssue);
+      const issue = allStories().find((i) => i.id === state.openIssue);
       setBlockers(
         state.openIssue,
         (issue?.blockedBy || []).filter((id) => id !== button.dataset.unblock),
@@ -1600,6 +1631,8 @@ const bind = () => {
 
   const closeIssue = () => {
     state.openIssue = null;
+    // Found stories are held only while one is open; the next search refetches.
+    state.found = [];
     render();
   };
   document.querySelector('#close-issue')?.addEventListener('click', closeIssue);
@@ -1615,8 +1648,7 @@ const bind = () => {
       // Both lists: the drawer opens backlog stories too, and reading only the
       // sprint's left a backlog edit with no version to send, so two people
       // editing one story silently overwrote each other instead of getting 409.
-      const issue =
-        [...state.issues, ...state.backlog].find((item) => item.id === button.dataset.issue) || {};
+      const issue = allStories().find((item) => item.id === button.dataset.issue) || {};
       const edited = {
         title: document.querySelector('#issue-title').value.trim(),
         description: document.querySelector('#issue-description').value,

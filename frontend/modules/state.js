@@ -31,6 +31,9 @@ export const state = {
   // Your stories finished this past week, from any sprint -- for journal
   // suggestions, which the running sprint alone misses right after a close.
   recentlyFinished: storage('recentlyFinished', []),
+  // Stories ⌘K found on the server that the page has not loaded -- a closed
+  // sprint's, or the backlog past its first page. Held while one is open.
+  found: [],
   summary: storage('summary', null),
   narrative: storage('narrative', null),
   standup: storage('standup', null),
@@ -180,6 +183,16 @@ export const historyFor = (sprintId) =>
     done_stories: 0,
     delivered_points: 0,
   };
+/** Every story the page can show: the sprint's, the loaded backlog, and any ⌘K found. */
+export const allStories = () => [
+  ...new Map(
+    [...state.found, ...state.backlog, ...state.issues].map((issue) => [issue.id, issue]),
+  ).values(),
+];
+/** Waiting in the backlog: loaded there, or found by ⌘K with no sprint and not on the board. */
+export const inBacklog = (story) =>
+  state.backlog.some((item) => item.id === story.id) ||
+  (!story.sprintId && !state.issues.some((item) => item.id === story.id));
 /** Every story you might have finished lately, the running sprint's and the last one's. */
 export const recentWork = () => [
   ...new Map(

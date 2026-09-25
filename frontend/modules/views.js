@@ -1,6 +1,7 @@
 import {
   BACKLOG_PAGE,
   activeSprint,
+  allStories,
   historyFor,
   isLead,
   isOwner,
@@ -717,7 +718,6 @@ export const work = () => {
 
 /** The open story, as a side panel. Nothing else on the board moves. */
 /** Every story in the project, wherever it sits. */
-const allStories = () => [...state.issues, ...state.backlog];
 
 const moment = (iso) =>
   new Date(iso).toLocaleString(undefined, {

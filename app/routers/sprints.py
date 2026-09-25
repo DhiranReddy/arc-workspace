@@ -101,16 +101,26 @@ def list_project_issues(
     project_id: UUID,
     assignee_id: UUID | None = None,
     completed_since: date | None = None,
+    q: str | None = Query(default=None, max_length=200),
+    limit: int | None = Query(default=None, ge=1, le=200),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
-    """Stories across the project, optionally narrowed to one owner or to recent work.
+    """Stories across the project, optionally narrowed to one owner, to recent
+    work, or to a search.
 
     The workspace no longer reads all of them: the board takes its sprint from
     .../sprints/{id}/issues and the history views take .../history. What it
     asks for here is your own recently finished work, for journal suggestions,
-    which crosses sprint boundaries.
+    and whatever ⌘K is looking for -- which the loaded page of the backlog and
+    the running sprint alone could not find.
+
+    `q` matches a story's key exactly (ATL-12, which is what comment emails
+    quote), then its title, then its description, best first.
     """
-    issues = store.get_project_issues(require_project_member(project_id, user))
+    project = require_project_member(project_id, user)
+    issues = store.get_project_issues(project)
+    if q and q.strip():
+        issues = _search(issues, project.key, q.strip().lower())
     if assignee_id:
         issues = [issue for issue in issues if issue.assignee_id == assignee_id]
     if completed_since:
@@ -119,7 +129,25 @@ def list_project_issues(
             for issue in issues
             if issue.completed_on and issue.completed_on >= completed_since
         ]
-    return issues
+    return issues[:limit] if limit else issues
+
+
+def _search(issues: list[Issue], key: str, needle: str) -> list[Issue]:
+    # ponytail: a substring scan of every story in the project. A text index
+    # when a project holds enough stories for the scan to show.
+    def rank(issue: Issue) -> int | None:
+        if issue.number and needle in (f"{key.lower()}-{issue.number}", str(issue.number)):
+            return 0
+        if needle in issue.title.lower():
+            return 1
+        if needle in issue.description.lower():
+            return 2
+        return None
+
+    ranked = [(rank(issue), issue) for issue in issues]
+    found = [(order, issue) for order, issue in ranked if order is not None]
+    # Best match first; among equals, the newest story.
+    return [issue for _, issue in sorted(found, key=lambda pair: (pair[0], -pair[1].number))]
 
 
 @router.get("/projects/{project_id}/history", response_model=ProjectHistory)

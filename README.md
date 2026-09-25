@@ -446,7 +446,10 @@ then.
 
 `⌘K` (or `/`) opens a command palette over the whole product: jump to any view,
 run any action, or open any story by name. Arrow keys move, Enter opens, Escape
-closes. Everything reachable by mouse is reachable from there.
+closes. Everything reachable by mouse is reachable from there. Stories are
+searched on the server as you type, so any story in the project is found -- a
+closed sprint's, or the backlog past its first page -- by its key (ATL-12),
+its title or its description, best match first.
 
 ## Frontend
 

@@ -6,7 +6,7 @@ import { localDay } from './format.js';
 export const SYNCED = 'aas:synced';
 const announce = () => document.dispatchEvent(new CustomEvent(SYNCED));
 
-const toIssue = (issue) => ({
+export const toIssue = (issue) => ({
   id: issue.id,
   sprintId: issue.sprint_id,
   title: issue.title,

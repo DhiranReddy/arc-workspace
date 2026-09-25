@@ -111,3 +111,41 @@ def test_the_backlog_comes_a_page_at_a_time_and_says_how_much_there_is() -> None
     assert [story['title'] for story in rest.json()] == ['Story 3', 'Story 4', 'Story 5']
     assert len(client.get(f'{base}/backlog', headers=ada).json()) == 7
     assert client.get(f'{base}/backlog', headers=ada, params={'limit': 0}).status_code == 422
+
+
+def test_search_finds_any_story_in_the_project_best_match_first() -> None:
+    # ⌘K could only find what the page had loaded: the running sprint and the
+    # first hundred of the backlog. Story 300 of an import was unfindable.
+    client = TestClient(app)
+    ada, project = workspace(client)
+    base = f"/projects/{project['id']}"
+    for n in range(150):
+        client.post(f'{base}/issues', headers=ada, json={'title': f'Imported {n}'})
+    refunds = client.post(f'{base}/issues', headers=ada, json={
+        'title': 'Refund webhooks', 'description': 'Retry failed refunds',
+    }).json()
+    client.post(f'{base}/issues', headers=ada, json={
+        'title': 'Retry policy', 'description': 'Covers refund retries too',
+    })
+
+    def search(q, **params):
+        return client.get(f'{base}/issues', headers=ada, params={'q': q, **params}).json()
+
+    # A title match ranks above a description match.
+    assert [s['title'] for s in search('refund')] == ['Refund webhooks', 'Retry policy']
+    # The key a comment email quotes finds exactly that story.
+    assert [s['title'] for s in search(f"atl-{refunds['number']}")] == ['Refund webhooks']
+    assert [s['title'] for s in search('Imported 149')] == ['Imported 149']
+    assert len(search('imported', limit=20)) == 20
+    assert search('nothing like this') == []
+
+
+def test_search_stays_inside_the_project() -> None:
+    client = TestClient(app)
+    ada, project = workspace(client)
+    other = client.post('/projects', headers=ada, json={'name': 'B', 'key': 'BEE'}).json()
+    client.post(f"/projects/{other['id']}/issues", headers=ada, json={'title': 'Secret plan'})
+
+    found = client.get(f"/projects/{project['id']}/issues", headers=ada, params={'q': 'secret'})
+
+    assert found.json() == []

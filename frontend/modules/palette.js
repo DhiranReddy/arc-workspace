@@ -6,7 +6,7 @@
  * plain input and a filtered list -- no library, no fuzzy-match dependency.
  */
 import { html, initials } from './format.js';
-import { state } from './state.js';
+import { allStories, inBacklog, state } from './state.js';
 
 const VIEWS = [
   ['overview', 'Overview'],
@@ -112,16 +112,22 @@ export const commands = (actions) => {
     },
   );
 
-  // The backlog too: a story waiting to be scheduled is the one people most
-  // often go looking for by name.
-  for (const issue of [...state.issues, ...state.backlog].slice(0, 40)) {
+  // What the server found for this search first, then what the page holds --
+  // the backlog too, since a story waiting to be scheduled is the one people
+  // most often go looking for by name.
+  const found = new Set(state.found.map((issue) => issue.id));
+  for (const issue of allStories().slice(0, 60)) {
     const owner = state.members.find((member) => member.id === issue.assignee);
-    const where = state.backlog.some((item) => item.id === issue.id) ? ' · backlog' : '';
+    const key = issue.number ? `${state.project?.key || ''}-${issue.number} · ` : '';
+    const where = inBacklog(issue) ? ' · backlog' : '';
     list.push({
       id: `issue:${issue.id}`,
       group: 'Stories',
       label: issue.title,
-      hint: `${issue.points} pts${owner ? ` · ${owner.name}` : ' · unassigned'}${where}`,
+      hint: `${key}${issue.points} pts${owner ? ` · ${owner.name}` : ' · unassigned'}${where}`,
+      // The server already matched it -- on its key or its description, which
+      // the label here does not show -- so the local filter must not drop it.
+      matched: found.has(issue.id),
       run: () => actions.openIssue(issue.id),
     });
   }
@@ -135,6 +141,7 @@ export const filterCommands = (all, query) => {
   return all
     .filter(
       (command) =>
+        command.matched ||
         command.label.toLowerCase().includes(needle) ||
         command.group.toLowerCase().includes(needle) ||
         command.hint.toLowerCase().includes(needle),
