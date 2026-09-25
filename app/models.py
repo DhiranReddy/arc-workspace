@@ -88,11 +88,18 @@ class PasswordReset(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class EmailVerification(BaseModel):
+    token: str = Field(min_length=1, max_length=2000)
+
+
 class UserPublic(BaseModel):
     id: UUID
     name: str
     email: EmailStr
     email_notifications: bool = True
+    # False until the address is confirmed. Accounts from before confirmation
+    # existed read as confirmed.
+    email_verified: bool = True
 
 
 class UserUpdate(BaseModel):

@@ -165,6 +165,13 @@ export const syncProjectsFromApi = async () => {
     if (!response.ok) return;
     const projects = await response.json();
     state.projects = projects;
+    if (state.user?.email_verified === false) {
+      const me = await fetch('/auth/me', { headers: { Authorization: `Bearer ${state.token}` } });
+      const fresh = me.ok ? await me.json() : null;
+      // Only ever upgraded here. This read can be answered before a
+      // confirmation made on this same page lands, and must not undo it.
+      if (fresh?.email_verified === true) state.user = { ...state.user, email_verified: true };
+    }
     // The open project is replaced by the server's copy too. Keeping the one
     // from when it was opened meant a new role, owner or timezone set by
     // someone else never showed until the project was switched.

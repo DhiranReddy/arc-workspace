@@ -63,6 +63,15 @@ def frontend():
     return FileResponse(FRONTEND / "index.html")
 
 
+@app.get("/reset-password", include_in_schema=False)
+@app.get("/verify-email", include_in_schema=False)
+def emailed_link():
+    # Where the links in emails land. The page reads the token from the query
+    # and does the rest; these paths used to answer 404, so a forgotten
+    # password could not be reset from the product at all.
+    return FileResponse(FRONTEND / "index.html")
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     # Reports the store that was actually built, not the one that was configured.

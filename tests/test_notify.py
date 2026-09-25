@@ -6,8 +6,10 @@ from uuid import UUID
 
 from fastapi.testclient import TestClient
 
+from app.auth import create_verify_token
 from app.main import app
 from app.notify import run_due
+from app.store import store
 from tests.test_review import team
 from tests.test_sprint_lifecycle import make_issue, make_sprint
 
@@ -19,6 +21,10 @@ MORNING_IN_INDIA = datetime(2026, 9, 16, 4, 10, tzinfo=UTC)
 def configured(client, **settings):
     project, ada, grace, grace_id = team(client)
     base = f"/projects/{project['id']}"
+    # Both confirm their addresses, as anyone the product emails has to.
+    for email in ('ada@example.com', 'grace@example.com'):
+        token = create_verify_token(store.find_user_by_email(email))
+        client.post('/auth/verify-email', json={'token': token})
     client.patch(base, headers=ada, json={'timezone': 'Asia/Kolkata', **settings})
     return project, ada, grace, grace_id, base
 

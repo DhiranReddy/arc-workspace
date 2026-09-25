@@ -4,6 +4,10 @@ import { storage } from './storage.js';
 /** How many backlog stories the workspace reads at a time. */
 export const BACKLOG_PAGE = 100;
 
+/** The token in an emailed link, if this page is where that link landed. */
+const emailedToken = (path) =>
+  location.pathname === path ? new URLSearchParams(location.search).get('token') || '' : '';
+
 // The workspace model: what is on screen, how it is cached, and the reads
 // derived from it. Views read this; only actions and sync write to it.
 export const state = {
@@ -81,6 +85,9 @@ export const state = {
   // yet" from "genuinely empty", which is what decides skeleton vs empty state.
   hydrated: false,
   inviteId: location.pathname.match(/^\/invitations\/([^/]+)\/accept$/)?.[1] || '',
+  // From the links in emails: a password reset, and confirming an address.
+  resetToken: emailedToken('/reset-password'),
+  verifyToken: emailedToken('/verify-email'),
 };
 export const colors = ['red', 'gold', 'blue', 'green'];
 export const persist = () => {

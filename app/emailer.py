@@ -28,7 +28,7 @@ def send_password_reset(email: str, name: str, reset_path: str) -> None:
         email,
         "Reset your AI Auto Scrum password",
         f"Hello {name},\n\n"
-        f"Open this link to choose a new password:\n{reset_path}\n\n"
+        f"Open this link to choose a new password:\n{_link(reset_path)}\n\n"
         f"It stops working in an hour, and as soon as it is used.\n"
         f"If you did not ask for this, ignore it -- nothing has changed.\n",
     )
@@ -38,13 +38,25 @@ def send_invitation(email: str, project_name: str, acceptance_path: str) -> None
     subject = f"You have been invited to {project_name} on AI Auto Scrum"
     body = (
         f"You have been invited to join {project_name} on AI Auto Scrum.\n\n"
-        f"Sign in, then open this acceptance path: {acceptance_path}\n"
+        f"Open this link to join, signing in or creating an account as you go:\n"
+        f"{_link(acceptance_path)}\n"
     )
     _deliver(email, subject, body)
 
 
 def _link(path: str) -> str:
     return f"{settings.public_url.rstrip('/')}{path}" if settings.public_url else path
+
+
+def send_verification(email: str, name: str, verify_path: str) -> None:
+    _deliver(
+        email,
+        "Confirm your email for AI Auto Scrum",
+        f"Hello {name},\n\n"
+        f"Open this link to confirm this address is yours:\n{_link(verify_path)}\n\n"
+        f"Until you do, AI Auto Scrum will not email you about work or reminders.\n"
+        f"It stops working in three days. If you did not sign up, ignore it.\n",
+    )
 
 
 def send_assignment(email: str, name: str, project: str, sprint: str, titles: list[str]) -> None:

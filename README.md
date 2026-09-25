@@ -28,7 +28,15 @@ itself against who is actually available.
 
 ## What it does
 
-- Sign up, sign in, and hold a session with a bearer token. Signing out ends
+- Sign up and confirm the address from an emailed link. The account works at
+  once; what waits is the product emailing you -- assignments and reminders --
+  because nothing stops someone signing up with an address that is not theirs.
+  A reset link confirms it too, which is also how the real owner takes back an
+  address someone registered first. Accounts from before this count as confirmed.
+- Forgot your password? The sign-in page asks for a reset link, and the link
+  lands on a page that sets a new one. Both used to be missing: the API could
+  reset a password, but the emailed link answered 404.
+- Hold a session with a bearer token. Signing out ends
   that device's session; **Sign out everywhere** (`POST /auth/logout?everywhere=true`)
   ends every one, as a password reset does. Each sign-in carries its own session
   id, and a signed-out one is recorded until its token would have expired
@@ -259,6 +267,8 @@ against the record beneath them.
   day and is not away.
 - **Assignment emails** when work lands on someone's name — not to the person
   who did the assigning. Anyone can turn these off from their account menu.
+- Nothing is emailed on the product's own initiative to an address that has not
+  been confirmed. One check in `notify.wants_email` covers every kind.
 - Every scheduled message is **claimed in the store before it is sent**, keyed by
   project and date, so a restart, a slow minute or a second server cannot send
   one twice. Set `SCHEDULER_ENABLED=false` to keep a worker out of it entirely.

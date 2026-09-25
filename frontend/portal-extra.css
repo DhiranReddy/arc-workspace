@@ -2028,3 +2028,32 @@ button.backlog-title:hover strong {
   color: var(--text-3);
   font-size: var(--text-xs);
 }
+
+/* Confirming an address ---------------------------------------------------- */
+.verify-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin-bottom: var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.verify-banner b {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.auth-forgot {
+  margin-top: var(--s3);
+  text-align: right;
+}
+/* A confirmation rather than a failure, in the same place a failure appears. */
+.auth-error.ok {
+  color: var(--text-2);
+}

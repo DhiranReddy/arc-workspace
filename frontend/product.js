@@ -1,7 +1,13 @@
 import { html, localDay, notify, paintToasts, uid } from './modules/format.js';
 import { BACKLOG_PAGE, activeSprint, persist, recentWork, state } from './modules/state.js';
 import { SYNCED, syncProjectFromApi, syncProjectsFromApi } from './modules/sync.js';
-import { appTemplate, authTemplate, invitationTemplate, reviewAsText } from './modules/views.js';
+import {
+  appTemplate,
+  authSubmitLabel,
+  authTemplate,
+  invitationTemplate,
+  reviewAsText,
+} from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
 import { commands, filterCommands, paletteTemplate } from './modules/palette.js';
 
@@ -36,11 +42,13 @@ document.addEventListener(SYNCED, () => render());
 
 const render = () => {
   const captured = captureFocus();
-  document.body.innerHTML = state.user
-    ? state.inviteId
-      ? invitationTemplate()
-      : appTemplate()
-    : authTemplate('signin');
+  document.body.innerHTML = state.resetToken
+    ? authTemplate('reset')
+    : state.user
+      ? state.inviteId
+        ? invitationTemplate()
+        : appTemplate()
+      : authTemplate('signin');
   bind();
   restoreFocus(captured);
   paintToasts(); // The rewrite above removed them.
@@ -630,6 +638,15 @@ const bind = () => {
       else commit();
     };
   document.querySelector('#account')?.addEventListener('click', () => modal('account'));
+  document.querySelector('#resend-verification')?.addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    try {
+      const sent = await apiRequest('/auth/verify-email/resend', { method: 'POST' }, state.token);
+      notify(sent.status);
+    } catch (error) {
+      notify(error.message || 'Could not send another link.');
+    }
+  });
   document.querySelectorAll('[data-view]').forEach(
     (button) =>
       (button.onclick = (event) => {
@@ -1784,15 +1801,41 @@ document.addEventListener(
     event.preventDefault();
     event.stopImmediatePropagation();
     const data = Object.fromEntries(new FormData(form));
+    const mode = form.dataset.mode;
     const button = form.querySelector('.auth-submit');
     const error = form.querySelector('#auth-error');
+    error.classList.remove('ok');
     button.disabled = true;
     button.textContent = 'Connecting...';
     try {
-      const body = await authRequest(form.dataset.mode === 'signup' ? 'signup' : 'login', data);
+      if (mode === 'forgot') {
+        // Answers the same whether or not the address has an account, so this
+        // cannot be used to find out who does.
+        const sent = await authRequest('forgot-password', { email: data.email });
+        error.classList.add('ok');
+        error.textContent = sent.status;
+        button.disabled = false;
+        button.innerHTML = `${authSubmitLabel(mode)} <span>↗</span>`;
+        return;
+      }
+      const body =
+        mode === 'reset'
+          ? await authRequest('reset-password', {
+              token: state.resetToken,
+              password: data.password,
+            })
+          : await authRequest(mode === 'signup' ? 'signup' : 'login', data);
+      if (mode === 'reset') {
+        state.resetToken = '';
+        window.history.replaceState({}, '', '/');
+        notify('Password changed. Every other device has been signed out.');
+      }
       state.user = body.user;
       state.token = body.access_token;
       persist();
+      // The reset form must not stay under whatever opens next: submitting it
+      // again would send a token that has just been spent.
+      if (mode === 'reset') render();
       // Someone who arrived on an invitation link came to join a project, not
       // to create one. Show them the invitation rather than the setup modal.
       if (state.inviteId) render();
@@ -1801,7 +1844,7 @@ document.addEventListener(
     } catch (requestError) {
       error.textContent = requestError.message;
       button.disabled = false;
-      button.innerHTML = `${form.dataset.mode === 'signup' ? 'Create workspace' : 'Sign in'} <span>↗</span>`;
+      button.innerHTML = `${authSubmitLabel(mode)} <span>↗</span>`;
     }
   },
   true,
@@ -1907,6 +1950,24 @@ document.addEventListener(
   },
   true,
 );
+/** Arrived from the link that confirms an address: confirm it, then carry on. */
+const confirmEmail = async () => {
+  const token = state.verifyToken;
+  state.verifyToken = '';
+  window.history.replaceState({}, '', '/');
+  try {
+    const confirmed = await authRequest('verify-email', { token });
+    if (state.user?.id === confirmed.id) {
+      state.user = { ...state.user, email_verified: true };
+      persist();
+    }
+    notify(`${confirmed.email} is confirmed.`);
+  } catch (error) {
+    notify(error.message || 'That link did not work.');
+  }
+  render();
+};
 render();
+if (state.verifyToken) confirmEmail();
 syncProjectsFromApi();
 syncProjectFromApi();

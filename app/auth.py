@@ -90,6 +90,34 @@ def decode_reset_token(token: str, lookup) -> dict[str, str] | None:
     return user
 
 
+def create_verify_token(user: dict[str, str], days: int = 3) -> str:
+    """A link proving an address is the account's. Bound to the address itself,
+    so it cannot confirm a different one the account might later have."""
+    expires = datetime.now(UTC) + timedelta(days=days)
+    return _encode(
+        {
+            "sub": user["id"],
+            "exp": str(int(expires.timestamp())),
+            "purpose": "verify",
+            "email": user["email"],
+        }
+    )
+
+
+def decode_verify_token(token: str, lookup) -> dict[str, str] | None:
+    """The user this token confirms, or None if it is invalid, expired or stale."""
+    data = _verified_payload(token)
+    if not data or data.get("purpose") != "verify":
+        return None
+    try:
+        user = lookup(UUID(data["sub"]))
+    except (KeyError, ValueError):
+        return None
+    if not user or data.get("email") != user["email"]:
+        return None
+    return user
+
+
 def create_access_token(user_id: UUID, token_version: str = "1", session: str = "") -> str:
     """A signed session. `session` names this one sign-in, so it can be ended alone."""
     expires = datetime.now(UTC) + timedelta(days=ACCESS_TOKEN_DAYS)

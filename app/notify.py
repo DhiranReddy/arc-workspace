@@ -82,8 +82,18 @@ def standup_text(project: Project, today) -> str | None:
 
 
 def wants_email(member_id: UUID) -> bool:
+    """Whether the product may email this person on its own initiative.
+
+    Not until they have confirmed the address is theirs: anyone can sign up as
+    anyone, and a team could otherwise be made to send a stranger work.
+    Accounts from before confirmation existed count as confirmed.
+    """
     user = store.get_user(member_id)
-    return bool(user) and user.get("email_notifications", "1") == "1"
+    return (
+        bool(user)
+        and user.get("email_notifications", "1") == "1"
+        and user.get("email_verified", "1") == "1"
+    )
 
 
 def email_assignments(

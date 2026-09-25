@@ -15,9 +15,63 @@ import { setupPending, setupSteps } from './setup.js';
 // Every export here returns an HTML string and touches nothing else.
 export const invitationTemplate = () =>
   `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Join the<br /><em>rhythm.</em></h1><p>You have been invited to collaborate on a team workspace. Your capacity and work will become part of the shared sprint signal.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">Team invitation</p><h2>Ready to join?</h2><p class="hint">Accept this invitation to open the project workspace and see the team’s sprint.</p><button class="auth-submit" id="accept-invite" type="button">Join project <span>↗</span></button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></div></section></div>`;
+const AUTH = {
+  signin: {
+    eyebrow: 'Welcome back',
+    title: 'Sign in to your sprint.',
+    hint: 'Your team has work to do. Let’s see where it stands.',
+    fields: ['email', 'password'],
+    submit: 'Sign in',
+    other: ['New to AI Auto Scrum?', 'signup', 'Create an account'],
+  },
+  signup: {
+    eyebrow: 'Start a workspace',
+    title: 'Create your account.',
+    hint: 'Set up your team rhythm in less than a minute.',
+    fields: ['name', 'email', 'password'],
+    submit: 'Create workspace',
+    other: ['Already have an account?', 'signin', 'Sign in'],
+  },
+  forgot: {
+    eyebrow: 'Forgot your password',
+    title: 'Get a reset link.',
+    hint: 'We will email a link to choose a new one. It works for an hour.',
+    fields: ['email'],
+    submit: 'Send the link',
+    other: ['Remembered it?', 'signin', 'Sign in'],
+  },
+  reset: {
+    eyebrow: 'New password',
+    title: 'Choose a new password.',
+    hint: 'Saving it signs out every device this account is signed in on.',
+    fields: ['new-password'],
+    submit: 'Save and sign in',
+    other: ['Not what you meant?', 'signin', 'Sign in instead'],
+  },
+};
+const AUTH_FIELDS = {
+  name: '<label>Full name<input name="name" required placeholder="Alex Morgan" /></label>',
+  email:
+    '<label>Work email<input name="email" type="email" required autocomplete="email" placeholder="you@company.com" /></label>',
+  password:
+    '<label>Password<input name="password" type="password" required placeholder="••••••••" /></label>',
+  'new-password':
+    '<label>New password<input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters" /></label>',
+};
+export const authSubmitLabel = (mode) => (AUTH[mode] || AUTH.signin).submit;
+
 export const authTemplate = (mode) => {
-  const signup = mode === 'signup';
-  return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${signup ? 'Start a workspace' : 'Welcome back'}</p><h2>${signup ? 'Create your account.' : 'Sign in to your sprint.'}</h2><p class="hint">${signup ? 'Set up your team rhythm in less than a minute.' : 'Your team has work to do. Let’s see where it stands.'}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${signup ? '<label>Full name<input name="name" required placeholder="Alex Morgan" /></label>' : ''}<label>Work email<input name="email" type="email" required placeholder="you@company.com" /></label><label>Password<input name="password" type="password" required placeholder="••••••••" /></label><p class="auth-error" id="auth-error"></p><button class="auth-submit" type="submit">${signup ? 'Create workspace' : 'Sign in'} <span>↗</span></button></form><p class="auth-switch">${signup ? 'Already have an account?' : 'New to AI Auto Scrum?'} <button type="button" data-auth="${signup ? 'signin' : 'signup'}">${signup ? 'Sign in' : 'Create an account'}</button></p></div></section></div>`;
+  const screen = AUTH[mode] || AUTH.signin;
+  const [question, target, label] = screen.other;
+  return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${screen.eyebrow}</p><h2>${screen.title}</h2><p class="hint">${screen.hint}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${screen.fields
+    .map((field) => AUTH_FIELDS[field])
+    .join(
+      '',
+    )}<p class="auth-error" id="auth-error" role="status"></p><button class="auth-submit" type="submit">${screen.submit} <span>↗</span></button></form>${
+    mode === 'signin'
+      ? '<p class="auth-forgot"><button type="button" class="link-quiet" data-auth="forgot">Forgot your password?</button></p>'
+      : ''
+  }<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></div></section></div>`;
 };
 /**
  * Stroke icons, drawn inline.
@@ -48,6 +102,11 @@ const PATHS = {
 export const icon = (name, size = 18) =>
   `<svg class="icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ''}</svg>`;
 
+/** Shown until the address is confirmed: the product will not email it meanwhile. */
+const verifyBanner = () =>
+  state.user?.email_verified === false
+    ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
+    : '';
 export const appTemplate = () =>
   `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs${icon('external', 13)}</a></nav><button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
     ['overview', 'Overview'],
@@ -71,7 +130,7 @@ export const appTemplate = () =>
     )
     .join(
       '',
-    )}<div class="side-bottom"><p>${pendingInvites().length ? `${pendingInvites().length} invitation${pendingInvites().length > 1 ? 's' : ''} waiting to be accepted.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><main class="content">${viewTemplate()}</main></div></div>`;
+    )}<div class="side-bottom"><p>${pendingInvites().length ? `${pendingInvites().length} invitation${pendingInvites().length > 1 ? 's' : ''} waiting to be accepted.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><main class="content">${verifyBanner()}${viewTemplate()}</main></div></div>`;
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`

@@ -7,15 +7,18 @@ from .. import ratelimit
 from ..auth import (
     create_access_token,
     create_reset_token,
+    create_verify_token,
     decode_access_token,
     decode_reset_token,
+    decode_verify_token,
     hash_password,
     verify_password,
 )
 from ..dependencies import current_user, oauth2_scheme, revoked_session
-from ..emailer import send_password_reset
+from ..emailer import send_password_reset, send_verification
 from ..models import (
     AuthResponse,
+    EmailVerification,
     LoginRequest,
     PasswordReset,
     PasswordResetRequest,
@@ -41,11 +44,27 @@ def public_user(user: dict[str, str]) -> UserPublic:
         name=user["name"],
         email=user["email"],
         email_notifications=user.get("email_notifications", "1") == "1",
+        email_verified=user.get("email_verified", "1") == "1",
+    )
+
+
+def _send_verification(user: dict[str, str], background_tasks: BackgroundTasks) -> None:
+    token = create_verify_token(user)
+    background_tasks.add_task(
+        send_verification, user["email"], user["name"], f"/verify-email?token={token}"
     )
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=201)
-def signup(payload: UserCreate, request: Request) -> AuthResponse:
+def signup(
+    payload: UserCreate, request: Request, background_tasks: BackgroundTasks
+) -> AuthResponse:
+    """Make an account, and send a link to confirm the address is theirs.
+
+    The account works straight away. What waits for confirmation is the
+    product emailing them -- assignments and reminders -- because nothing
+    stops someone signing up with an address that is not theirs.
+    """
     ratelimit.check(ratelimit.client_key(request, "signup"), limit=5, window_seconds=3600)
     email = payload.email.lower().strip()
     if store.find_user_by_email(email):
@@ -56,8 +75,10 @@ def signup(payload: UserCreate, request: Request) -> AuthResponse:
         "email": email,
         "password_hash": hash_password(payload.password),
         "token_version": "1",
+        "email_verified": "0",
     }
     store.add_user(user)
+    _send_verification(user, background_tasks)
     return AuthResponse(access_token=_token_for(user), user=public_user(user))
 
 
@@ -106,8 +127,40 @@ def reset_password(payload: PasswordReset, request: Request) -> AuthResponse:
         raise HTTPException(status_code=400, detail="That reset link is invalid or has expired")
     user["password_hash"] = hash_password(payload.password)
     user["token_version"] = str(int(user.get("token_version", "1")) + 1)
+    # The link arrived at this address, which is all confirming it would prove.
+    # It is also how the real owner takes back an address someone signed up
+    # with before them.
+    user["email_verified"] = "1"
     store.add_user(user)
     return AuthResponse(access_token=_token_for(user), user=public_user(user))
+
+
+@router.post("/verify-email", response_model=UserPublic)
+def verify_email(payload: EmailVerification, request: Request) -> UserPublic:
+    """Confirm an address from the link sent to it. Needs no session: the link
+    is often opened on a phone that was never signed in."""
+    ratelimit.check(ratelimit.client_key(request, "verify"), limit=20, window_seconds=900)
+    user = decode_verify_token(payload.token, store.get_user)
+    if not user:
+        raise HTTPException(status_code=400, detail="That link is invalid or has expired")
+    user["email_verified"] = "1"
+    store.add_user(user)
+    return public_user(user)
+
+
+@router.post("/verify-email/resend", status_code=202)
+def resend_verification(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user: dict[str, str] = Depends(current_user),
+) -> dict[str, str]:
+    ratelimit.check(
+        ratelimit.client_key(request, "resend", user["email"]), limit=3, window_seconds=3600
+    )
+    if user.get("email_verified", "1") == "1":
+        return {"status": "That address is already confirmed."}
+    _send_verification(user, background_tasks)
+    return {"status": f"A new link is on its way to {user['email']}."}
 
 
 @router.post("/logout", status_code=204)
