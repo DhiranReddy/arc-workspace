@@ -1,11 +1,12 @@
 import {
+  BACKLOG_PAGE,
   activeSprint,
-  hoursFor,
+  historyFor,
   isLead,
   isOwner,
   memberStats,
   pendingInvites,
-  pointsFor,
+  recentWork,
   state,
 } from './state.js';
 import { html, initials, localDay } from './format.js';
@@ -115,8 +116,8 @@ export const stats = () => {
   // The server's numbers, which the burndown, analytics and reviews all use.
   // These were counted from work-log points here, so a team that logs hours
   // without points -- most of them -- read "0% complete" beside a full board.
-  const points = state.summary?.completed_story_points ?? pointsFor(sprint.id);
-  const hours = state.summary?.total_hours_worked ?? hoursFor(sprint.id);
+  const points = state.summary?.completed_story_points ?? historyFor(sprint.id).delivered_points;
+  const hours = state.summary?.total_hours_worked ?? 0;
   const capacity = state.members.reduce((sum, member) => sum + memberStats(member).available, 0);
   const scoped = state.summary?.scoped_story_points ?? 0;
   const tile = (value, label, note) =>
@@ -175,7 +176,7 @@ export const sprintPanel = () =>
     .slice(0, 2)
     .map(
       (sprint) =>
-        `<div class="sprint-row"><strong>${html(sprint.name)}${sprint.goal ? ` · ${html(sprint.goal)}` : ''}</strong><span>${sprint.start.slice(5)} — ${sprint.end.slice(5)}</span><span>${pointsFor(sprint.id)} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
+        `<div class="sprint-row"><strong>${html(sprint.name)}${sprint.goal ? ` · ${html(sprint.goal)}` : ''}</strong><span>${sprint.start.slice(5)} — ${sprint.end.slice(5)}</span><span>${historyFor(sprint.id).delivered_points} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
     )
     .join('')}</div></section>`;
 /** Committed against delivered, per sprint. The one chart a lead is asked about. */
@@ -215,18 +216,13 @@ export const analytics = () => {
   const rows = state.sprints
     .slice()
     .sort((a, b) => (a.start || '').localeCompare(b.start || ''))
-    .map((sprint) => {
-      const stories = state.issues.filter((issue) => issue.sprintId === sprint.id);
-      return {
-        name: sprint.name,
-        short: sprint.name.replace(/[^0-9]/g, '') || sprint.name.slice(0, 3),
-        closed: Boolean(sprint.closed_at),
-        committed: sprint.commitment || 0,
-        delivered: stories
-          .filter((issue) => issue.status === 'done')
-          .reduce((sum, issue) => sum + Number(issue.points || 0), 0),
-      };
-    });
+    .map((sprint) => ({
+      name: sprint.name,
+      short: sprint.name.replace(/[^0-9]/g, '') || sprint.name.slice(0, 3),
+      closed: Boolean(sprint.closed_at),
+      committed: sprint.commitment || 0,
+      delivered: historyFor(sprint.id).delivered_points,
+    }));
   // Finished means closed, not merely "has a commitment" -- which every sprint
   // has. Counting the sprint still running dragged the average down with its
   // partial delivery, so this tile and the forecast beside it disagreed about
@@ -242,18 +238,19 @@ export const analytics = () => {
           100,
       )
     : 0;
-  const hours = state.logs.reduce((sum, log) => sum + Number(log.hours || 0), 0);
+  const logged = Object.entries(state.history?.hours_by_member || {});
+  const hours = logged.reduce((sum, [, worked]) => sum + Number(worked || 0), 0);
   const deliveredPoints = rows.reduce((sum, row) => sum + row.delivered, 0);
   const perPoint = deliveredPoints ? (hours / deliveredPoints).toFixed(1) : '—';
 
-  // Grouped from the logs, not from who is on the team today: hours worked by
-  // someone who has since left were dropping out of these bars while still
-  // counting in the total above them.
+  // Grouped from everyone who logged, not from who is on the team today: hours
+  // worked by someone who has since left were dropping out of these bars while
+  // still counting in the total above them.
   const names = new Map(state.members.map((member) => [member.id, member.name]));
   const totals = new Map();
-  for (const log of state.logs) {
-    const key = names.has(log.memberId) ? log.memberId : 'former';
-    totals.set(key, (totals.get(key) || 0) + Number(log.hours || 0));
+  for (const [memberId, worked] of logged) {
+    const key = names.has(memberId) ? memberId : 'former';
+    totals.set(key, (totals.get(key) || 0) + Number(worked || 0));
   }
   const byPerson = [...totals]
     .map(([key, worked]) => ({ name: names.get(key) || 'Former teammates', hours: worked }))
@@ -302,11 +299,9 @@ export const sprints = () => {
   const current = activeSprint();
 
   const row = (sprint) => {
-    const stories = state.issues.filter((issue) => issue.sprintId === sprint.id);
-    const delivered = stories
-      .filter((issue) => issue.status === 'done')
-      .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
-    const open = stories.length - stories.filter((issue) => issue.status === 'done').length;
+    const totals = historyFor(sprint.id);
+    const delivered = totals.delivered_points;
+    const open = totals.stories - totals.done_stories;
     const share = sprint.commitment
       ? Math.min(100, Math.round((delivered / sprint.commitment) * 100))
       : 0;
@@ -332,7 +327,7 @@ export const sprints = () => {
           : `<div class="sprint-card-actions">
               <button class="button outline" data-edit-sprint="${sprint.id}">Edit</button>
               <button class="button outline" data-close-sprint="${sprint.id}">Close sprint</button>
-              ${stories.length ? '' : `<button class="button outline danger" data-delete-sprint="${sprint.id}">Delete</button>`}
+              ${totals.stories ? '' : `<button class="button outline danger" data-delete-sprint="${sprint.id}">Delete</button>`}
             </div>`
       }
     </article>`;
@@ -969,11 +964,22 @@ export const backlog = () => {
       <div class="plan-actions">${state.importPreview.rows.length ? '<button class="button dark" id="import-accept">Import them</button>' : ''}<button class="button" id="import-cancel">Cancel</button></div>
     </section>`
     : '';
-  return `${head('Backlog', 'Work waiting to be scheduled', `${state.backlog.length} ${state.backlog.length === 1 ? 'story' : 'stories'}, ${points} points collected.`, `<button class="button" id="new-backlog-issue">+ Add story</button>${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
+  const total = Math.max(state.backlogTotal || 0, state.backlog.length);
+  const shown = state.backlog.length;
+  // Only the loaded page is summed, so the points are left off until it is all here.
+  const summary =
+    shown < total
+      ? `${total} stories. Showing the first ${shown}.`
+      : `${total} ${total === 1 ? 'story' : 'stories'}, ${points} points collected.`;
+  const more =
+    shown < total
+      ? `<div class="plan-actions"><button class="button" id="backlog-more">Show ${Math.min(BACKLOG_PAGE, total - shown)} more</button><span class="spacer">${total - shown} not shown</span></div>`
+      : '';
+  return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button" id="new-backlog-issue">+ Add story</button>${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
     ${preview}
     ${
       rows
-        ? `<div class="backlog-list">${rows}</div>`
+        ? `<div class="backlog-list">${rows}</div>${more}`
         : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
     }
     ${issuePanel()}`;
@@ -1106,7 +1112,7 @@ export const reviewAsText = (review) =>
  * of retyping. Dismissed ones stay dismissed on this device.
  */
 export const journalSuggestions = (
-  issues = state.issues,
+  issues = recentWork(),
   journal = state.journal,
   dismissed = state.dismissedSuggestions,
   memberId = state.user?.id,

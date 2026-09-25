@@ -1,9 +1,36 @@
 import { activeSprint, colors, isLead, persist, sprintStatus, state } from './state.js';
+import { localDay } from './format.js';
 
 // Hydration from the API. Announces itself with an event rather than calling
 // render directly, which would make state, views and the shell circular.
 export const SYNCED = 'aas:synced';
 const announce = () => document.dispatchEvent(new CustomEvent(SYNCED));
+
+const toIssue = (issue) => ({
+  id: issue.id,
+  sprintId: issue.sprint_id,
+  title: issue.title,
+  description: issue.description,
+  type: issue.issue_type,
+  points: issue.story_points,
+  status: issue.status,
+  assignee: issue.assignee_id,
+  blockedBy: issue.blocked_by || [],
+  version: issue.version,
+  completedOn: issue.completed_on,
+  number: issue.number,
+});
+
+/**
+ * Reads the workspace: one sprint's worth of it, in two round trips.
+ *
+ * It used to read every story the project ever had, one request after another
+ * -- fifteen of them, 422 KB for a year of work -- after every card drag and
+ * every saved line of journal. Now everything that does not depend on which
+ * sprint is running goes out at once, then the running sprint's four reads go
+ * out at once. History arrives as the server's per-sprint sums, and the
+ * backlog a page at a time.
+ */
 let syncInFlight = false;
 export const syncProjectFromApi = async () => {
   if (syncInFlight || !state.token || !state.project?.id) return;
@@ -17,8 +44,51 @@ export const syncProjectFromApi = async () => {
     const response = await fetch(`${base}${path}`, { headers });
     return response.ok ? response.json() : null;
   };
+  const page = async (path) => {
+    const response = await fetch(`${base}${path}`, { headers });
+    if (!response.ok) return null;
+    const rows = await response.json();
+    const total = Number(response.headers?.get?.('X-Total-Count'));
+    return { rows, total: Number.isFinite(total) && total > 0 ? total : rows.length };
+  };
+  // A week back: journal suggestions cover what you finished lately, which on
+  // the first days of a sprint was finished in the one before it.
+  const [year, month, day] = localDay().split('-').map(Number);
+  const weekAgo = localDay(new Date(year, month - 1, day - 7));
   try {
-    const members = await get('/members');
+    const [
+      members,
+      integrations,
+      invites,
+      activities,
+      memories,
+      journal,
+      sprints,
+      holidays,
+      forecast,
+      backlog,
+      history,
+      finished,
+    ] = await Promise.all([
+      get('/members'),
+      // Leads only: what is connected, never the secrets.
+      isLead() ? get('/integrations') : null,
+      // Leads only, and from the server: kept in this browser alone, the count
+      // never fell when someone accepted, and a lead on another machine saw none.
+      isLead() ? get('/invitations') : null,
+      // The server's record, so every teammate sees the same feed.
+      get('/activity'),
+      get('/memories'),
+      get('/work-entries'),
+      get('/sprints'),
+      get('/holidays'),
+      get('/forecast'),
+      page(`/backlog?limit=${state.backlogLimit}`),
+      get('/history'),
+      state.user?.id
+        ? get(`/issues?assignee_id=${state.user.id}&completed_since=${weekAgo}`)
+        : null,
+    ]);
     if (members) {
       state.members = members.map((member, index) => ({
         id: member.id,
@@ -36,16 +106,11 @@ export const syncProjectFromApi = async () => {
         color: colors[index % colors.length],
       }));
     }
-    // Leads only: what is connected, never the secrets.
-    state.integrations = isLead() ? await get('/integrations') : null;
-    // Leads only, and from the server: kept in this browser alone, the count
-    // never fell when someone accepted, and a lead on another machine saw none.
-    state.invites = isLead() ? (await get('/invitations')) || [] : [];
-    // The server's record, so every teammate sees the same feed.
-    state.activities = (await get('/activity')) || state.activities;
-    state.memories = (await get('/memories')) || state.memories;
-    state.journal = (await get('/work-entries')) || state.journal;
-    const sprints = await get('/sprints');
+    state.integrations = integrations;
+    state.invites = invites || [];
+    state.activities = activities || state.activities;
+    state.memories = memories || state.memories;
+    state.journal = journal || state.journal;
     if (sprints) {
       state.sprints = sprints.map((sprint) => ({
         ...sprint,
@@ -56,53 +121,29 @@ export const syncProjectFromApi = async () => {
         // activeSprint() pick whichever was created first.
         status: sprintStatus(sprint.start_date, sprint.end_date, sprint.closed_at),
       }));
-      state.holidays = (await get('/holidays')) || [];
-      state.forecast = await get('/forecast');
-      state.backlog = ((await get('/backlog')) || []).map((issue) => ({
-        id: issue.id,
-        title: issue.title,
-        description: issue.description,
-        type: issue.issue_type,
-        points: issue.story_points,
-        status: issue.status,
-        assignee: issue.assignee_id,
-        blockedBy: issue.blocked_by || [],
-        version: issue.version,
-      }));
-      const logs = await get('/work-logs');
-      state.logs = (logs || []).map((log) => ({
-        id: log.id,
-        sprintId: log.sprint_id,
-        memberId: log.member_id,
-        title: log.title,
-        points: log.story_points,
-        hours: log.hours_worked,
-        date: log.logged_at.slice(0, 10),
-      }));
-      // Every sprint's stories, not just the open one: analytics compares
-      // sprints, and the board filters down to the current sprint itself.
-      state.issues = ((await get('/issues')) || []).map((issue) => ({
-        id: issue.id,
-        sprintId: issue.sprint_id,
-        title: issue.title,
-        description: issue.description,
-        type: issue.issue_type,
-        points: issue.story_points,
-        status: issue.status,
-        assignee: issue.assignee_id,
-        blockedBy: issue.blocked_by || [],
-        version: issue.version,
-        completedOn: issue.completed_on,
-        number: issue.number,
-      }));
+      state.holidays = holidays || [];
+      state.forecast = forecast;
+      state.backlog = (backlog?.rows || []).map(toIssue);
+      state.backlogTotal = backlog?.total || 0;
+      state.history = history;
+      state.recentlyFinished = (finished || []).map(toIssue);
+      state.issues = [];
       state.summary = null;
       state.narrative = null;
       state.standup = null;
       if (state.sprints.length) {
         const current = activeSprint();
-        state.summary = await get(`/sprints/${current.id}/summary`);
-        state.narrative = await get(`/sprints/${current.id}/narrative`);
-        state.standup = await get(`/sprints/${current.id}/standup`);
+        const path = `/sprints/${current.id}`;
+        const [issues, summary, narrative, standup] = await Promise.all([
+          get(`${path}/issues`),
+          get(`${path}/summary`),
+          get(`${path}/narrative`),
+          get(`${path}/standup`),
+        ]);
+        state.issues = (issues || []).map(toIssue);
+        state.summary = summary;
+        state.narrative = narrative;
+        state.standup = standup;
       }
       persist();
       announce();

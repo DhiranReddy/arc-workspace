@@ -444,9 +444,28 @@ tokens so a colour change is what it checks. An axe-core audit across every
 view reports no violations.
 
 Workspace UI state is cached in browser local storage so a reload has something
-to draw immediately, but the API is the source of truth: members, sprints,
-issues, work logs, and the capacity summary are all hydrated from authenticated
-project endpoints on every render.
+to draw immediately, but the API is the source of truth, and the workspace
+re-reads it after every change.
+
+That re-read is kept to one sprint's worth. It used to fetch every story the
+project had ever had, one request after another: for a year of work and a
+2,000-row import, fifteen sequential requests and 2.3 MB after every card
+drag. Now it is 77 KB in two rounds:
+
+- Everything that does not depend on the running sprint goes out at once,
+  then the running sprint's stories, summary, narrative and standup at once.
+- The board reads `GET .../sprints/{id}/issues`, not every story.
+- Analytics and the sprint list read `GET .../history`: per sprint, how many
+  stories and how many points were delivered; per person, the hours logged.
+  The server adds them up instead of sending what to add.
+- The backlog comes 100 at a time, in the order it arrived (for an import,
+  the rank it had), with `X-Total-Count` for the rest and **Show more**.
+- Journal suggestions read `GET .../issues?assignee_id=...&completed_since=...`,
+  so a story finished the day before a sprint closed is still offered after.
+
+Every change still re-reads all of it rather than only what that change could
+have touched. At this size the difference is a few kilobytes, and a missed
+dependency in that bookkeeping is a screen that quietly shows stale numbers.
 
 ## Deploy
 

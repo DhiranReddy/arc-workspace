@@ -49,7 +49,7 @@ export const setupSteps = () => {
       id: 'stories',
       label: 'Add the work',
       hint: 'Describe each story. Points can wait.',
-      done: state.issues.length > 0,
+      done: state.issues.length + state.backlog.length > 0,
       action: 'new-issue',
       cta: 'Add a story',
     },

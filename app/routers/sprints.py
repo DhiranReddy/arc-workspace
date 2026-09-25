@@ -1,7 +1,8 @@
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 
 from ..calculations import build_member_summary
 from ..dependencies import (
@@ -25,6 +26,7 @@ from ..models import (
     Member,
     MemberUpdate,
     PlanApply,
+    ProjectHistory,
     Sprint,
     SprintClose,
     SprintCloseReport,
@@ -32,6 +34,7 @@ from ..models import (
     SprintNarrative,
     SprintStandup,
     SprintSummary,
+    SprintTotals,
     SprintUpdate,
     WorkLog,
     WorkLogCreate,
@@ -91,23 +94,81 @@ def create_project_holiday(
 
 @router.get("/projects/{project_id}/issues", response_model=list[Issue])
 def list_project_issues(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    assignee_id: UUID | None = None,
+    completed_since: date | None = None,
+    user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
-    """Every story across the project's sprints.
+    """Stories across the project, optionally narrowed to one owner or to recent work.
 
-    Velocity is a comparison between sprints, so the analytics view needs more
-    than the one sprint the board shows.
+    The workspace no longer reads all of them: the board takes its sprint from
+    .../sprints/{id}/issues and the history views take .../history. What it
+    asks for here is your own recently finished work, for journal suggestions,
+    which crosses sprint boundaries.
     """
-    return store.get_project_issues(require_project_member(project_id, user))
+    issues = store.get_project_issues(require_project_member(project_id, user))
+    if assignee_id:
+        issues = [issue for issue in issues if issue.assignee_id == assignee_id]
+    if completed_since:
+        issues = [
+            issue
+            for issue in issues
+            if issue.completed_on and issue.completed_on >= completed_since
+        ]
+    return issues
+
+
+@router.get("/projects/{project_id}/history", response_model=ProjectHistory)
+def get_project_history(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> ProjectHistory:
+    """What analytics and the sprint list draw, without sending them every story.
+
+    The workspace used to fetch every issue the project ever had just to add up
+    done points per sprint: 400 KB for a year of work, re-read after every card
+    drag. These are those sums -- a row per sprint and a figure per person.
+    """
+    project = require_project_member(project_id, user)
+    totals = {
+        sprint.id: SprintTotals(sprint_id=sprint.id)
+        for sprint in store.get_project_sprints(project_id)
+    }
+    # ponytail: reads every issue and log to add them up. A $group pipeline in
+    # Mongo when a project has enough history for the read itself to show.
+    for issue in store.get_project_issues(project):
+        row = totals.get(issue.sprint_id)
+        if row is None:
+            continue  # Backlog: not part of any sprint's history.
+        row.stories += 1
+        if issue.status is WorkStatus.DONE:
+            row.done_stories += 1
+            row.delivered_points += issue.story_points
+    hours: dict[UUID, float] = defaultdict(float)
+    for log in store.get_project_work_logs(project):
+        hours[log.member_id] += log.hours_worked
+    return ProjectHistory(sprints=list(totals.values()), hours_by_member=dict(hours))
 
 
 @router.get("/projects/{project_id}/backlog", response_model=list[Issue])
 def list_project_backlog(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
-    """Stories collected but not yet scheduled into any sprint."""
+    """Stories collected but not yet scheduled into any sprint, in the order they arrived.
+
+    That order is the rank an imported Jira file was in, so it is kept rather
+    than turned newest-first. An import can put thousands here and the
+    workspace re-reads the backlog after every change, so it asks for a page;
+    X-Total-Count says how many there are in all, which is what lets it offer
+    the rest.
+    """
     require_project_member(project_id, user)
-    return store.get_backlog(project_id)
+    backlog = sorted(store.get_backlog(project_id), key=lambda issue: issue.number)
+    response.headers["X-Total-Count"] = str(len(backlog))
+    return backlog[offset : offset + limit] if limit else backlog[offset:]
 
 
 @router.get("/projects/{project_id}/holidays", response_model=list[Holiday])

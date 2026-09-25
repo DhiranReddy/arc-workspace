@@ -1,6 +1,9 @@
 import { localDay } from './format.js';
 import { storage } from './storage.js';
 
+/** How many backlog stories the workspace reads at a time. */
+export const BACKLOG_PAGE = 100;
+
 // The workspace model: what is on screen, how it is cached, and the reads
 // derived from it. Views read this; only actions and sync write to it.
 export const state = {
@@ -11,10 +14,19 @@ export const state = {
   members: storage('members', []),
   sprints: storage('sprints', []),
   holidays: storage('holidays', []),
-  logs: storage('logs', []),
+  // The server's per-sprint sums and hours per person, which analytics and the
+  // sprint list draw. It replaced every story and every work log the project
+  // ever had, which is what those views used to add up here.
+  history: storage('history', null),
   invites: storage('invites', []),
   issues: storage('issues', []),
   backlog: storage('backlog', []),
+  // How many there are in all; `backlog` holds the first `backlogLimit` of them.
+  backlogTotal: storage('backlogTotal', 0),
+  backlogLimit: BACKLOG_PAGE,
+  // Your stories finished this past week, from any sprint -- for journal
+  // suggestions, which the running sprint alone misses right after a close.
+  recentlyFinished: storage('recentlyFinished', []),
   summary: storage('summary', null),
   narrative: storage('narrative', null),
   standup: storage('standup', null),
@@ -74,10 +86,12 @@ export const persist = () => {
     'members',
     'sprints',
     'holidays',
-    'logs',
+    'history',
     'invites',
     'issues',
     'backlog',
+    'backlogTotal',
+    'recentlyFinished',
     'summary',
     'narrative',
     'standup',
@@ -147,11 +161,19 @@ export const activeSprint = () => {
   );
 };
 
-export const logsFor = (sprintId) => state.logs.filter((log) => log.sprintId === sprintId);
-export const pointsFor = (sprintId) =>
-  logsFor(sprintId).reduce((sum, log) => sum + Number(log.points), 0);
-export const hoursFor = (sprintId) =>
-  logsFor(sprintId).reduce((sum, log) => sum + Number(log.hours), 0);
+/** One sprint's row of the server's history: stories, done stories, points delivered. */
+export const historyFor = (sprintId) =>
+  state.history?.sprints?.find((row) => row.sprint_id === sprintId) || {
+    stories: 0,
+    done_stories: 0,
+    delivered_points: 0,
+  };
+/** Every story you might have finished lately, the running sprint's and the last one's. */
+export const recentWork = () => [
+  ...new Map(
+    [...state.issues, ...state.recentlyFinished].map((issue) => [issue.id, issue]),
+  ).values(),
+];
 // Capacity, holidays and utilisation are computed by the server in
 // app/calculations.py. This reads the numbers it sends back rather than
 // recomputing them: the previous local model used a weekly capacity figure

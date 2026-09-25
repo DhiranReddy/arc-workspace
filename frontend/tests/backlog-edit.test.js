@@ -39,7 +39,7 @@ beforeEach(async () => {
     status: 200,
     json: async () => {
       if (init?.method === 'PATCH') return waiting;
-      if (String(path).endsWith('/backlog')) return [waiting];
+      if (String(path).includes('/backlog')) return [waiting];
       if (String(path).endsWith('/members')) {
         return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8, skills: 'API' }];
       }

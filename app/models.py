@@ -733,3 +733,19 @@ class ImportPreview(BaseModel):
     rows: list[ImportedRow]
     warnings: list[str]
     imported: int = 0
+
+
+class SprintTotals(BaseModel):
+    sprint_id: UUID
+    stories: int = 0
+    done_stories: int = 0
+    delivered_points: int = 0
+
+
+class ProjectHistory(BaseModel):
+    """Every sprint reduced to the few numbers the history views draw."""
+
+    sprints: list[SprintTotals]
+    # Hours logged across every sprint, by member id -- people who have since
+    # left included, since the total counts their hours too.
+    hours_by_member: dict[UUID, float]

@@ -1,5 +1,5 @@
 import { html, localDay, notify, paintToasts, uid } from './modules/format.js';
-import { activeSprint, persist, state } from './modules/state.js';
+import { BACKLOG_PAGE, activeSprint, persist, recentWork, state } from './modules/state.js';
 import { SYNCED, syncProjectFromApi, syncProjectsFromApi } from './modules/sync.js';
 import { appTemplate, authTemplate, invitationTemplate, reviewAsText } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
@@ -170,6 +170,11 @@ const projectPicker = () => {
         state.members = [];
         state.sprints = [];
         state.issues = [];
+        state.backlog = [];
+        state.backlogTotal = 0;
+        state.backlogLimit = BACKLOG_PAGE;
+        state.history = null;
+        state.recentlyFinished = [];
         // One team's memory must not linger on screen in another's workspace.
         state.memories = [];
         state.memoryThread = [];
@@ -742,6 +747,13 @@ const bind = () => {
   document
     .querySelector('#plan-from-backlog')
     ?.addEventListener('click', () => planSprint({ backlog: true }));
+  document.querySelector('#backlog-more')?.addEventListener('click', (event) => {
+    event.currentTarget.disabled = true;
+    // The limit grows rather than a page being fetched on its own, so the next
+    // re-read after any change keeps everything already on screen.
+    state.backlogLimit += BACKLOG_PAGE;
+    syncProjectFromApi();
+  });
   document.querySelectorAll('[data-to-sprint]').forEach((button) => {
     button.onclick = async () => {
       const sprint = activeSprint();
@@ -1099,7 +1111,7 @@ const bind = () => {
   document.querySelectorAll('[data-suggest-add]').forEach(
     (button) =>
       (button.onclick = async () => {
-        const issue = state.issues.find((item) => item.id === button.dataset.suggestAdd);
+        const issue = recentWork().find((item) => item.id === button.dataset.suggestAdd);
         if (!issue) return;
         try {
           const added = await apiRequest(
@@ -1607,7 +1619,8 @@ const signOut = async () => {
   state.members = [];
   state.sprints = [];
   state.issues = [];
-  state.logs = [];
+  state.history = null;
+  state.recentlyFinished = [];
   state.summary = null;
   state.narrative = null;
   state.activities = [];

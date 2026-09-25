@@ -34,31 +34,20 @@ beforeEach(async () => {
   localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
   localStorage.setItem('aas_sprints', JSON.stringify(sprints));
   localStorage.setItem('aas_members', JSON.stringify([{ id: 'u1', name: 'Ada' }]));
+  // The server's sums, which is what analytics reads now rather than adding up
+  // every story and every work log the project ever had.
   localStorage.setItem(
-    'aas_logs',
-    JSON.stringify([
-      { id: 'l1', sprintId: 'S1', memberId: 'u1', hours: 30 },
-      // Logged by someone who has since left the project.
-      { id: 'l2', sprintId: 'S1', memberId: 'gone', hours: 12 },
-    ]),
-  );
-  localStorage.setItem(
-    'aas_issues',
-    JSON.stringify(
-      sprints.flatMap((s) =>
-        s.delivered
-          ? [
-              {
-                id: `${s.id}-d`,
-                sprintId: s.id,
-                title: 'done',
-                points: s.delivered,
-                status: 'done',
-              },
-            ]
-          : [],
-      ),
-    ),
+    'aas_history',
+    JSON.stringify({
+      sprints: sprints.map((s) => ({
+        sprint_id: s.id,
+        stories: s.delivered ? 1 : 0,
+        done_stories: s.delivered ? 1 : 0,
+        delivered_points: s.delivered,
+      })),
+      // Ada's hours, and those of someone who has since left the project.
+      hours_by_member: { u1: 30, gone: 12 },
+    }),
   );
   vi.spyOn(globalThis, 'fetch').mockResolvedValue({
     ok: false,
