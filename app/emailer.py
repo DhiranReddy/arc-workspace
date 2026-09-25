@@ -41,3 +41,31 @@ def send_invitation(email: str, project_name: str, acceptance_path: str) -> None
         f"Sign in, then open this acceptance path: {acceptance_path}\n"
     )
     _deliver(email, subject, body)
+
+
+def _link(path: str) -> str:
+    return f"{settings.public_url.rstrip('/')}{path}" if settings.public_url else path
+
+
+def send_assignment(email: str, name: str, project: str, sprint: str, titles: list[str]) -> None:
+    listed = "\n".join(f"  - {title}" for title in titles)
+    count = f"{len(titles)} {'story' if len(titles) == 1 else 'stories'}"
+    _deliver(
+        email,
+        f"{count} for you in {sprint}",
+        f"Hello {name},\n\n{count} in {project} ({sprint}) now "
+        f"{'has' if len(titles) == 1 else 'have'} your name on:\n{listed}\n\n"
+        f"See the board: {_link('/')}\n\n"
+        f"Turn these emails off from your account menu.\n",
+    )
+
+
+def send_journal_reminder(email: str, name: str, project: str) -> None:
+    _deliver(
+        email,
+        "What did you get done today?",
+        f"Hello {name},\n\nNothing is in your {project} journal for today yet. "
+        f"A line per thing is enough, and it is what your next review is written from.\n\n"
+        f"Write it up: {_link('/')}\n\n"
+        f"Turn these emails off from your account menu.\n",
+    )

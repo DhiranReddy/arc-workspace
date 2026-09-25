@@ -5,9 +5,24 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from ..config import FRONTEND
-from ..dependencies import current_user, require_project_member
+from ..demo import create_demo
+from ..dependencies import (
+    current_user,
+    require_project_lead,
+    require_project_member,
+)
 from ..emailer import send_invitation
-from ..models import Invitation, InvitationCreate, Member, Project, ProjectCreate
+from ..models import (
+    Activity,
+    Invitation,
+    InvitationCreate,
+    Member,
+    OwnershipTransfer,
+    Project,
+    ProjectCreate,
+    ProjectUpdate,
+    RoleChange,
+)
 from ..store import store
 
 router = APIRouter(tags=["projects"])
@@ -26,10 +41,97 @@ def create_project(
     project = Project(
         name=payload.name,
         key=key,
+        timezone=payload.timezone,
         owner_id=user_id,
         member_ids=[user_id],
     )
-    return store.add_project(project)
+    store.add_project(project)
+    store.record(project.id, user, f"{user['name']} created {project.name}", "success")
+    return project
+
+
+@router.patch("/projects/{project_id}", response_model=Project)
+def update_project(
+    project_id: UUID, payload: ProjectUpdate, user: dict[str, str] = Depends(current_user)
+) -> Project:
+    project = require_project_lead(project_id, user, "change settings")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        # A null time turns that message off; a null name or timezone means nothing.
+        if value is None and field in ("name", "timezone"):
+            continue
+        setattr(project, field, value)
+    return store.save_project(project)
+
+
+def _require_owner(project_id: UUID, user: dict[str, str], action: str) -> Project:
+    project = require_project_member(project_id, user)
+    if project.owner_id != UUID(user["id"]):
+        raise HTTPException(status_code=403, detail=f"Only the project owner can {action}")
+    return project
+
+
+@router.put("/projects/{project_id}/members/{member_id}/role", response_model=Project)
+def change_role(
+    project_id: UUID,
+    member_id: UUID,
+    payload: RoleChange,
+    user: dict[str, str] = Depends(current_user),
+) -> Project:
+    """Make someone a lead, or a member again. The owner decides."""
+    project = _require_owner(project_id, user, "change roles")
+    if member_id not in project.member_ids:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if member_id == project.owner_id:
+        raise HTTPException(status_code=400, detail="The owner is always a lead")
+    leads = [lead for lead in project.lead_ids if lead != member_id]
+    project.lead_ids = [*leads, member_id] if payload.role == "lead" else leads
+    member = store.get_member(member_id)
+    store.record(
+        project_id,
+        user,
+        f"{member.name if member else 'A teammate'} is now "
+        + ("a project lead" if payload.role == "lead" else "a member"),
+    )
+    return store.save_project(project)
+
+
+@router.post("/projects/{project_id}/transfer", response_model=Project)
+def transfer_ownership(
+    project_id: UUID, payload: OwnershipTransfer, user: dict[str, str] = Depends(current_user)
+) -> Project:
+    """Hand the project to another member. The old owner stays on as a lead."""
+    project = _require_owner(project_id, user, "hand the project over")
+    if payload.member_id not in project.member_ids or payload.member_id == project.owner_id:
+        raise HTTPException(status_code=400, detail="Choose another member of this project")
+    previous = project.owner_id
+    project.owner_id = payload.member_id
+    project.lead_ids = [lead for lead in project.lead_ids if lead != payload.member_id]
+    project.lead_ids.append(previous)
+    member = store.get_member(payload.member_id)
+    name = member.name if member else "A teammate"
+    store.record(project_id, user, f"{name} now owns the project")
+    return store.save_project(project)
+
+
+@router.get("/projects/{project_id}/activity", response_model=list[Activity])
+def list_project_activity(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[Activity]:
+    """The last 30 things that happened, newest first, for everyone on the project."""
+    require_project_member(project_id, user)
+    return store.get_project_activity(project_id)
+
+
+@router.post("/projects/demo", response_model=Project, status_code=201)
+def create_demo_project(user: dict[str, str] = Depends(current_user)) -> Project:
+    """A workspace with a team, sprints, journals and history already in it.
+
+    Everything is dated from today, so the board, burndown, forecast and reviews
+    all have something to show. The teammates have no accounts, so nothing in it
+    ever emails a real person.
+    """
+    project = create_demo(user, datetime.now(UTC).date())
+    return project
 
 
 @router.get("/projects", response_model=list[Project])
@@ -52,10 +154,8 @@ def invite_to_project(
     background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> Invitation:
-    project = store.get_project(project_id)
+    project = require_project_lead(project_id, user, "invite people")
     user_id = UUID(user["id"])
-    if not project or project.owner_id != user_id:
-        raise HTTPException(status_code=404, detail="Project not found")
     invitation = Invitation(
         project_id=project_id,
         invited_by=user_id,
@@ -65,6 +165,7 @@ def invite_to_project(
     invitation.acceptance_path = f"/invitations/{invitation.id}/accept"
     stored = store.add_invitation(invitation)
     background_tasks.add_task(send_invitation, stored.email, project.name, stored.acceptance_path)
+    store.record(project_id, user, f"{user['name']} invited {stored.email}")
     return stored
 
 
@@ -73,9 +174,7 @@ def list_project_invitations(
     project_id: UUID,
     user: dict[str, str] = Depends(current_user),
 ) -> list[Invitation]:
-    project = store.get_project(project_id)
-    if not project or project.owner_id != UUID(user["id"]):
-        raise HTTPException(status_code=404, detail="Project not found")
+    require_project_lead(project_id, user, "see invitations")
     return store.get_project_invitations(project_id)
 
 
@@ -85,9 +184,9 @@ def cancel_project_invitation(
     invitation_id: UUID,
     user: dict[str, str] = Depends(current_user),
 ) -> None:
-    project = store.get_project(project_id)
+    require_project_lead(project_id, user, "cancel invitations")
     invitation = store.get_invitation(invitation_id)
-    if not project or project.owner_id != UUID(user["id"]) or not invitation:
+    if not invitation:
         raise HTTPException(status_code=404, detail="Invitation not found")
     if invitation.project_id != project_id:
         raise HTTPException(status_code=404, detail="Invitation not found")
@@ -119,6 +218,7 @@ def accept_invitation(
     store.add_member(Member(id=user_id, name=user["name"], email=user["email"]))
     invitation.status = "accepted"
     store.save_invitation(invitation)
+    store.record(project.id, user, f"{user['name']} joined {project.name}", "success")
     return store.save_project(project)
 
 

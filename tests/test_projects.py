@@ -60,7 +60,7 @@ def test_project_creator_owns_project_and_can_invite() -> None:
         f"/projects/{project['id']}/invitations",
         headers=other_headers,
         json={'email': 'intruder@example.com'},
-    ).status_code == 404
+    ).status_code == 403
 
 
 def test_owner_can_list_and_cancel_invitation() -> None:
@@ -346,3 +346,33 @@ def test_project_issues_span_every_sprint_but_not_other_projects() -> None:
     listed = client.get(f"/projects/{first['id']}/issues", headers=headers)
     assert sorted(issue['title'] for issue in listed.json()) == ['One', 'Two']
     assert client.get(f"/projects/{first['id']}/issues").status_code == 401
+
+
+def test_a_demo_workspace_has_something_on_every_screen() -> None:
+    client = TestClient(app)
+    signup = client.post('/auth/signup', json={
+        'name': 'Ada', 'email': 'demo-user@example.com', 'password': 'correct horse battery staple',
+    }).json()
+    headers = {'Authorization': f"Bearer {signup['access_token']}"}
+    today = datetime.now(UTC).date()
+
+    project = client.post('/projects/demo', headers=headers).json()
+    base = f"/projects/{project['id']}"
+    sprints = client.get(f'{base}/sprints', headers=headers).json()
+    running = [s for s in sprints if not s['closed_at']]
+
+    assert len(client.get(f'{base}/members', headers=headers).json()) == 4
+    # A sprint running today, and enough history behind it to forecast from.
+    assert len(running) == 1
+    assert running[0]['start_date'] <= today.isoformat() <= running[0]['end_date']
+    assert client.get(f'{base}/forecast', headers=headers).json()['confidence'] != 'none'
+    standup = client.get(f"{base}/sprints/{running[0]['id']}/standup", headers=headers).json()
+    assert standup['people']
+    assert len(client.get(f'{base}/memories', headers=headers).json()) == 4
+    assert client.get(f'{base}/work-entries', headers=headers).json()
+    review = client.get(
+        f"{base}/members/{signup['user']['id']}/review?period={today.year}", headers=headers
+    ).json()
+    assert review['entries_logged'] == 12
+    # A second demo does not collide with the first.
+    assert client.post('/projects/demo', headers=headers).json()['key'] == 'DEMO1'
