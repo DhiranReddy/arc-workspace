@@ -703,9 +703,8 @@ const bind = () => {
       state.view = 'work';
       commit();
       notify(
-        cleared.length
-          ? `${rows.length} stories assigned, ${cleared.length} left without an owner.`
-          : `${rows.length} stories assigned.`,
+        `${rows.length} ${rows.length === 1 ? 'story' : 'stories'} assigned` +
+          (cleared.length ? `, ${cleared.length} left without an owner.` : '.'),
       );
     } catch (error) {
       notify(error.message || 'Could not apply the plan.');

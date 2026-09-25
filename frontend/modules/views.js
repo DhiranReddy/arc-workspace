@@ -1023,9 +1023,14 @@ export const plan = () => {
     <div class="plan-load">${load}</div>
     <p class="plan-legend"><b class="key-planned"></b> total load <b class="key-existing"></b> already assigned before this plan</p>
     <div class="plan-actions">
-      <button class="button dark" id="apply-plan">Accept and assign <span>↗</span></button>
-      <button class="button" id="discard-plan">Discard</button>
-      <span class="spacer">Nothing is written until you accept.</span>
+      ${
+        // Accepting has to write something: an owner, or -- on a rebalance --
+        // a story taken off someone it no longer fits. A plan that placed
+        // nothing offered "Accept" anyway, and reported "0 stories assigned".
+        proposal.assignments.length || (proposal.rebalance && proposal.unplanned.length)
+          ? '<button class="button dark" id="apply-plan">Accept and assign <span>↗</span></button><button class="button" id="discard-plan">Discard</button><span class="spacer">Nothing is written until you accept.</span>'
+          : '<button class="button" id="discard-plan">Discard</button><span class="spacer">Nothing here to accept. Make room, or split what does not fit, and plan again.</span>'
+      }
     </div>`;
 };
 
