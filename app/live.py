@@ -66,36 +66,45 @@ def _deliver(project_id: UUID) -> None:
         _loop.call_soon_threadsafe(queue.put_nowait, "changed")
 
 
-def relay_through(database) -> None:
-    """Announce changes through MongoDB, and follow them there, from now on."""
+def relay_through(database) -> threading.Event:
+    """Announce changes through MongoDB, and follow them there, from now on.
+    Setting the event it returns stops the following."""
     global _changes
-    if "changes" not in database.list_collection_names():
-        database.create_collection("changes", capped=True, size=1_000_000, max=10_000)
-    changes = database["changes"]
+    changes = _capped(database)
     # Marked before anything is announced, so nothing announced is missed.
     marker = changes.insert_one({"project_id": None}).inserted_id
     _changes = changes
+    stop = threading.Event()
     threading.Thread(
-        target=_follow, args=(changes, marker), daemon=True, name="live-relay"
+        target=_follow, args=(changes, marker, stop), daemon=True, name="live-relay"
     ).start()
+    return stop
 
 
-def _follow(changes, marker) -> None:
+def _capped(database):
+    """The changes collection, made capped if it is not there -- or was dropped."""
+    if "changes" not in database.list_collection_names():
+        database.create_collection("changes", capped=True, size=1_000_000, max=10_000)
+    return database["changes"]
+
+
+def _follow(changes, marker, stop: threading.Event) -> None:
     """Pass every change any process writes on to this process's pages.
 
     ponytail: if the collection wraps past a cursor that fell behind, the
     cursor dies and is reopened from the end, so a burst of over ten thousand
     changes in a moment can go unannounced. Pages re-read on their next change.
     """
-    while True:
+    while not stop.is_set():
         try:
+            changes = _capped(changes.database)
             # A marker of this process's own: what comes after it, in the order
             # it was written, is news; what came before it is not. (It also keeps
             # the collection from being empty, which kills a tailable cursor.)
             marker = marker or changes.insert_one({"project_id": None}).inserted_id
             cursor = changes.find(cursor_type=CursorType.TAILABLE_AWAIT)
             caught_up = False
-            while cursor.alive:
+            while cursor.alive and not stop.is_set():
                 # Each pass waits on the server for up to a second for more.
                 for change in cursor:
                     if not caught_up:

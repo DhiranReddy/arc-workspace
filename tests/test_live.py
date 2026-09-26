@@ -120,7 +120,7 @@ def test_a_change_made_in_one_process_reaches_pages_watching_another() -> None:
     )
     try:
         with patch.object(live, '_changes', None):
-            live.relay_through(MongoClient('mongodb://localhost:27017')[database])
+            stop = live.relay_through(MongoClient('mongodb://localhost:27017')[database])
 
             async def watch():
                 heard = []
@@ -132,5 +132,7 @@ def test_a_change_made_in_one_process_reaches_pages_watching_another() -> None:
                 return heard
 
             assert asyncio.run(watch()) == ['data: changed\n\n']
+            stop.set()
+            time.sleep(1.2)  # its last wait on the server runs out
     finally:
         MongoClient('mongodb://localhost:27017').drop_database(database)
