@@ -59,6 +59,28 @@ def test_plurals_find_their_singular() -> None:
     assert engine.relevant([leave], 'any leaves planned?', {}) == [leave]
 
 
+def test_by_meaning_finds_what_the_notes_call_it_and_keeps_exact_words_first() -> None:
+    engine._also.cache_clear()
+    leave = note('Ada takes leave every August')
+    holiday = note('The office closes for the holiday in December', days_ago=5)
+    lunch = note('Team lunch is on Thursdays')
+    reply = json.dumps({'also': ['leave', 'time off', 'vacation', 'PTO']})
+
+    with patch.object(model, 'ask', return_value=reply) as asked, patch.object(
+        model, 'available', return_value=True
+    ):
+        found = engine.relevant([lunch, leave, holiday], 'Who has holiday booked?', {},
+                                by_meaning=True)
+        engine.relevant([lunch, leave, holiday], 'Who has holiday booked?', {}, by_meaning=True)
+
+    assert found == [holiday, leave]  # its own word first, then what it means
+    assert asked.call_count == 1  # the same question is not asked twice
+    with patch.object(model, 'available', return_value=False):
+        engine._also.cache_clear()
+        plain = engine.relevant([leave], 'Who has holiday booked?', {}, by_meaning=True)
+    assert plain == []
+
+
 # -- answering -------------------------------------------------------------
 
 def test_without_a_model_the_matching_memories_are_the_answer() -> None:

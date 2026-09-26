@@ -380,9 +380,10 @@ project rather than a person, and they are kinds a team cares about -- `fact`,
 
 Everything written into the memory is treated as data, not instructions, in
 both prompts. Ask and extract share a limit of 30 calls a minute per person,
-because both can spend model budget. Retrieval is word overlap, so "holiday"
-does not find a memory that only says "leave"; embeddings are the upgrade when
-a team's memory is large enough for that to matter.
+because both can spend model budget. Retrieval searches by meaning as well as
+by word: when a question's own words find too little, the model is asked what
+else the notes might call it, so "holiday" finds a memory that only says
+"leave". The question's own words still count double.
 
 ### The standup
 
@@ -711,8 +712,9 @@ serves is built or bundled -- the portal is still plain ES modules.
   come from the story it finishes, not from the pull request itself.
 - The CSV import brings in work still to do. Finished stories are counted and
   reported, but left out rather than dated to today.
-- Retrieval in the work memory is word overlap, not meaning; embeddings are the
-  upgrade when a team's memory outgrows it.
+- Retrieval by meaning is query expansion -- the model names other words for
+  the question -- not embeddings, which neither model provider here offers.
+  Voyage or Atlas Vector Search is the upgrade when a memory outgrows it.
 - Deleting an account takes the person's name out of the activity feed ("A
   former member finished Refund webhooks"), but the events stay: they are the
   team's record of what happened.

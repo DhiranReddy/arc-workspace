@@ -79,27 +79,61 @@ def _words(text: str) -> set[str]:
     }
 
 
+EXPAND_SYSTEM = """Someone is searching a software team's notes. Give up to ten other words or
+short phrases the notes might use for what the question means: synonyms, the everyday
+term, the team jargon. Words only, no explanation.
+Reply with JSON only: {"also": ["..."]}"""
+
+
+@lru_cache(maxsize=256)
+def _also(question: str) -> frozenset[str]:
+    """Other words for what a question means, from the model; none without one."""
+    if not model.available():
+        return frozenset()
+    raw = model.ask(EXPAND_SYSTEM, question, max_tokens=150) or ""
+    start, end = raw.find("{"), raw.rfind("}")
+    try:
+        also = json.loads(raw[start : end + 1]).get("also", []) if start != -1 else []
+    except (ValueError, AttributeError):
+        return frozenset()
+    return frozenset(_words(" ".join(str(item) for item in also if isinstance(item, str))))
+
+
 def relevant(
-    memories: list[Memory], question: str, names: dict[UUID, str], limit: int = SOURCES
+    memories: list[Memory],
+    question: str,
+    names: dict[UUID, str],
+    limit: int = SOURCES,
+    by_meaning: bool = False,
 ) -> list[Memory]:
     """Memories sharing the most words with the question, newest first on a tie.
 
     A memory's subject counts as part of its text, so "what does Grace know"
     finds a note filed about Grace that never says her name.
 
-    ponytail: word overlap, so "holiday" misses a memory that only says "leave".
-    Move to embeddings (Voyage, or Atlas Vector Search once on Mongo) when the
-    memory is large enough for that to bite.
+    `by_meaning`: when the question's own words find fewer than `limit`, the
+    model is asked what else the notes might call it -- "holiday" is "leave",
+    "time off" -- and those words search too, counting half as much as the
+    question's own. ponytail: query expansion, not embeddings; neither
+    provider here offers those. Voyage or Atlas Vector Search is the upgrade.
     """
     wanted = _words(question)
-    scored = []
-    for memory in memories:
-        about = names.get(memory.member_id, "") if memory.member_id else ""
-        score = len(wanted & _words(f"{memory.summary} {about}"))
-        if score:
-            scored.append((score, memory.created_at, memory))
-    scored.sort(key=lambda row: (row[0], row[1]), reverse=True)
-    return [memory for _, _, memory in scored[:limit]]
+
+    def search(also: frozenset[str]) -> list[Memory]:
+        scored = []
+        for memory in memories:
+            about = names.get(memory.member_id, "") if memory.member_id else ""
+            said = _words(f"{memory.summary} {about}")
+            score = 2 * len(wanted & said) + len((also - wanted) & said)
+            if score:
+                scored.append((score, memory.created_at, memory))
+        scored.sort(key=lambda row: (row[0], row[1]), reverse=True)
+        return [memory for _, _, memory in scored[:limit]]
+
+    found = search(frozenset())
+    if by_meaning and len(found) < limit and memories:
+        found = search(_also(question.strip().lower()))
+    return found
 
 
 def answer(
@@ -112,7 +146,12 @@ def answer(
     # an unanswerable question came back with the previous answer's memories.
     asked = [turn.content for turn in history if turn.role == "user"][-1:]
     follow_up = len(_words(question)) <= 1
-    sources = relevant(memories, " ".join([*asked, question] if follow_up else [question]), names)
+    sources = relevant(
+        memories,
+        " ".join([*asked, question] if follow_up else [question]),
+        names,
+        by_meaning=True,
+    )
     if not sources:
         return MemoryAnswer(
             answer=(
