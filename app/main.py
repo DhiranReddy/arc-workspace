@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND, settings
 from .routers.account import router as account_router
+from .routers.assistant import router as assistant_router
 from .routers.auth import router as auth_router
 from .routers.integrations import router as integrations_router
 from .routers.memory import router as memory_router
@@ -61,6 +62,7 @@ app.include_router(projects_router)
 app.include_router(sprints_router)
 app.include_router(memory_router)
 app.include_router(integrations_router)
+app.include_router(assistant_router)
 
 
 @app.get("/", include_in_schema=False)

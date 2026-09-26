@@ -862,3 +862,81 @@ class NotificationsRead(BaseModel):
 
     # Which to mark read. Left out, every one of yours is.
     ids: list[UUID] | None = None
+
+
+class AssistantQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    # The conversation so far, so "and who else?" means something.
+    history: list[MemoryTurn] = Field(default_factory=list, max_length=6)
+
+
+class AssistantSource(BaseModel):
+    """A story the answer names, so the reader can open it."""
+
+    issue_id: UUID
+    label: str
+
+
+class ProposedAction(BaseModel):
+    """A change the assistant suggests. Never made by it: a person applies it."""
+
+    kind: Literal["reassign", "create_story"]
+    summary: str
+    issue_id: UUID | None = None
+    assignee_id: UUID | None = None
+    title: str | None = None
+    description: str = ""
+    story_points: int | None = None
+
+
+class AssistantAnswer(BaseModel):
+    answer: str
+    sources: list[AssistantSource]
+    actions: list[ProposedAction]
+    generated_by: str
+
+
+class StoryIdea(BaseModel):
+    idea: str = Field(min_length=1, max_length=500)
+
+
+class StoryDraft(BaseModel):
+    title: str
+    description: str = ""
+    acceptance: list[str] = Field(default_factory=list)
+    story_points: int = 0
+    issue_type: IssueType = IssueType.STORY
+    generated_by: str = "rules"
+
+
+class StorySplit(BaseModel):
+    parts: list[StoryDraft]
+    generated_by: str
+    # Said when there is nothing to show, rather than an empty list to guess at.
+    note: str = ""
+
+
+class Retrospective(BaseModel):
+    """A sprint looked back on: the facts, always; the reading of them, with a model."""
+
+    sprint_id: UUID
+    facts: list[str]
+    went_well: list[str]
+    to_improve: list[str]
+    actions: list[str]
+    generated_by: str
+
+
+class ThreadSummary(BaseModel):
+    summary: str
+    decisions: list[str]
+    generated_by: str
+
+
+class Digest(BaseModel):
+    """What happened in a project since you last looked."""
+
+    count: int
+    items: list[str]
+    summary: str | None
+    generated_by: str

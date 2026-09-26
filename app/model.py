@@ -12,6 +12,7 @@ Everything still falls back to the rule-based path when no model answers.
 """
 
 import logging
+import threading
 
 from .config import settings
 
@@ -19,6 +20,11 @@ logger = logging.getLogger(__name__)
 
 # Loaded once, on the first local call: reading the weights takes a few seconds.
 _local: tuple = ()
+# One answer at a time. MLX is not safe to call from two threads at once, and
+# the endpoints run in a pool of them.
+# ponytail: requests queue behind one another; a server with several people
+# asking at once wants a hosted model.
+_one_at_a_time = threading.Lock()
 
 
 def name() -> str:
@@ -71,7 +77,6 @@ def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str 
 
 
 def _ask_local(system: str, prompt: str, max_tokens: int) -> str | None:
-    global _local
     try:
         from mlx_lm import generate, load
         from mlx_lm.sample_utils import make_sampler
@@ -81,24 +86,30 @@ def _ask_local(system: str, prompt: str, max_tokens: int) -> str | None:
         )
         return None
     try:
-        if not _local:
-            logger.info("Loading %s -- the first answer waits for this", settings.local_model)
-            _local = load(settings.local_model)
-        model, tokenizer = _local
-        chat = tokenizer.apply_chat_template(
-            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            add_generation_prompt=True,
-            tokenize=False,
-        )
-        text = generate(
-            model,
-            tokenizer,
-            prompt=chat,
-            # A small model is slow and rambles; this is a ceiling, not a target.
-            max_tokens=min(max_tokens, settings.local_model_max_tokens),
-            sampler=make_sampler(temp=0.2),
-        ).strip()
+        with _one_at_a_time:
+            return _generate_locally(system, prompt, max_tokens, load, generate, make_sampler)
     except Exception:
         logger.warning("The local model failed; answering from rules", exc_info=True)
         return None
+
+
+def _generate_locally(system, prompt, max_tokens, load, generate, make_sampler) -> str | None:
+    global _local
+    if not _local:
+        logger.info("Loading %s -- the first answer waits for this", settings.local_model)
+        _local = load(settings.local_model)
+    model, tokenizer = _local
+    chat = tokenizer.apply_chat_template(
+        [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        add_generation_prompt=True,
+        tokenize=False,
+    )
+    text = generate(
+        model,
+        tokenizer,
+        prompt=chat,
+        # A small model is slow and rambles; this is a ceiling, not a target.
+        max_tokens=min(max_tokens, settings.local_model_max_tokens),
+        sampler=make_sampler(temp=0.2),
+    ).strip()
     return text or None

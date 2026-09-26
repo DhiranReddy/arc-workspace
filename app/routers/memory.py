@@ -36,9 +36,7 @@ router = APIRouter(tags=["memory"])
 
 
 def _limit(user: dict[str, str]) -> None:
-    # Both of these can call the model, so one person holding a key down should
-    # not be able to spend the team's budget.
-    ratelimit.check(f"memory|{user['id']}", limit=30, window_seconds=60)
+    ratelimit.ai_budget(user["id"])
 
 
 @router.get("/projects/{project_id}/memories", response_model=list[Memory])

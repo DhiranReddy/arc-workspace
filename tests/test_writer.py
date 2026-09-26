@@ -1,0 +1,134 @@
+"""What the AI writes for the team: checked, and there without a model too."""
+
+import json
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from tests.test_review import team
+from tests.test_sprint_lifecycle import make_issue, make_sprint
+
+
+def workspace(client):
+    project, ada, grace, grace_id = team(client)
+    start, end = date.today() - timedelta(days=7), date.today() + timedelta(days=7)
+    sprint = make_sprint(client, ada, project, 'Sprint 5', start.isoformat(), end.isoformat(), 20)
+    return project, ada, grace, sprint, f"/projects/{project['id']}"
+
+
+def with_model(reply):
+    return patch('app.model.ask', return_value=reply if reply is None else json.dumps(reply))
+
+
+def test_a_story_is_written_from_one_line_and_checked() -> None:
+    client = TestClient(app)
+    _, ada, _, _, base = workspace(client)
+    reply = {
+        'title': 'Invoice PDF download', 'description': 'Customers keep a record.',
+        'acceptance': ['Pick an invoice', '', 'Download a PDF'], 'points': 4, 'type': 'nonsense',
+    }
+
+    with with_model(reply):
+        draft = client.post(
+            f'{base}/stories/draft', headers=ada, json={'idea': 'pdf invoices'}
+        ).json()
+
+    assert draft['title'] == 'Invoice PDF download'
+    assert draft['acceptance'] == ['Pick an invoice', 'Download a PDF']  # blanks dropped
+    assert draft['story_points'] in (3, 5)  # onto the scale
+    assert draft['issue_type'] == 'story'  # an unknown type is not invented
+
+
+def test_without_a_model_the_line_is_the_title() -> None:
+    client = TestClient(app)
+    _, ada, _, _, base = workspace(client)
+
+    with with_model(None):
+        draft = client.post(f'{base}/stories/draft', headers=ada, json={'idea': ' pdf invoices '})
+
+    assert draft.json() == {
+        'title': 'pdf invoices', 'description': '', 'acceptance': [], 'story_points': 0,
+        'issue_type': 'story', 'generated_by': 'rules',
+    }
+
+
+def test_a_split_keeps_every_part_inside_a_sprint_and_refuses_a_non_split() -> None:
+    client = TestClient(app)
+    project, ada, _, sprint, base = workspace(client)
+    big = make_issue(client, ada, project, sprint, 'Payments', 13)
+    path = f"{base}/issues/{big['id']}/split"
+
+    with with_model({'parts': [
+        {'title': 'Card payments', 'points': 13}, {'title': 'Refunds', 'points': 3}, {'title': ''},
+    ]}), patch('app.model.available', return_value=True):
+        parts = client.post(path, headers=ada).json()['parts']
+    with with_model({'parts': [{'title': 'Everything', 'points': 13}]}), patch(
+        'app.model.available', return_value=True
+    ):
+        single = client.post(path, headers=ada).json()
+    with patch('app.model.available', return_value=False):
+        offline = client.post(path, headers=ada).json()
+
+    assert [(p['title'], p['story_points']) for p in parts] == [
+        ('Card payments', 8), ('Refunds', 3),
+    ]
+    assert single['parts'] == [] and 'No useful split' in single['note']
+    assert offline['parts'] == [] and 'needs a model' in offline['note']
+
+
+def test_the_retrospective_always_carries_the_facts() -> None:
+    client = TestClient(app)
+    project, ada, _, sprint, base = workspace(client)
+    make_issue(client, ada, project, sprint, 'Shipped', 8, status='done')
+    make_issue(client, ada, project, sprint, 'Slipped', 5)
+    path = f"{base}/sprints/{sprint['id']}/retro"
+
+    with with_model(None):
+        rules = client.post(path, headers=ada).json()
+    with with_model({'went_well': ['a', 'b', 'c', 'd', 'e'], 'to_improve': ['x'], 'actions': []}):
+        written = client.post(path, headers=ada).json()
+
+    assert rules['facts'][0] == 'Delivered 8 of 20 committed points (40%).'
+    assert any('Slipped' in fact for fact in rules['facts'])
+    assert rules['to_improve'] and rules['generated_by'] == 'rules'
+    assert written['went_well'] == ['a', 'b', 'c', 'd']  # four at most
+    assert written['facts'] == rules['facts']
+
+
+def test_a_discussion_is_summed_up_once_there_is_one() -> None:
+    client = TestClient(app)
+    project, ada, grace, sprint, base = workspace(client)
+    issue = make_issue(client, ada, project, sprint, 'Refunds', 3)
+    comments = f"{base}/issues/{issue['id']}/comments"
+    client.post(comments, headers=grace, json={'text': 'v1 or v2?'})
+    assert client.post(f'{comments}/summary', headers=ada).status_code == 422
+
+    client.post(comments, headers=ada, json={'text': 'v2 -- v1 is gone in March.'})
+    with with_model(None):
+        rules = client.post(f'{comments}/summary', headers=ada).json()
+    with with_model({'summary': 'They settled on v2.', 'decisions': ['Use v2']}):
+        written = client.post(f'{comments}/summary', headers=ada).json()
+
+    assert rules['summary'].startswith('2 comments from Grace, Ada.')
+    assert written == {
+        'summary': 'They settled on v2.', 'decisions': ['Use v2'],
+        'generated_by': written['generated_by'],
+    }
+
+
+def test_since_you_looked_shows_what_others_did_not_what_you_did() -> None:
+    client = TestClient(app)
+    project, ada, grace, sprint, base = workspace(client)
+    since = datetime.now(UTC).isoformat()  # After setup: Grace joining is not news here.
+    for title in ('One', 'Two', 'Three'):
+        client.post(f'{base}/issues', headers=grace, json={'title': title})
+    client.post(f'{base}/issues', headers=ada, json={'title': 'Mine'})
+
+    with with_model({'summary': 'Grace added three stories.'}):
+        digest = client.get(f'{base}/digest', headers=ada, params={'since': since}).json()
+
+    assert digest['count'] == 3
+    assert all('Mine' not in item for item in digest['items'])
+    assert digest['summary'] == 'Grace added three stories.'

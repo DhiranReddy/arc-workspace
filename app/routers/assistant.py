@@ -1,0 +1,104 @@
+"""The AI's endpoints: the assistant, and everything it writes for the team.
+
+Each can call a model, so each spends from one allowance per person. Each also
+answers without a model, from the facts, so nothing here fails for want of one.
+"""
+
+from datetime import datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from .. import ratelimit
+from ..assistant import ask
+from ..dependencies import (
+    current_user,
+    project_today,
+    require_project_member,
+    require_project_sprint,
+)
+from ..models import (
+    AssistantAnswer,
+    AssistantQuestion,
+    Digest,
+    Issue,
+    Project,
+    Retrospective,
+    StoryDraft,
+    StoryIdea,
+    StorySplit,
+    ThreadSummary,
+)
+from ..store import store
+from ..writer import digest, draft_story, retrospective, split_story, summarise_thread
+
+router = APIRouter(tags=["assistant"])
+
+
+def _member(project_id: UUID, user: dict[str, str]) -> Project:
+    project = require_project_member(project_id, user)
+    ratelimit.ai_budget(user["id"])
+    return project
+
+
+def _story(project_id: UUID, issue_id: UUID) -> Issue:
+    issue = store.get_issue(issue_id)
+    if not issue or issue.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Issue not found")
+    return issue
+
+
+@router.post("/projects/{project_id}/assistant", response_model=AssistantAnswer)
+def ask_assistant(
+    project_id: UUID, payload: AssistantQuestion, user: dict[str, str] = Depends(current_user)
+) -> AssistantAnswer:
+    """Ask anything about the workspace. Answered from what the asker can see."""
+    return ask(_member(project_id, user), user, payload.question, payload.history)
+
+
+@router.post("/projects/{project_id}/stories/draft", response_model=StoryDraft)
+def draft_a_story(
+    project_id: UUID, payload: StoryIdea, user: dict[str, str] = Depends(current_user)
+) -> StoryDraft:
+    """A whole story from one line. Nothing is saved: the draft fills the form."""
+    return draft_story(_member(project_id, user), payload.idea)
+
+
+@router.post("/projects/{project_id}/issues/{issue_id}/split", response_model=StorySplit)
+def split_a_story(
+    project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> StorySplit:
+    """Smaller stories to replace a big one. Proposed only; nothing is saved."""
+    project = _member(project_id, user)
+    return split_story(project, _story(project_id, issue_id))
+
+
+@router.post("/projects/{project_id}/sprints/{sprint_id}/retro", response_model=Retrospective)
+def sprint_retrospective(
+    project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> Retrospective:
+    """A draft retrospective. Kept only if the team saves it to its memory."""
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    ratelimit.ai_budget(user["id"])
+    return retrospective(project, sprint, project_today(project))
+
+
+@router.post(
+    "/projects/{project_id}/issues/{issue_id}/comments/summary", response_model=ThreadSummary
+)
+def summarise_discussion(
+    project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> ThreadSummary:
+    project = _member(project_id, user)
+    issue = _story(project_id, issue_id)
+    if len(store.get_issue_comments(issue.id)) < 2:
+        raise HTTPException(status_code=422, detail="There is not enough said to sum up yet")
+    return summarise_thread(project, issue)
+
+
+@router.get("/projects/{project_id}/digest", response_model=Digest)
+def since_you_looked(
+    project_id: UUID, since: datetime, user: dict[str, str] = Depends(current_user)
+) -> Digest:
+    """What others did in the project since `since`, which the page remembers."""
+    return digest(_member(project_id, user), user, since)

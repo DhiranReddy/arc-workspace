@@ -40,6 +40,12 @@ def client_key(request: Request, *parts: str) -> str:
     return "|".join((host, *parts))
 
 
+def ai_budget(user_id: str) -> None:
+    """One allowance for everything that can call the model, per person, so one
+    person holding a key down cannot spend the team's budget."""
+    check(f"memory|{user_id}", limit=30, window_seconds=60)
+
+
 def reset() -> None:
     """Clear every window. For tests."""
     _hits.clear()
