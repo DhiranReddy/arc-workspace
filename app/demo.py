@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 from .models import (
+    Epic,
     Holiday,
     Issue,
     IssueType,
@@ -40,6 +41,16 @@ CURRENT = [
     ("Receipt emails", 3, WorkStatus.TODO, 0, None),
     ("Dispute handling", 5, WorkStatus.TODO, None, None),
 ]
+
+# Which epic (by name) and labels each current story carries.
+TAGS = {
+    "Refund webhooks": ("Payments", ["api"]),
+    "Checkout accessibility pass": ("Accessible checkout", ["web", "a11y"]),
+    "Payment intents on iOS": ("Payments", ["ios"]),
+    "Billing provider migration": ("Payments", ["api"]),
+    "Receipt emails": (None, ["email"]),
+    "Dispute handling": ("Payments", []),
+}
 
 JOURNAL = {
     0: ["Reviewed the refund webhook PR", "Planned the sprint with the team",
@@ -100,6 +111,10 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
             store.add_work_log(WorkLog(sprint_id=sprint.id, member_id=team[who],
                                        title=f"{sprint.goal} work", hours_worked=points * 5))
 
+    epics = {
+        name: store.save_epic(Epic(project_id=project.id, name=name))
+        for name in ("Payments", "Accessible checkout")
+    }
     for title, points, status, whose, days_ago in CURRENT:
         when = today - timedelta(days=days_ago) if days_ago is not None else None
         story = _issue(project, current, title, points, status,
@@ -107,7 +122,9 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
                        when if status is WorkStatus.DONE else None)
         if status is WorkStatus.IN_PROGRESS:
             story.started_on = when
-            store.save_issue(story)
+        epic, story.labels = TAGS[title]
+        story.epic_id = epics[epic].id if epic else None
+        store.save_issue(story)
     store.add_work_log(WorkLog(sprint_id=current.id, member_id=team[1],
                                title="Refund webhooks", hours_worked=22))
 

@@ -23,6 +23,8 @@ export const toIssue = (issue) => ({
   // Why it is running long, when it is. Worked out on the server from the
   // team's own pace.
   risk: issue.risk || null,
+  epicId: issue.epic_id || null,
+  labels: issue.labels || [],
 });
 
 /**
@@ -89,6 +91,7 @@ export const syncProjectFromApi = async () => {
       backlog,
       history,
       finished,
+      epics,
     ] = await Promise.all([
       get('/members'),
       // Leads only: what is connected, never the secrets.
@@ -108,6 +111,7 @@ export const syncProjectFromApi = async () => {
       state.user?.id
         ? get(`/issues?assignee_id=${state.user.id}&completed_since=${weekAgo}`)
         : null,
+      get('/epics'),
     ]);
     if (!stillHere()) return;
     if (members) {
@@ -131,6 +135,7 @@ export const syncProjectFromApi = async () => {
     state.invites = invites || [];
     state.activities = activities || state.activities;
     state.memories = memories || state.memories;
+    state.epics = epics || state.epics;
     state.journal = journal || state.journal;
     if (sprints) {
       state.sprints = sprints.map((sprint) => ({

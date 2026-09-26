@@ -13,6 +13,7 @@ from .live import AnnounceChanges
 from .routers.account import router as account_router
 from .routers.assistant import router as assistant_router
 from .routers.auth import router as auth_router
+from .routers.epics import router as epics_router
 from .routers.integrations import router as integrations_router
 from .routers.memory import router as memory_router
 from .routers.projects import router as projects_router
@@ -63,6 +64,7 @@ app.include_router(auth_router)
 app.include_router(account_router)
 app.include_router(projects_router)
 app.include_router(sprints_router)
+app.include_router(epics_router)
 app.include_router(memory_router)
 app.include_router(integrations_router)
 app.include_router(assistant_router)

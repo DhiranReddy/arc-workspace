@@ -50,6 +50,7 @@ from ..notify import mentioned, tell_assigned, tell_comment
 from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
 from ..standup import build_standup
 from ..store import store
+from .epics import check_epic
 
 router = APIRouter(tags=["sprints"])
 
@@ -418,6 +419,7 @@ def create_project_issue(
         project = require_project_member(project_id, user)   # straight to the backlog
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Assignee is not part of the project")
+    check_epic(project_id, payload.epic_id)
     issue = Issue(project_id=project_id, **payload.model_dump())
     if issue.blocked_by:
         _check_blockers(project_id, issue.id, issue.blocked_by)
@@ -471,6 +473,9 @@ def update_project_issue(
         )
     if "blocked_by" in fields:
         _check_blockers(project_id, issue.id, fields["blocked_by"] or [])
+    if "labels" in fields:
+        fields["labels"] = fields["labels"] or []
+    check_epic(project_id, fields.get("epic_id"))
     moved_to = _check_move(project_id, issue, fields, user)
     was_done = issue.status is WorkStatus.DONE
     previous_owner = issue.assignee_id

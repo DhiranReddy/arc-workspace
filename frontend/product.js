@@ -248,6 +248,9 @@ const useProject = (projectId) => {
   state.backlog = [];
   state.backlogTotal = 0;
   state.backlogLimit = BACKLOG_PAGE;
+  state.epics = [];
+  state.issueEpic = 'all';
+  state.issueLabel = 'all';
   state.history = null;
   state.recentlyFinished = [];
   // One team's memory must not linger on screen in another's workspace.
@@ -1625,6 +1628,61 @@ const bind = () => {
     state.issueAssignee = event.target.value;
     render();
   });
+  document.querySelector('#issue-epic')?.addEventListener('change', (event) => {
+    state.issueEpic = event.target.value;
+    render();
+  });
+  document.querySelector('#issue-label')?.addEventListener('change', (event) => {
+    state.issueLabel = event.target.value;
+    render();
+  });
+  document.querySelector('#clear-filters')?.addEventListener('click', () => {
+    state.issueEpic = 'all';
+    state.issueLabel = 'all';
+    render();
+  });
+  document.querySelectorAll('[data-filter-epic]').forEach((button) => {
+    button.onclick = () => {
+      const id = button.dataset.filterEpic;
+      state.issueEpic = state.issueEpic === id ? 'all' : id;
+      render();
+    };
+  });
+  document.querySelector('#epic-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const name = event.currentTarget.elements.name.value.trim();
+    if (!name) return;
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/epics`,
+        { method: 'POST', body: JSON.stringify({ name }) },
+        state.token,
+      );
+      commit();
+      notify(`${name} added. Put stories in it from their panel.`);
+    } catch (error) {
+      notify(error.message || 'Could not add that epic.');
+    }
+  });
+  document.querySelectorAll('[data-delete-epic]').forEach((button) => {
+    button.onclick = async () => {
+      const epic = state.epics.find((item) => item.id === button.dataset.deleteEpic);
+      if (!window.confirm(`Delete the epic ${epic?.name || ''}? Its stories stay, in no epic.`))
+        return;
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/epics/${button.dataset.deleteEpic}`,
+          { method: 'DELETE' },
+          state.token,
+        );
+        if (state.issueEpic === button.dataset.deleteEpic) state.issueEpic = 'all';
+        commit();
+        notify('Epic deleted.');
+      } catch (error) {
+        notify(error.message || 'Could not delete that epic.');
+      }
+    };
+  });
   const moveIssue = async (issueId, status) => {
     const issue = state.issues.find((item) => item.id === issueId);
     if (!issue || issue.status === status) return;
@@ -2006,6 +2064,17 @@ const bind = () => {
         story_points: Number(document.querySelector('#issue-points').value) || 0,
         status: document.querySelector('#issue-state').value,
         assignee_id: document.querySelector('#issue-owner').value || null,
+        epic_id: document.querySelector('#issue-epic-pick').value || null,
+        // As the server keeps them: trimmed, lower-case, each once.
+        labels: [
+          ...new Set(
+            document
+              .querySelector('#issue-labels')
+              .value.split(',')
+              .map((label) => label.trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        ],
       };
       const before = {
         title: issue.title,
@@ -2013,9 +2082,13 @@ const bind = () => {
         story_points: Number(issue.points) || 0,
         status: issue.status,
         assignee_id: issue.assignee || null,
+        epic_id: issue.epicId || null,
+        labels: issue.labels || [],
       };
       const changes = Object.fromEntries(
-        Object.entries(edited).filter(([field, value]) => value !== before[field]),
+        Object.entries(edited).filter(
+          ([field, value]) => JSON.stringify(value) !== JSON.stringify(before[field]),
+        ),
       );
       if (!Object.keys(changes).length) {
         state.openIssue = null;

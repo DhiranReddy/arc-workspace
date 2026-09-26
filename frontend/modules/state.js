@@ -62,6 +62,11 @@ export const state = {
   year: 2026,
   issueQuery: '',
   issueAssignee: 'all',
+  // Epics, each with how far its stories have got, and the board's filters by
+  // epic and by label. The filters also narrow the backlog.
+  epics: storage('epics', []),
+  issueEpic: 'all',
+  issueLabel: 'all',
   // Id of the story open in the side panel, if any. Not persisted: a reload
   // should land you on the board, not inside a half-finished edit.
   openIssue: null,
@@ -141,6 +146,7 @@ export const persist = () => {
     'plan',
     'memories',
     'journal',
+    'epics',
     'dismissedSuggestions',
     'view',
     'setupDismissed',

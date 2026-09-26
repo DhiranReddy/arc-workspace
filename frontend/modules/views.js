@@ -771,6 +771,25 @@ const COLUMNS = [
   ['done', 'Done'],
 ];
 
+/** Whether a story passes the epic and label filters, which board and backlog share. */
+export const filtered = (issue) =>
+  (state.issueEpic === 'all' ||
+    (state.issueEpic === 'none' ? !issue.epicId : issue.epicId === state.issueEpic)) &&
+  (state.issueLabel === 'all' || (issue.labels || []).includes(state.issueLabel));
+
+/** An epic's chip: its name, and a dot of a colour that is its own across the workspace. */
+const epicChip = (epic) =>
+  `<span class="epic-chip" style="--hue:${(state.epics.indexOf(epic) * 67) % 360}">${html(epic.name)}</span>`;
+
+const tags = (issue) => {
+  const epic = state.epics.find((item) => item.id === issue.epicId);
+  const chips = [
+    epic ? epicChip(epic) : '',
+    ...(issue.labels || []).map((label) => `<span class="label-chip">${html(label)}</span>`),
+  ].join('');
+  return chips ? `<div class="issue-tags">${chips}</div>` : '';
+};
+
 const issueCard = (issue) => {
   const owner = state.members.find((member) => member.id === issue.assignee);
   const waiting = (issue.blockedBy || [])
@@ -785,6 +804,7 @@ const issueCard = (issue) => {
     <div class="issue-type"><span class="issue-key">${html(key || issue.type || 'story')}</span><span class="issue-points">${issue.points} pts</span></div>
     <h3>${html(issue.title)}</h3>
     ${issue.description ? `<p class="issue-note">${html(issue.description.slice(0, 90))}${issue.description.length > 90 ? '…' : ''}</p>` : ''}
+    ${tags(issue)}
     <div class="issue-foot">
       ${
         owner
@@ -809,8 +829,15 @@ export const work = () => {
       (state.issueAssignee === 'all' ||
         (state.issueAssignee === 'none'
           ? !issue.assignee
-          : issue.assignee === state.issueAssignee)),
+          : issue.assignee === state.issueAssignee)) &&
+      filtered(issue),
   );
+  const labels = [
+    ...new Set([
+      ...inSprint.flatMap((issue) => issue.labels || []),
+      ...(state.issueLabel === 'all' ? [] : [state.issueLabel]),
+    ]),
+  ].sort();
   const committed = inSprint.reduce((sum, issue) => sum + Number(issue.points), 0);
   const done = inSprint
     .filter((issue) => issue.status === 'done')
@@ -849,6 +876,26 @@ export const work = () => {
             `<option value="${member.id}"${state.issueAssignee === member.id ? ' selected' : ''}>${html(member.name)}</option>`,
         )
         .join('')}</select></label>
+      ${
+        state.epics.length
+          ? `<label>Epic<select id="issue-epic"><option value="all">All</option><option value="none"${state.issueEpic === 'none' ? ' selected' : ''}>No epic</option>${state.epics
+              .map(
+                (epic) =>
+                  `<option value="${epic.id}"${state.issueEpic === epic.id ? ' selected' : ''}>${html(epic.name)}</option>`,
+              )
+              .join('')}</select></label>`
+          : ''
+      }
+      ${
+        labels.length
+          ? `<label>Label<select id="issue-label"><option value="all">All</option>${labels
+              .map(
+                (label) =>
+                  `<option${state.issueLabel === label ? ' selected' : ''}>${html(label)}</option>`,
+              )
+              .join('')}</select></label>`
+          : ''
+      }
       <span>${visible.length} of ${inSprint.length} issues</span>
     </div>
     <div class="board">${columns}</div>
@@ -1056,6 +1103,15 @@ export const issuePanel = () => {
       <label>Status<select id="issue-state">${COLUMNS.map(([status, label]) => `<option value="${status}"${issue.status === status ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
     </div>
     <label>Assignee<select id="issue-owner"><option value="">Unassigned</option>${options}</select></label>
+    <div class="drawer-grid">
+      <label>Epic<select id="issue-epic-pick"><option value="">No epic</option>${state.epics
+        .map(
+          (epic) =>
+            `<option value="${epic.id}"${epic.id === issue.epicId ? ' selected' : ''}>${html(epic.name)}</option>`,
+        )
+        .join('')}</select></label>
+      <label>Labels<input id="issue-labels" value="${html((issue.labels || []).join(', '))}" placeholder="ios, payments" /></label>
+    </div>
     <div class="blockers">
       <span class="field-label">Waiting on</span>
       ${blocking ? `<ul class="blocker-list">${blocking}</ul>` : '<p class="muted-note">Nothing. This can start whenever.</p>'}
@@ -1318,19 +1374,42 @@ export const plan = () => {
 };
 
 /** Work collected but not yet committed to a sprint. */
+/** Epics, with how far each has got. Picking one narrows the board and the backlog to it. */
+const epicsPanel = () => {
+  const rows = state.epics
+    .map((epic) => {
+      const share = epic.points ? Math.round((epic.done_points / epic.points) * 100) : 0;
+      const active = state.issueEpic === epic.id;
+      return `<li class="epic-row${active ? ' active' : ''}">
+        <button class="epic-pick" data-filter-epic="${epic.id}" aria-pressed="${active}">${epicChip(epic)}<small>${epic.done_stories} of ${epic.stories} ${epic.stories === 1 ? 'story' : 'stories'} done · ${epic.done_points} of ${epic.points} pts</small></button>
+        <div class="planning-meter" role="img" aria-label="${share}% of its points done"><i style="width:${share}%"></i></div>
+        <button class="link-danger" data-delete-epic="${epic.id}">Delete</button>
+      </li>`;
+    })
+    .join('');
+  return `<section class="panel epics">
+    <div class="panel-head"><div><h2>Epics</h2><p>${rows ? 'Larger pieces of work, counted across the sprint and the backlog. Pick one to see only its stories.' : 'Group stories into larger pieces of work, and see how far each has got.'}</p></div></div>
+    ${rows ? `<ul class="epic-list">${rows}</ul>` : ''}
+    <form class="epic-form" id="epic-form"><input name="name" maxlength="80" placeholder="New epic, e.g. Payments" aria-label="New epic name" required /><button class="button" type="submit">+ Add epic</button></form>
+  </section>`;
+};
+
 export const backlog = () => {
   const sprint = activeSprint();
   const points = state.backlog.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
   const action = state.sprints.length
     ? `<button class="button dark" id="plan-from-backlog">Plan into ${html(sprint.name)} <span>✦</span></button>`
     : '';
-  const rows = state.backlog
+  const narrowed = state.issueEpic !== 'all' || state.issueLabel !== 'all';
+  const matching = state.backlog.filter(filtered);
+  const rows = matching
     .map(
       (issue) => `<div class="backlog-row" data-issue="${issue.id}">
       <span class="pill">${html(issue.type || 'story')}</span>
       <button class="backlog-title" data-open-issue="${issue.id}">
         <strong>${html(issue.title)}</strong>
         ${issue.description ? `<small>${html(issue.description.slice(0, 110))}${issue.description.length > 110 ? '…' : ''}</small>` : ''}
+        ${tags(issue)}
       </button>
       <span class="figure">${issue.points || '—'} pts</span>
       <button class="button outline" data-to-sprint="${issue.id}"${state.sprints.length ? '' : ' disabled'}>To sprint</button>
@@ -1368,10 +1447,18 @@ export const backlog = () => {
       : '';
   return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button" id="new-backlog-issue">+ Add story</button>${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
     ${preview}
+    ${epicsPanel()}
+    ${
+      narrowed
+        ? `<div class="board-tools"><span class="filter-note">${matching.length} of ${shown} loaded stories match${state.issueEpic === 'none' ? ' · no epic' : ''}${state.issueEpic !== 'all' && state.issueEpic !== 'none' ? ` · ${html(state.epics.find((epic) => epic.id === state.issueEpic)?.name || '')}` : ''}${state.issueLabel !== 'all' ? ` · ${html(state.issueLabel)}` : ''}</span><button class="button" id="clear-filters">Show everything</button></div>`
+        : ''
+    }
     ${
       rows
         ? `<div class="backlog-list">${rows}</div>${more}`
-        : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
+        : narrowed && state.backlog.length
+          ? '<div class="chart-empty">None of the loaded stories match.</div>'
+          : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
     }
     ${issuePanel()}`;
 };

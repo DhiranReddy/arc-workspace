@@ -136,6 +136,17 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
     ]
     ws = Workspace(text="", sprint=sprint, members=members, people=people)
 
+    epics = {epic.id: epic for epic in store.get_project_epics(project.id)}
+    if epics:
+        lines.append("Epics, across all their stories:")
+        for epic in epics.values():
+            mine = [i for i in everything if i.epic_id == epic.id]
+            done = [i for i in mine if i.status is WorkStatus.DONE]
+            lines.append(
+                f"- {epic.name}: {len(done)} of {len(mine)} stories done, "
+                f"{sum(i.story_points for i in done)} of {sum(i.story_points for i in mine)} pts"
+            )
+
     sprint_issues = store.get_sprint_issues(sprint.id) if sprint else []
     for issue in everything:
         ws.stories[_key(project, issue).lower()] = issue
@@ -207,6 +218,10 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
                 ws.risk_lines.append(f"{_key(project, issue)} {issue.title}: {risks[issue.id]}")
             if said.get(issue.id):
                 parts.append(f"{said[issue.id]} comments")
+            if issue.epic_id in epics:
+                parts.append(f"epic {epics[issue.epic_id].name}")
+            if issue.labels:
+                parts.append("labels " + ", ".join(issue.labels))
             lines.append(" · ".join(parts))
 
         standup = build_standup(

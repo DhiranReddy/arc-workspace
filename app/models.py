@@ -1,10 +1,10 @@
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 # Scrum sprints run one to four weeks. The cap is generous, but bounded: every
 # summary walks the sprint day by day for each member.
@@ -24,6 +24,16 @@ class IssueType(StrEnum):
     BUG = "bug"
 
 
+def _labels(value: list[str]) -> list[str]:
+    """Trimmed, lower-cased and each once, so "iOS" and "ios " filter as one."""
+    return list(dict.fromkeys(label.strip().lower() for label in value if label.strip()))
+
+
+Labels = Annotated[
+    list[Annotated[str, Field(max_length=30)]], Field(max_length=10), AfterValidator(_labels)
+]
+
+
 class IssueCreate(BaseModel):
     # Omit to put the story in the project's backlog. Work is collected before
     # it is scheduled, so a story does not need a sprint to exist.
@@ -37,6 +47,9 @@ class IssueCreate(BaseModel):
     status: WorkStatus = WorkStatus.TODO
     # Stories that have to finish before this one can start.
     blocked_by: list[UUID] = Field(default_factory=list)
+    # The larger piece of work it is part of, if any.
+    epic_id: UUID | None = None
+    labels: Labels = Field(default_factory=list)
 
 
 class Issue(IssueCreate):
@@ -71,10 +84,39 @@ class IssueUpdate(BaseModel):
     assignee_id: UUID | None = None
     status: WorkStatus | None = None
     blocked_by: list[UUID] | None = None
+    epic_id: UUID | None = None
+    labels: Labels | None = None
     # Settable so imported or backdated work lands on the right burndown day.
     completed_on: date | None = None
     # The version the caller last read. Omit to accept last-write-wins.
     expected_version: int | None = Field(default=None, ge=1)
+
+
+class EpicCreate(BaseModel):
+    """A larger piece of work that several stories deliver between them."""
+
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=1000)
+
+
+class Epic(EpicCreate):
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class EpicUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = Field(default=None, max_length=1000)
+
+
+class EpicProgress(Epic):
+    stories: int
+    done_stories: int
+    points: int
+    done_points: int
 
 
 class UserCreate(BaseModel):

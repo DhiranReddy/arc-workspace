@@ -9,6 +9,7 @@ from .config import settings
 from .models import (
     Activity,
     Comment,
+    Epic,
     Goal,
     Holiday,
     Integrations,
@@ -43,6 +44,7 @@ class MemoryStore:
         self.integrations: dict[UUID, Integrations] = {}
         self.comments: dict[UUID, Comment] = {}
         self.notifications: dict[UUID, Notification] = {}
+        self.epics: dict[UUID, Epic] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -278,6 +280,18 @@ class MemoryStore:
     def delete_goal(self, goal_id: UUID) -> None:
         self.goals.pop(goal_id, None)
 
+    def save_epic(self, epic: Epic) -> Epic:
+        return self._put("epics", epic)
+
+    def get_epic(self, epic_id: UUID) -> Epic | None:
+        return self.epics.get(epic_id)
+
+    def get_project_epics(self, project_id: UUID) -> list[Epic]:
+        return [epic for epic in self.epics.values() if epic.project_id == project_id]
+
+    def delete_epic(self, epic_id: UUID) -> None:
+        self.epics.pop(epic_id, None)
+
     def add_comment(self, comment: Comment) -> Comment:
         return self._put("comments", comment)
 
@@ -388,6 +402,7 @@ class MongoStore(MemoryStore):
         "integrations": Integrations,
         "comments": Comment,
         "notifications": Notification,
+        "epics": Epic,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -407,6 +422,7 @@ class MongoStore(MemoryStore):
         "saved_reviews": ["project_id", "member_id"],
         "comments": ["issue_id", "project_id"],
         "notifications": ["user_id", "created_at"],
+        "epics": ["project_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -516,6 +532,12 @@ class MongoStore(MemoryStore):
 
     def claimed(self, key: str) -> bool:
         return self.database["sent"].find_one({"_id": key}) is not None
+
+    def get_epic(self, epic_id: UUID) -> Epic | None:
+        return self._one("epics", Epic, id=str(epic_id))
+
+    def get_project_epics(self, project_id: UUID) -> list[Epic]:
+        return self._many("epics", Epic, project_id=str(project_id))
 
     def get_member_goals(self, project_id: UUID, member_id: UUID) -> list[Goal]:
         return self._many(
@@ -705,6 +727,9 @@ class MongoStore(MemoryStore):
 
     def delete_comment(self, comment_id: UUID) -> None:
         self._delete("comments", comment_id)
+
+    def delete_epic(self, epic_id: UUID) -> None:
+        self._delete("epics", epic_id)
 
     def get_notifications(self, user_id: UUID, limit: int = 50) -> tuple[int, list[Notification]]:
         # ponytail: kept until the account goes. Records are saved with their

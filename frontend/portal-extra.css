@@ -685,6 +685,7 @@
 .drawer input,
 .drawer select,
 .drawer textarea {
+  min-width: 0;
   padding: var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -710,7 +711,8 @@
 }
 .drawer-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, …): a column is not widened by what is typed in its field. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s3);
 }
 .drawer-actions {
@@ -1224,13 +1226,16 @@ button.backlog-title:hover strong {
   opacity: 0.5;
   cursor: default;
 }
+/* A phone: the title has the row to itself, and what can be done with it goes beneath. */
 @media (max-width: 700px) {
   .backlog-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
-  .backlog-row .pill,
-  .backlog-row .figure {
-    grid-column: 1;
+  .backlog-row .pill {
+    display: none;
+  }
+  .backlog-row .backlog-title {
+    grid-column: 1 / -1;
   }
 }
 
@@ -2587,4 +2592,110 @@ button.backlog-title:hover strong {
   padding-left: var(--s4);
   color: var(--text-2);
   font-size: var(--text-sm);
+}
+
+/* Epics and labels. An epic's colour is only a dot, so every chip keeps the same
+   readable text on the same background, in light and dark alike. */
+.issue-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin-top: var(--s2);
+}
+.epic-chip,
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 550;
+  line-height: 1.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.epic-chip {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.epic-chip::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: hsl(var(--hue, 235) 65% 55%);
+}
+.label-chip {
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.epic-list {
+  display: grid;
+  gap: var(--s1);
+  margin: 0 0 var(--s3);
+  padding: 0;
+  list-style: none;
+}
+.epic-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 160px) auto;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-sm);
+}
+.epic-row.active {
+  background: var(--accent-soft);
+}
+.epic-pick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.epic-pick small {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.epic-form {
+  display: flex;
+  gap: var(--s2);
+}
+.epic-form input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.board-tools > .filter-note {
+  margin-left: 0;
+  color: var(--text-2);
+}
+.board-tools {
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .epic-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .epic-row .planning-meter {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }

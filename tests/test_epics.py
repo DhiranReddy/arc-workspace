@@ -1,0 +1,87 @@
+"""Epics and labels: grouping stories, and what a story may be grouped under."""
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from tests.test_review import team
+
+
+def test_an_epic_shows_how_far_its_stories_have_got_and_outlives_nothing() -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    base = f"/projects/{project['id']}"
+    epic = client.post(f'{base}/epics', headers=ada, json={'name': 'Payments'}).json()
+    for title, points, status in (('Cards', 5, 'done'), ('Refunds', 3, 'todo')):
+        client.post(f'{base}/issues', headers=grace, json={
+            'title': title, 'story_points': points, 'status': status, 'epic_id': epic['id'],
+        })
+    client.post(f'{base}/issues', headers=grace, json={'title': 'Elsewhere', 'story_points': 8})
+
+    [shown] = client.get(f'{base}/epics', headers=grace).json()
+    assert (shown['stories'], shown['done_stories'], shown['points'], shown['done_points']) == (
+        2, 1, 8, 5,
+    )
+
+    assert client.delete(f"{base}/epics/{epic['id']}", headers=grace).status_code == 204
+    backlog = client.get(f'{base}/backlog', headers=ada).json()
+    assert len(backlog) == 3 and all(issue['epic_id'] is None for issue in backlog)
+
+
+def test_a_story_cannot_join_another_projects_epic() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    other = client.post('/projects', headers=ada, json={'name': 'B', 'key': 'BEE'}).json()
+    theirs = client.post(f"/projects/{other['id']}/epics", headers=ada, json={'name': 'X'}).json()
+    story = client.post(f'{base}/issues', headers=ada, json={'title': 'S'}).json()
+
+    into = {'epic_id': theirs['id']}
+    joined = client.post(f'{base}/issues', headers=ada, json={'title': 'T', **into})
+    moved = client.patch(f"{base}/issues/{story['id']}", headers=ada, json=into)
+    peeked = client.patch(f"{base}/epics/{theirs['id']}", headers=ada, json={'name': 'Mine'})
+
+    assert joined.status_code == moved.status_code == 400
+    assert peeked.status_code == 404
+
+
+def test_labels_are_kept_once_each_whatever_their_case() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    story = client.post(
+        f'{base}/issues', headers=ada, json={'title': 'S', 'labels': ['iOS', ' ios ', '', 'API']}
+    ).json()
+    assert story['labels'] == ['ios', 'api']
+
+    cleared = client.patch(f"{base}/issues/{story['id']}", headers=ada, json={'labels': None})
+    too_many = client.patch(
+        f"{base}/issues/{story['id']}", headers=ada, json={'labels': [str(n) for n in range(11)]}
+    )
+
+    assert cleared.json()['labels'] == []
+    assert too_many.status_code == 422
+
+
+def test_the_assistant_is_told_about_epics_and_labels() -> None:
+    from datetime import date, timedelta
+    from unittest.mock import patch
+
+    from tests.test_sprint_lifecycle import make_sprint
+
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    start, end = date.today() - timedelta(days=3), date.today() + timedelta(days=10)
+    sprint = make_sprint(client, ada, project, 'S1', start.isoformat(), end.isoformat())
+    epic = client.post(f'{base}/epics', headers=ada, json={'name': 'Payments'}).json()
+    client.post(f'{base}/issues', headers=ada, json={
+        'title': 'Cards', 'sprint_id': sprint['id'], 'story_points': 5,
+        'epic_id': epic['id'], 'labels': ['ios'],
+    })
+
+    with patch('app.model.ask', return_value='Fine.') as model:
+        client.post(f'{base}/assistant', headers=ada, json={'question': 'How is Payments?'})
+    prompt = model.call_args.args[1]
+
+    assert '- Payments: 0 of 1 stories done, 0 of 5 pts' in prompt
+    assert 'epic Payments · labels ios' in prompt
