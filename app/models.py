@@ -53,6 +53,8 @@ class Issue(IssueCreate):
     # Stamped when the issue first reaches done, so a burndown has a date to plot
     # against. Issue status alone carries no history.
     completed_on: date | None = None
+    # Stamped when work on it starts, which is what says a story has run long.
+    started_on: date | None = None
 
 
 class IssueUpdate(BaseModel):
@@ -815,9 +817,11 @@ class Comment(CommentCreate):
 
 
 class IssueWithComments(Issue):
-    """A story as the board shows it: with how much has been said on it."""
+    """A story as the board shows it: how much has been said on it, and why it
+    is at risk, if it is."""
 
     comment_count: int = 0
+    risk: str | None = None
 
 
 class CommentView(Comment):

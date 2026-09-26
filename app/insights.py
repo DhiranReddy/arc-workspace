@@ -4,7 +4,9 @@ Everything here is deterministic and needs no network. app/narrator.py turns
 these facts into prose; the facts themselves stay correct when it cannot.
 """
 
+import math
 from datetime import date, timedelta
+from uuid import UUID
 
 from .calculations import weekdays_between
 from .dependencies_graph import unfinished_blockers
@@ -70,6 +72,36 @@ def _pace(series: list[BurndownPoint], today: date) -> tuple[float, float] | Non
     return float(last.actual_remaining), last.ideal_remaining
 
 
+def story_risks(
+    issues: list[Issue], daily_hours: dict[UUID, float], rate: float, today: date
+) -> dict[UUID, str]:
+    """Stories in progress for longer than work their size usually takes, and why.
+
+    "Usually" is this team's own measure: points times the hours a point has
+    cost them, over the owner's hours a day. A story is flagged once it has run
+    half as long again as that, and never before two working days -- starting
+    something and finishing it the next morning is not a risk. A story with no
+    date it was started, from before that was recorded, is never flagged: there
+    is nothing honest to say about it.
+    """
+    risks = {}
+    for issue in issues:
+        if issue.status is not WorkStatus.IN_PROGRESS or not issue.started_on:
+            continue
+        spent = weekdays_between(issue.started_on, today) - 1
+        if issue.story_points:
+            per_day = daily_hours.get(issue.assignee_id) or 8.0
+            expected = max(1, math.ceil(issue.story_points * rate / per_day))
+            if spent > max(2, round(expected * 1.5)):
+                risks[issue.id] = (
+                    f"In progress {spent} working days; a {issue.story_points}-point story "
+                    f"takes this team about {expected}."
+                )
+        elif spent > 5:
+            risks[issue.id] = f"In progress {spent} working days, with no estimate to judge by."
+    return risks
+
+
 def build_signals(
     sprint: Sprint,
     members: list[MemberSprintSummary],
@@ -78,6 +110,7 @@ def build_signals(
     today: date,
     project_issues: list[Issue] | None = None,
     hours_per_point: float | None = None,
+    risks: dict[UUID, str] | None = None,
 ) -> list[Signal]:
     """Things a lead would want flagged, most severe first.
 
@@ -235,6 +268,12 @@ def build_signals(
                     f"of the sprint's capacity."
                 ),
             )
+        )
+
+    titles = {issue.id: issue.title for issue in issues}
+    for issue_id, why in (risks or {}).items():
+        signals.append(
+            Signal(level=SignalLevel.WATCH, code="at_risk", message=f"{titles[issue_id]}: {why}")
         )
 
     order = {SignalLevel.RISK: 0, SignalLevel.WATCH: 1, SignalLevel.GOOD: 2}

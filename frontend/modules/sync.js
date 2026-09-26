@@ -20,6 +20,9 @@ export const toIssue = (issue) => ({
   completedOn: issue.completed_on,
   number: issue.number,
   commentCount: issue.comment_count || 0,
+  // Why it is running long, when it is. Worked out on the server from the
+  // team's own pace.
+  risk: issue.risk || null,
 });
 
 /**

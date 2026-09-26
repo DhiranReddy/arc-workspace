@@ -29,12 +29,14 @@ TEAMMATES = [
     ("Sofia Alvarez", "iOS, Swift, mobile release"),
 ]
 
-# (title, points, status, owner index or None, days before today it finished)
+# (title, points, status, owner index or None, days before today it finished --
+# or, for work in progress, days before today it was started)
 CURRENT = [
     ("Refund webhooks", 5, WorkStatus.DONE, 1, 3),
     ("Checkout accessibility pass", 3, WorkStatus.DONE, 2, 1),
-    ("Payment intents on iOS", 8, WorkStatus.IN_PROGRESS, 3, None),
-    ("Billing provider migration", 8, WorkStatus.IN_PROGRESS, 1, None),
+    # Carried over and still running: what the board's "running long" is for.
+    ("Payment intents on iOS", 8, WorkStatus.IN_PROGRESS, 3, 18),
+    ("Billing provider migration", 8, WorkStatus.IN_PROGRESS, 1, 2),
     ("Receipt emails", 3, WorkStatus.TODO, 0, None),
     ("Dispute handling", 5, WorkStatus.TODO, None, None),
 ]
@@ -98,10 +100,14 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
             store.add_work_log(WorkLog(sprint_id=sprint.id, member_id=team[who],
                                        title=f"{sprint.goal} work", hours_worked=points * 5))
 
-    for title, points, status, whose, finished in CURRENT:
-        done_on = today - timedelta(days=finished) if finished is not None else None
-        _issue(project, current, title, points, status,
-               team[whose] if whose is not None else None, done_on)
+    for title, points, status, whose, days_ago in CURRENT:
+        when = today - timedelta(days=days_ago) if days_ago is not None else None
+        story = _issue(project, current, title, points, status,
+                       team[whose] if whose is not None else None,
+                       when if status is WorkStatus.DONE else None)
+        if status is WorkStatus.IN_PROGRESS:
+            story.started_on = when
+            store.save_issue(story)
     store.add_work_log(WorkLog(sprint_id=current.id, member_id=team[1],
                                title="Refund webhooks", hours_worked=22))
 

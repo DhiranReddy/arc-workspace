@@ -48,7 +48,7 @@ const authAside = () => {
       <div class="preview-col"><p>To do</p>${card('ATL-12', 'Receipt emails', 'PN')}${card('ATL-14', 'Dispute handling', '·')}</div>
       <div class="preview-col"><p>In progress</p>${card('ATL-9', 'Payment intents', 'SA', ' risk')}${card('ATL-10', 'Billing migration', 'MC')}</div>
       <div class="preview-col"><p>Done</p>${card('ATL-7', 'Refund webhooks', 'AO', ' done')}</div>
-      <div class="preview-note">${spark(12)}ATL-9 has been in progress 6 days; stories this size take 2.</div>
+      <div class="preview-note">${icon('standup', 12)}ATL-9 has run 6 working days; stories its size take this team 2.</div>
     </div>
   </section>`;
 };
@@ -720,8 +720,9 @@ const issueCard = (issue) => {
   // The key a pull request names, so the board and GitHub talk about the same
   // story. Stories made before numbering have none, and simply show none.
   const key = issue.number ? `${state.project?.key || ''}-${issue.number}` : '';
-  return `<article class="issue-card${waiting.length ? ' blocked' : ''}${issue.status === 'done' ? ' done' : ''}" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
+  return `<article class="issue-card${waiting.length ? ' blocked' : ''}${issue.risk ? ' at-risk' : ''}${issue.status === 'done' ? ' done' : ''}" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
     ${waiting.length ? `<p class="blocked-flag" title="${html(waiting.map((b) => b.title).join(', '))}">Waiting on ${html(waiting[0].title)}${waiting.length > 1 ? ` +${waiting.length - 1}` : ''}</p>` : ''}
+    ${issue.risk ? `<p class="risk-flag" title="${html(issue.risk)}">${icon('standup', 12)}Running long</p>` : ''}
     <div class="issue-type"><span class="issue-key">${html(key || issue.type || 'story')}</span><span class="issue-points">${issue.points} pts</span></div>
     <h3>${html(issue.title)}</h3>
     ${issue.description ? `<p class="issue-note">${html(issue.description.slice(0, 90))}${issue.description.length > 90 ? '…' : ''}</p>` : ''}
@@ -914,6 +915,7 @@ export const issuePanel = () => {
       <span class="pill">${html(issue.type || 'story')}</span>
       <button class="drawer-close" id="close-issue" aria-label="Close">✕</button>
     </div>
+    ${issue.risk ? `<p class="risk-note">${icon('standup', 14)}<span><b>Running long.</b> ${html(issue.risk)}</span></p>` : ''}
     <label class="drawer-title">Title<input id="issue-title" value="${html(issue.title)}" /></label>
     <label>Description<textarea id="issue-description" rows="6" placeholder="What needs to happen, and anything that makes it tricky.">${html(issue.description || '')}</textarea></label>
     <div class="drawer-grid">

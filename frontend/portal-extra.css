@@ -2234,3 +2234,37 @@ button.backlog-title:hover strong {
 .mention-list li:hover {
   background: var(--accent-soft);
 }
+
+/* Stories running long: worked out from the team's pace, so a clock rather
+   than the AI's spark. */
+.issue-card.at-risk {
+  box-shadow:
+    inset 3px 0 0 var(--watch),
+    var(--shadow-sm);
+}
+.risk-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: var(--s2);
+  padding: 2px var(--s2);
+  border-radius: var(--radius-pill);
+  background: var(--watch-soft);
+  color: var(--watch);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.risk-note {
+  display: flex;
+  gap: var(--s2);
+  align-items: flex-start;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--watch-soft);
+  color: var(--watch);
+  font-size: var(--text-sm);
+}
+.risk-note .icon {
+  flex: none;
+  margin-top: 2px;
+}

@@ -13,7 +13,7 @@ from ..dependencies import (
 )
 from ..dependencies_graph import would_cycle
 from ..forecast import build_forecast
-from ..insights import build_burndown, build_signals
+from ..insights import build_burndown, build_signals, story_risks
 from ..memory import event
 from ..models import (
     AssignmentPlan,
@@ -30,6 +30,7 @@ from ..models import (
     Member,
     MemberUpdate,
     PlanApply,
+    Project,
     ProjectHistory,
     Sprint,
     SprintClose,
@@ -301,6 +302,7 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
             store.get_project_issues(project),
             # The project's logs, not the sprint's: the rate the planner used.
             hours_per_point(store.get_project_work_logs(project)),
+            _risks(project, issues),
         ),
         ai_summary=(
             f"The team completed {completed_points} of {sprint.committed_story_points} "
@@ -342,12 +344,25 @@ def list_project_sprint_issues(
 ) -> list[IssueWithComments]:
     """The sprint's stories, each with how many comments it has, which is what
     the board shows so a question on a story is seen without opening it."""
-    require_project_sprint(project_id, sprint_id, user)
+    project, _ = require_project_sprint(project_id, sprint_id, user)
     issues = store.get_sprint_issues(sprint_id)
     said = Counter(comment.issue_id for comment in store.get_comments_on([i.id for i in issues]))
+    risks = _risks(project, issues)
     return [
-        IssueWithComments(**issue.model_dump(), comment_count=said[issue.id]) for issue in issues
+        IssueWithComments(
+            **issue.model_dump(), comment_count=said[issue.id], risk=risks.get(issue.id)
+        )
+        for issue in issues
     ]
+
+
+def _risks(project: Project, issues: list[Issue]) -> dict[UUID, str]:
+    """Which of these stories have run long, judged by this team's own pace."""
+    daily = {
+        member.id: member.capacity_hours_per_day for member in store.get_project_members(project)
+    }
+    rate = hours_per_point(store.get_project_work_logs(project))
+    return story_risks(issues, daily, rate, project_today(project))
 
 
 
@@ -408,6 +423,8 @@ def create_project_issue(
         _check_blockers(project_id, issue.id, issue.blocked_by)
     if issue.status is WorkStatus.DONE:
         issue.completed_on = project_today(project)
+    if issue.status is WorkStatus.IN_PROGRESS:
+        issue.started_on = project_today(project)
     store.record(
         project_id,
         user,
@@ -478,6 +495,12 @@ def update_project_issue(
         issue.completed_on = project_today(project)
     elif issue.status is not WorkStatus.DONE:
         issue.completed_on = None
+    # When work started, which is what says a story has run long. Kept through
+    # done; back to "to do" means it stopped, so the clock starts again.
+    if issue.status is WorkStatus.IN_PROGRESS and issue.started_on is None:
+        issue.started_on = project_today(project)
+    elif issue.status is WorkStatus.TODO:
+        issue.started_on = None
     return store.save_issue(issue)
 
 
