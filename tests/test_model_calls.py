@@ -167,8 +167,21 @@ def test_a_local_model_is_asked_plainly_and_capped() -> None:
 
 
 def test_the_local_model_falls_back_rather_than_raising() -> None:
+    # A stand-in for mlx_lm, which exists only on a Mac that installed it --
+    # patching the real one made this test pass there and fail everywhere else.
+    broken = SimpleNamespace(load=MagicMock(side_effect=RuntimeError('no weights here')))
     with (
         patch.object(model.settings, 'model_provider', 'local'),
-        patch('mlx_lm.load', side_effect=RuntimeError('no weights here')),
+        patch.object(model, '_local', ()),
+        patch.dict('sys.modules', {'mlx_lm': broken, 'mlx_lm.sample_utils': SimpleNamespace()}),
+    ):
+        assert model.ask('system', 'prompt') is None
+
+
+def test_the_local_model_not_installed_falls_back_rather_than_raising() -> None:
+    # Which is the case on Linux, in Docker, and on any machine without MLX.
+    with (
+        patch.object(model.settings, 'model_provider', 'local'),
+        patch.dict('sys.modules', {'mlx_lm': None}),
     ):
         assert model.ask('system', 'prompt') is None
