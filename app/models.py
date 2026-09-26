@@ -175,11 +175,28 @@ class EpicUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=1000)
 
 
+class EpicSprint(BaseModel):
+    """An epic's share of one sprint, for its timeline."""
+
+    sprint_id: UUID
+    name: str
+    start_date: date
+    end_date: date
+    points: int
+    done_points: int
+
+
 class EpicProgress(Epic):
     stories: int
     done_stories: int
     points: int
     done_points: int
+    sprints: list[EpicSprint] = Field(default_factory=list)
+    # When its last open story is likely done, taking the open work in the order
+    # the team will reach it -- the running sprints, then the backlog as ranked
+    # -- at the team's usual pace. None when that cannot honestly be said.
+    finish_if_typical: date | None = None
+    forecast_note: str = ""
 
 
 class UserCreate(BaseModel):

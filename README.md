@@ -110,7 +110,10 @@ itself against who is actually available.
 - Group stories into **epics** (`.../epics`): the backlog lists each with how
   many of its stories and points are done, across the sprint and the backlog,
   and picking one narrows the board and the backlog to it. Deleting an epic
-  keeps its stories. **Labels** are free tags, kept trimmed, lower-case and once
+  keeps its stories. A timeline draws each epic from the sprints its stories
+  were in to when it is likely done: the open work taken in the order the team
+  will reach it -- the running sprint, then the backlog as ranked -- at the
+  team's usual pace. **Labels** are free tags, kept trimmed, lower-case and once
   each, up to ten a story; the board filters by them too.
 - See a teammate's changes as they happen. Every open page keeps a stream on its
   project (`GET .../events`); a change announces only "changed", and each page

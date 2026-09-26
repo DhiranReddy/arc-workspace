@@ -85,3 +85,33 @@ def test_the_assistant_is_told_about_epics_and_labels() -> None:
 
     assert '- Payments: 0 of 1 stories done, 0 of 5 pts; still open: ' in prompt
     assert 'epic Payments · labels ios' in prompt
+
+
+def test_an_epic_is_forecast_from_where_its_last_story_sits_in_the_queue() -> None:
+    from datetime import date, timedelta
+
+    from tests.test_sprint_lifecycle import make_issue, make_sprint
+
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    today = date.today()
+    # A closed fortnight that delivered 10 points: the team's pace.
+    old = make_sprint(client, ada, project, 'S1', (today - timedelta(days=20)).isoformat(),
+                      (today - timedelta(days=7)).isoformat())
+    make_issue(client, ada, project, old, 'Done before', 10, status='done')
+    client.post(f"{base}/sprints/{old['id']}/close", headers=ada, json={})
+    epic = client.post(f'{base}/epics', headers=ada, json={'name': 'Payments'}).json()
+    other = client.post(f'{base}/epics', headers=ada, json={'name': 'Search'}).json()
+    for title, points, which in (('Ahead', 10, other), ('Cards', 5, epic), ('Behind', 8, other)):
+        client.post(f'{base}/issues', headers=ada, json={
+            'title': title, 'story_points': points, 'epic_id': which['id'],
+        })
+
+    shown = {e['name']: e for e in client.get(f'{base}/epics', headers=ada).json()}
+
+    # 15 points to get through Payments at 10 a sprint of 14 days: 21 days.
+    assert shown['Payments']['finish_if_typical'] == (today + timedelta(days=21)).isoformat()
+    assert shown['Search']['finish_if_typical'] == (today + timedelta(days=32)).isoformat()
+    assert 'after 15 points' in shown['Payments']['forecast_note']
+    assert [s['name'] for s in shown['Payments']['sprints']] == []  # all in the backlog

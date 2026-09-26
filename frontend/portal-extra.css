@@ -3025,3 +3025,71 @@ button.backlog-title:hover strong {
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* The epic timeline. */
+.epic-timeline {
+  display: grid;
+  gap: var(--s2);
+  margin: 0 0 var(--s4);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--border);
+}
+.timeline-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 180px) minmax(0, 1fr) minmax(110px, auto);
+  align-items: center;
+  gap: var(--s3);
+}
+.timeline-row small {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.timeline-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.timeline-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+}
+.timeline-track .worked {
+  background: var(--accent);
+}
+.timeline-track .ahead {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 55%, transparent) 0 6px,
+    transparent 6px 10px
+  );
+}
+.timeline-track .today {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--text);
+}
+.timeline-key {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+@media (max-width: 640px) {
+  .timeline-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .timeline-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .timeline-key span:nth-child(2) {
+    display: none;
+  }
+}

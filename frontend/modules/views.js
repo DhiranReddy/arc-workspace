@@ -1556,6 +1556,53 @@ const tidyPanel = () => {
   </section>`;
 };
 
+const shortDate = (day) =>
+  new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+/**
+ * Each epic across time: solid where its stories have been worked on, dashed
+ * from today to when it is likely done, with today marked. Drawn from the
+ * server's sprint dates and forecast; nothing is worked out here.
+ */
+const epicTimeline = () => {
+  const today = localDay();
+  const rows = state.epics
+    .map((epic) => {
+      const sprints = epic.sprints || [];
+      const start = sprints[0]?.start_date || (epic.finish_if_typical ? today : null);
+      const worked = sprints.length ? sprints[sprints.length - 1].end_date : null;
+      // Finished, or with no forecast: its bar stops at today, not at its sprint's end.
+      const end = epic.finish_if_typical || (worked && worked > today ? today : worked);
+      return start && end ? { epic, start, worked, end } : null;
+    })
+    .filter(Boolean);
+  if (!rows.length) return '';
+  const days = (day) => new Date(`${day}T00:00:00`).getTime() / 86400000;
+  const first = Math.min(days(today), ...rows.map((row) => days(row.start)));
+  const last = Math.max(days(today) + 7, ...rows.map((row) => days(row.end)));
+  const at = (day) => ((days(day) - first) / (last - first)) * 100;
+  const span = (from, to, kind) =>
+    `<i class="${kind}" style="left:${at(from).toFixed(2)}%;width:${Math.max(0.8, at(to) - at(from)).toFixed(2)}%"></i>`;
+  return `<div class="epic-timeline" aria-label="Epic timeline">
+    ${rows
+      .map(({ epic, start, worked, end }) => {
+        const doneToday = worked && worked < today ? worked : today;
+        const finish = epic.finish_if_typical;
+        return `<div class="timeline-row">
+        <span class="timeline-name">${epicChip(epic)}</span>
+        <div class="timeline-track" title="${html(epic.forecast_note || '')}">
+          ${span(start, finish ? (doneToday < start ? start : doneToday) : end, 'worked')}
+          ${finish ? span(doneToday < start ? start : doneToday, finish, 'ahead') : ''}
+          <b class="today" style="left:${at(today).toFixed(2)}%"></b>
+        </div>
+        <small>${finish ? `Likely done ${html(shortDate(finish))}` : html(epic.forecast_note || '')}</small>
+      </div>`;
+      })
+      .join('')}
+    <p class="timeline-key"><span>${html(shortDate(localDay(new Date(first * 86400000))))}</span><span>Today is the line. Dashed: still to do, at the team’s usual pace.</span><span>${html(shortDate(localDay(new Date(last * 86400000))))}</span></p>
+  </div>`;
+};
+
 /** Epics, with how far each has got. Picking one narrows the board and the backlog to it. */
 const epicsPanel = () => {
   const rows = state.epics
@@ -1572,6 +1619,7 @@ const epicsPanel = () => {
   return `<section class="panel epics">
     <div class="panel-head"><div><h2>Epics</h2><p>${rows ? 'Larger pieces of work, counted across the sprint and the backlog. Pick one to see only its stories.' : 'Group stories into larger pieces of work, and see how far each has got.'}</p></div></div>
     ${rows ? `<ul class="epic-list">${rows}</ul>` : ''}
+    ${epicTimeline()}
     <form class="epic-form" id="epic-form"><input name="name" maxlength="80" placeholder="New epic, e.g. Payments" aria-label="New epic name" required /><button class="button" type="submit">+ Add epic</button></form>
   </section>`;
 };

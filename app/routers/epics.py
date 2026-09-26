@@ -1,11 +1,13 @@
 """Epics: larger pieces of work that several stories deliver between them."""
 
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import current_user, require_project_member
-from ..models import Epic, EpicCreate, EpicProgress, EpicUpdate, WorkStatus
+from ..dependencies import current_user, project_today, require_project_member
+from ..forecast import build_forecast
+from ..models import Epic, EpicCreate, EpicProgress, EpicSprint, EpicUpdate, WorkStatus
 from ..store import store
 
 router = APIRouter(tags=["epics"])
@@ -32,13 +34,61 @@ def _project_epic(project_id: UUID, epic_id: UUID, user: dict[str, str]) -> Epic
 def list_epics(
     project_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> list[EpicProgress]:
-    """Every epic, oldest first, with how far its stories have got."""
+    """Every epic, oldest first, with how far its stories have got, the sprints
+    they were in, and when it is likely to be finished."""
     project = require_project_member(project_id, user)
     issues = store.get_project_issues(project)
+    sprints = sorted(store.get_project_sprints(project_id), key=lambda s: s.start_date)
+    today = project_today(project)
+    lengths = [(s.end_date - s.start_date).days + 1 for s in sprints if s.closed_at] or [
+        (s.end_date - s.start_date).days + 1 for s in sprints
+    ]
+    days_per_sprint = round(sum(lengths) / len(lengths)) if lengths else 14
+    pace = build_forecast(sprints, issues, today, horizon_days=days_per_sprint)
+    # The open work in the order the team will reach it: the sprints still
+    # running, earliest first, then the backlog as it is ranked.
+    order = {s.id: index for index, s in enumerate(sprints) if not s.closed_at}
+    queue = sorted(
+        (
+            i
+            for i in issues
+            if i.status is not WorkStatus.DONE and (i.sprint_id in order or not i.sprint_id)
+        ),
+        key=lambda i: (0, order[i.sprint_id], i.order) if i.sprint_id else (1, 0, i.order),
+    )
+    ahead, through = 0, {}
+    for issue in queue:
+        ahead += issue.story_points
+        if issue.epic_id:
+            through[issue.epic_id] = ahead  # the last of its stories wins
+
     shown = []
     for epic in sorted(store.get_project_epics(project_id), key=lambda e: e.created_at):
         mine = [issue for issue in issues if issue.epic_id == epic.id]
         done = [issue for issue in mine if issue.status is WorkStatus.DONE]
+        finish, note = None, ""
+        if not mine:
+            note = "No stories yet."
+        elif len(done) == len(mine):
+            note = "Done."
+        elif epic.id not in through:
+            note = "Its open stories are in closed sprints."
+        elif not pace.average_velocity:
+            note = "Needs a finished sprint that delivered something to go on."
+        else:
+            sprints_needed = through[epic.id] / pace.average_velocity
+            finish = today + timedelta(days=round(sprints_needed * days_per_sprint))
+            unsized = sum(1 for i in mine if i.status is not WorkStatus.DONE and not i.story_points)
+            note = (
+                f"At {pace.average_velocity:g} points a sprint, after {through[epic.id]} "
+                "points of work ahead of it and in it"
+                + (
+                    f"; {unsized} of its stories {'has' if unsized == 1 else 'have'} no estimate"
+                    if unsized
+                    else ""
+                )
+                + "."
+            )
         shown.append(
             EpicProgress(
                 **epic.model_dump(),
@@ -46,6 +96,20 @@ def list_epics(
                 done_stories=len(done),
                 points=sum(issue.story_points for issue in mine),
                 done_points=sum(issue.story_points for issue in done),
+                sprints=[
+                    EpicSprint(
+                        sprint_id=sprint.id,
+                        name=sprint.name,
+                        start_date=sprint.start_date,
+                        end_date=sprint.end_date,
+                        points=sum(i.story_points for i in mine if i.sprint_id == sprint.id),
+                        done_points=sum(i.story_points for i in done if i.sprint_id == sprint.id),
+                    )
+                    for sprint in sprints
+                    if any(i.sprint_id == sprint.id for i in mine)
+                ],
+                finish_if_typical=finish,
+                forecast_note=note,
             )
         )
     return shown
