@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -47,6 +48,10 @@ async def lifespan(_: FastAPI):
     if ticker:
         ticker.cancel()
 
+
+# Browsers want a manifest served as one; Python's table does not know the
+# extension and would call it text/plain.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")

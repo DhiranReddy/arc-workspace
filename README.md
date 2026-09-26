@@ -509,6 +509,13 @@ Every change still re-reads all of it rather than only what that change could
 have touched. At this size the difference is a few kilobytes, and a missed
 dependency in that bookkeeping is a screen that quietly shows stale numbers.
 
+## As an app on your computer
+
+**Install it from the browser** -- nothing to download. Chrome and Edge show an
+install button in the address bar; Safari has File → Add to Dock. It opens in
+its own window with its own icon, and talks to the same team server as the web
+version.
+
 ## Deploy
 
 A team server is one command: the app, MongoDB behind it, and a nightly backup.
