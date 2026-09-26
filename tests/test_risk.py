@@ -36,7 +36,7 @@ def test_a_story_is_flagged_once_it_runs_half_as_long_again_as_its_size_takes() 
 
     assert four_in == {}
     assert five_in == {
-        story.id: 'In progress 5 working days; a 3-point story takes this team about 3.'
+        story.id: 'In progress 5 working days; a 3-point story usually takes this team about 3.'
     }
 
 

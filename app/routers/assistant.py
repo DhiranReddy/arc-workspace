@@ -26,8 +26,11 @@ from ..models import (
     BacklogReview,
     Digest,
     Issue,
+    MeetingNotes,
     Project,
     Retrospective,
+    StakeholderUpdate,
+    StoriesFromNotes,
     StoryDraft,
     StoryIdea,
     StorySplit,
@@ -41,6 +44,8 @@ from ..writer import (
     retrospective,
     review_backlog,
     split_story,
+    stakeholder_update,
+    stories_from_notes,
     summarise_thread,
 )
 
@@ -151,3 +156,22 @@ def estimate_the_backlog(
     """Proposed points for up to twenty unestimated backlog stories, judged
     against the team's own. Nothing is saved: a person accepts them."""
     return estimate_backlog(_member(project_id, user))
+
+
+@router.post("/projects/{project_id}/stories/from-notes", response_model=StoriesFromNotes)
+def stories_from_meeting_notes(
+    project_id: UUID, payload: MeetingNotes, user: dict[str, str] = Depends(current_user)
+) -> StoriesFromNotes:
+    """The work a meeting's notes ask for, as draft stories. Nothing is saved:
+    a person ticks the ones to add."""
+    return stories_from_notes(_member(project_id, user), payload.notes)
+
+
+@router.post("/projects/{project_id}/stakeholder-update", response_model=StakeholderUpdate)
+def write_stakeholder_update(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> StakeholderUpdate:
+    """The week, written for people outside the team, to edit and send. Nothing
+    is sent from here."""
+    project = _member(project_id, user)
+    return stakeholder_update(project, project_today(project))

@@ -3093,3 +3093,68 @@ button.backlog-title:hover strong {
     display: none;
   }
 }
+
+/* Stakeholder update and stories from notes. */
+.update-form {
+  display: grid;
+  gap: var(--s3);
+}
+.update-form label {
+  display: grid;
+  gap: var(--s1);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 550;
+}
+.update-form input,
+.update-form textarea {
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.update-facts summary {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.update-facts ul {
+  margin: var(--s2) 0 0;
+  padding-left: 1.2em;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.draft-list {
+  display: grid;
+  gap: var(--s3);
+  margin: 0 0 var(--s3);
+  padding: 0;
+  list-style: none;
+}
+.draft-list > li {
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--border);
+}
+.draft-list .check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.draft-list .figure {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.draft-list p,
+.draft-checks {
+  margin: var(--s1) 0 0 26px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.draft-checks {
+  padding-left: 1.1em;
+}

@@ -7,7 +7,7 @@ only writes, what it writes is checked, and without one the facts still come.
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import model
 from .assistant import GUESSED_PRONOUN
@@ -23,6 +23,8 @@ from .models import (
     Project,
     Retrospective,
     Sprint,
+    StakeholderUpdate,
+    StoriesFromNotes,
     StoryDraft,
     StoryRef,
     StorySplit,
@@ -428,4 +430,155 @@ def estimate_backlog(project: Project) -> BacklogEstimates:
         estimates=estimates,
         generated_by=model.name(),
         note="" if estimates else "No usable estimates came back. Try again, or estimate by hand.",
+    )
+
+
+NOTES_SYSTEM = f"""You turn a team's meeting notes into backlog stories. Only work the notes say
+should be done -- not discussion, not decisions that need no work, not work already
+finished. For each story: title (short and plain), description (who needs it and why,
+two sentences at most), acceptance (up to five testable lines), points (1, 2, 3, 5, 8
+or 13, or 0 if the notes give no idea of size) and type (story, bug, task or feature).
+At most ten stories. If the notes ask for no work, return none.
+{DATA}
+Reply with JSON only: {{"stories": [{{"title": "...", "description": "...",
+"acceptance": ["..."], "points": 3, "type": "story"}}]}}"""
+
+UPDATE_SYSTEM = f"""You write a short weekly update on a software team's work for people outside
+the team -- managers, sales, support. Plain words, no jargon, no story keys, no points
+or velocity. Say what was finished and why it matters to them, what is coming next,
+and anything at risk with what is being done about it. Say only what the facts say;
+never blame or rank people, and use names rather than guessed pronouns. Four short
+paragraphs at most, then sign off as the team. Plain text, no Markdown.
+{DATA}
+Reply with JSON only: {{"subject": "...", "body": "..."}}"""
+
+
+def stories_from_notes(project: Project, notes: str) -> StoriesFromNotes:
+    """Stories the notes ask for, for a person to tick before any is added. The
+    backlog's own stories are left out, so the same meeting twice adds nothing."""
+    if not model.available():
+        return StoriesFromNotes(
+            stories=[],
+            generated_by="rules",
+            note="Turning notes into stories needs a model: it has to read them.",
+        )
+    data = _json(model.ask(NOTES_SYSTEM, f"Notes:\n{notes.strip()}", max_tokens=1500)) or {}
+    have = {
+        issue.id: _words(issue.title)
+        for issue in store.get_project_issues(project)
+        if issue.status is not WorkStatus.DONE
+    }
+    titles = {issue.id: issue for issue in store.get_project_issues(project)}
+    stories, already = [], []
+    for item in (data.get("stories") or [])[:10]:
+        if not isinstance(item, dict) or not str(item.get("title", "")).strip():
+            continue
+        title = str(item["title"]).strip()[:200]
+        words = _words(title)
+        match = next(
+            (
+                issue_id
+                for issue_id, theirs in have.items()
+                if words and len(words & theirs) / len(words | theirs) >= 0.6
+            ),
+            None,
+        )
+        if match:
+            already.append(_ref(project, titles[match]).label)
+            continue
+        try:
+            kind = IssueType(str(item.get("type", "story")).lower())
+        except ValueError:
+            kind = IssueType.STORY
+        stories.append(
+            StoryDraft(
+                title=title,
+                description=str(item.get("description", "")).strip()[:3000],
+                acceptance=_lines(item.get("acceptance"), 5),
+                story_points=_points(item.get("points")),
+                issue_type=kind,
+                generated_by=model.name(),
+            )
+        )
+    return StoriesFromNotes(
+        stories=stories,
+        already=already,
+        generated_by=model.name(),
+        note="" if stories or already else "The notes did not ask for any work.",
+    )
+
+
+def stakeholder_update(project: Project, today) -> StakeholderUpdate:
+    """The week, for people outside the team. The facts are gathered here; the
+    model only puts them into words, and without one they are the update."""
+    from .assistant import current_sprint
+    from .routers.epics import epic_progress
+
+    week_ago = today - timedelta(days=7)
+    issues = store.get_project_issues(project)
+    facts = []
+    sprint = current_sprint(project, today)
+    if sprint:
+        mine = [i for i in issues if i.sprint_id == sprint.id]
+        done = sum(i.story_points for i in mine if i.status is WorkStatus.DONE)
+        committed = sprint.committed_story_points
+        days = (sprint.end_date - sprint.start_date).days + 1
+        gone = min(days, max(0, (today - sprint.start_date).days + 1))
+        facts.append(
+            f"{sprint.name}" + (f' ("{sprint.goal}")' if sprint.goal else "")
+            + f" is {round(gone / days * 100)}% of the way through its time and "
+            f"{round(done / committed * 100) if committed else 0}% through its work; "
+            f"it ends {sprint.end_date:%A %d %B}."
+        )
+        members = {m.id: m for m in store.get_project_members(project)}
+        risks = story_risks(
+            mine,
+            {m.id: m.capacity_hours_per_day for m in members.values()},
+            hours_per_point(store.get_project_work_logs(project)),
+            today,
+        )
+        # Said without points: they mean nothing to the people this is for.
+        for issue_id in risks:
+            issue = next(i for i in mine if i.id == issue_id)
+            facts.append(
+                f"At risk: {issue.title} is taking longer than work of its size usually does."
+            )
+    finished = [i for i in issues if i.completed_on and i.completed_on > week_ago]
+    if finished:
+        facts.append("Finished this week: " + "; ".join(i.title for i in finished[:12]) + ".")
+    else:
+        facts.append("Nothing was finished this week.")
+    for epic in epic_progress(project):
+        if epic.finish_if_typical:
+            facts.append(
+                f"{epic.name}: {epic.done_stories} of {epic.stories} parts done, "
+                f"likely finished around {epic.finish_if_typical:%d %B}."
+            )
+        elif epic.stories and epic.done_stories == epic.stories:
+            facts.append(f"{epic.name}: finished.")
+    upcoming = [
+        i for i in sorted(store.get_backlog(project.id), key=lambda i: i.order)
+    ][:5]
+    if upcoming:
+        facts.append("Next up: " + "; ".join(i.title for i in upcoming) + ".")
+
+    subject = f"{project.name}: the week to {today:%d %B}"
+    data = _json(
+        model.ask(UPDATE_SYSTEM, "Facts:\n" + "\n".join(f"- {f}" for f in facts), max_tokens=900)
+    )
+    body = str(data.get("body", "")).strip() if data else ""
+    if body:
+        return StakeholderUpdate(
+            subject=str(data.get("subject", "")).strip()[:150] or subject,
+            body=body[:5000],
+            facts=facts,
+            generated_by=model.name(),
+        )
+    return StakeholderUpdate(
+        subject=subject,
+        body="Hello,\n\nHere is where the team's work stands.\n\n"
+        + "\n".join(f"- {fact}" for fact in facts)
+        + "\n\nThe team",
+        facts=facts,
+        generated_by="rules",
     )

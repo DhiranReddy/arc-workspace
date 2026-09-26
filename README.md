@@ -450,6 +450,15 @@ marks model-written text with a spark.
   decisions it reached (`POST .../issues/{id}/comments/summary`). On a project
   you were away from, what others did since you last looked
   (`GET .../digest?since=`), never what you did yourself.
+- **Stories from meeting notes** (`POST .../stories/from-notes`): paste the
+  notes, get the work they ask for as draft stories -- decisions and
+  discussion left out, anything the backlog already has named rather than
+  repeated -- and add the ticked ones, their criteria as checklists.
+- **Stakeholder update** (`POST .../stakeholder-update`): the week for people
+  outside the team, in plain words -- finished, coming next, at risk, when each
+  epic is likely done -- written from facts gathered here and shown beside
+  it. Edit it, then copy it or open it in your own email; the product sends
+  nothing.
 - **Running long.** A story in progress well past what its size usually takes
   this team -- judged by its own hours per point and the owner's daily hours --
   is flagged on its card, with why in its panel, and raised as a signal.

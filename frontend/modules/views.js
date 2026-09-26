@@ -346,11 +346,11 @@ export const stats = () => {
 export const overview = () => {
   const sprint = activeSprint();
   const action = state.sprints.length
-    ? '<button class="button dark" id="log-work">Log work <span>↗</span></button>'
+    ? `<button class="button ai-outline" id="write-update">${spark(13)}Stakeholder update</button><button class="button dark" id="log-work">Log work <span>↗</span></button>`
     : '<button class="button dark" id="new-sprint">Create first sprint <span>↗</span></button>';
   // What the sprint needs first -- the summary and what to look at -- then the
   // numbers behind it. The summary sat at the foot of the page before.
-  return `${onboarding()}${head('Overview', html(sprint.name), sprintRange(sprint), action)}${digestPanel()}${insightPanel()}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${state.activities.length ? activityPanel() : '<div></div>'}</div>${teamPanel()}${state.sprints.length ? sprintPanel() : ''}`;
+  return `${onboarding()}${head('Overview', html(sprint.name), sprintRange(sprint), action)}${updatePanel()}${digestPanel()}${insightPanel()}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${state.activities.length ? activityPanel() : '<div></div>'}</div>${teamPanel()}${state.sprints.length ? sprintPanel() : ''}`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
@@ -1603,6 +1603,53 @@ const epicTimeline = () => {
   </div>`;
 };
 
+/** The week, written for people outside the team: edited here, sent from the reader's own email. */
+const updatePanel = () => {
+  const update = state.update;
+  if (!update) return '';
+  const thinking =
+    '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>';
+  const byModel = update.data && update.data.generated_by !== 'rules';
+  return `<section class="panel update${byModel ? ' ai' : ''}">
+    <div class="panel-head"><div><p class="eyebrow">${spark()}Stakeholder update</p><h2>The week, for people outside the team</h2></div><button type="button" class="drawer-close" id="update-close" aria-label="Close">✕</button></div>
+    ${
+      update.loading || !update.data
+        ? thinking
+        : `<div class="update-form">
+      <label>Subject<input id="update-subject" value="${html(update.data.subject)}" /></label>
+      <label>Message<textarea id="update-body" rows="12">${html(update.data.body)}</textarea></label>
+      <details class="update-facts"><summary>What it was written from</summary><ul>${update.data.facts.map((fact) => `<li>${html(fact)}</li>`).join('')}</ul></details>
+      <div class="plan-actions"><button type="button" class="button dark" id="update-email">Open in email</button><button type="button" class="button" id="update-copy">Copy</button><span class="spacer">${byModel ? `Written by ${html(update.data.generated_by)}. Read it before it goes.` : 'From the workspace’s facts. Add a word of your own.'}</span></div>
+    </div>`
+    }
+  </section>`;
+};
+
+/** Stories a meeting's notes asked for, ticked to be added to the backlog. */
+const notesPanel = () => {
+  const drafts = state.fromNotes?.data;
+  if (!drafts) return '';
+  return `<section class="panel from-notes ai">
+    <div class="panel-head"><div><p class="eyebrow">${spark()}From meeting notes</p><h2>${drafts.stories.length} ${drafts.stories.length === 1 ? 'story' : 'stories'} the notes ask for</h2></div><button type="button" class="drawer-close" id="notes-close" aria-label="Close">✕</button></div>
+    ${drafts.note ? `<p class="muted-note">${html(drafts.note)}</p>` : ''}
+    ${
+      drafts.stories.length
+        ? `<ul class="draft-list">${drafts.stories
+            .map(
+              (story, index) => `<li>
+          <label class="check"><input type="checkbox" data-draft="${index}" checked /> <b>${html(story.title)}</b><span class="figure">${story.story_points ? `${story.story_points} pts` : '—'} · ${html(story.issue_type)}</span></label>
+          ${story.description ? `<p>${html(story.description)}</p>` : ''}
+          ${story.acceptance.length ? `<ul class="draft-checks">${story.acceptance.map((line) => `<li>${html(line)}</li>`).join('')}</ul>` : ''}
+        </li>`,
+            )
+            .join('')}</ul>
+      <div class="plan-actions"><button type="button" class="button dark" id="notes-add">Add the ticked stories to the backlog</button><span class="spacer">Written by ${html(drafts.generated_by)}</span></div>`
+        : ''
+    }
+    ${drafts.already.length ? `<p class="muted-note">Already in the backlog, so left out: ${drafts.already.map(html).join('; ')}.</p>` : ''}
+  </section>`;
+};
+
 /** Epics, with how far each has got. Picking one narrows the board and the backlog to it. */
 const epicsPanel = () => {
   const rows = state.epics
@@ -1675,8 +1722,9 @@ export const backlog = () => {
     shown < total
       ? `<div class="plan-actions"><button class="button" id="backlog-more">Show ${Math.min(BACKLOG_PAGE, total - shown)} more</button><span class="spacer">${total - shown} not shown</span></div>`
       : '';
-  return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button" id="new-backlog-issue">+ Add story</button>${state.backlog.length && !state.tidy ? `<button class="button ai-outline" id="tidy-backlog">${spark(13)}Tidy up</button>` : ''}${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
+  return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button" id="new-backlog-issue">+ Add story</button><button class="button ai-outline" id="stories-from-notes">${spark(13)}From notes</button>${state.backlog.length && !state.tidy ? `<button class="button ai-outline" id="tidy-backlog">${spark(13)}Tidy up</button>` : ''}${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
     ${preview}
+    ${notesPanel()}
     ${tidyPanel()}
     ${epicsPanel()}
     ${

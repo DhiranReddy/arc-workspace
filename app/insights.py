@@ -93,9 +93,10 @@ def story_risks(
             per_day = daily_hours.get(issue.assignee_id) or 8.0
             expected = max(1, math.ceil(issue.story_points * rate / per_day))
             if spent > max(2, round(expected * 1.5)):
+                article = "an" if str(issue.story_points).startswith(("8", "11", "18")) else "a"
                 risks[issue.id] = (
-                    f"In progress {spent} working days; a {issue.story_points}-point story "
-                    f"takes this team about {expected}."
+                    f"In progress {spent} working days; {article} {issue.story_points}-point "
+                    f"story usually takes this team about {expected}."
                 )
         elif spent > 5:
             risks[issue.id] = f"In progress {spent} working days, with no estimate to judge by."

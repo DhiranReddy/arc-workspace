@@ -7,7 +7,15 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ..dependencies import current_user, project_today, require_project_member
 from ..forecast import build_forecast
-from ..models import Epic, EpicCreate, EpicProgress, EpicSprint, EpicUpdate, WorkStatus
+from ..models import (
+    Epic,
+    EpicCreate,
+    EpicProgress,
+    EpicSprint,
+    EpicUpdate,
+    Project,
+    WorkStatus,
+)
 from ..store import store
 
 router = APIRouter(tags=["epics"])
@@ -36,7 +44,11 @@ def list_epics(
 ) -> list[EpicProgress]:
     """Every epic, oldest first, with how far its stories have got, the sprints
     they were in, and when it is likely to be finished."""
-    project = require_project_member(project_id, user)
+    return epic_progress(require_project_member(project_id, user))
+
+
+def epic_progress(project: Project) -> list[EpicProgress]:
+    project_id = project.id
     issues = store.get_project_issues(project)
     sprints = sorted(store.get_project_sprints(project_id), key=lambda s: s.start_date)
     today = project_today(project)

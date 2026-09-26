@@ -648,6 +648,27 @@ const MODALS = {
       };
     },
   },
+  fromNotes: {
+    eyebrow: 'Backlog',
+    title: 'Stories from meeting notes',
+    blurb:
+      'Paste the notes. The work they ask for comes back as draft stories to tick; nothing is added until you do.',
+    submit: 'Read the notes',
+    fields: () =>
+      '<label>Notes<textarea name="notes" rows="10" required maxlength="20000" placeholder="Refinement, 26 Sept: support wants failed webhooks retried…"></textarea></label>',
+    run: async (data) => {
+      const drafts = await apiRequest(
+        `/projects/${state.project.id}/stories/from-notes`,
+        { method: 'POST', body: JSON.stringify({ notes: data.notes }) },
+        state.token,
+      );
+      state.fromNotes = { data: drafts };
+      state.view = 'backlog';
+      return drafts.stories.length
+        ? `${drafts.stories.length} draft ${drafts.stories.length === 1 ? 'story' : 'stories'} to look over.`
+        : drafts.note || 'Nothing to add.';
+    },
+  },
   closeSprint: {
     eyebrow: 'End of sprint',
     title: 'Close this sprint',
@@ -1195,6 +1216,49 @@ const bind = () => {
     state.tidy.estimates = null;
     commit();
     checkBacklog();
+  });
+  document
+    .querySelector('#stories-from-notes')
+    ?.addEventListener('click', () => modal('fromNotes'));
+  document.querySelector('#notes-close')?.addEventListener('click', () => {
+    state.fromNotes = null;
+    render();
+  });
+  document.querySelector('#notes-add')?.addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    const ticked = [...document.querySelectorAll('[data-draft]:checked')].map(
+      (box) => state.fromNotes.data.stories[Number(box.dataset.draft)],
+    );
+    // One at a time, so they arrive in the backlog in the order the notes gave them.
+    let added = 0;
+    for (const story of ticked) {
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/issues`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              title: story.title,
+              description: story.description,
+              story_points: story.story_points,
+              issue_type: story.issue_type,
+              checklist: story.acceptance.map((text) => ({ text })),
+            }),
+          },
+          state.token,
+        );
+        added += 1;
+      } catch {
+        /* Counted below. */
+      }
+    }
+    notify(
+      added === ticked.length
+        ? `${added} ${added === 1 ? 'story' : 'stories'} added to the backlog.`
+        : `${added} of ${ticked.length} added; the rest could not be.`,
+    );
+    state.fromNotes = null;
+    commit();
   });
   document.querySelectorAll('[data-to-sprint]').forEach((button) => {
     button.onclick = async () => {
@@ -2459,6 +2523,44 @@ const bind = () => {
     }
   });
   document.querySelector('#log-work')?.addEventListener('click', () => modal('work'));
+  document.querySelector('#write-update')?.addEventListener('click', async () => {
+    state.update = { loading: true };
+    render();
+    try {
+      const data = await apiRequest(
+        `/projects/${state.project.id}/stakeholder-update`,
+        { method: 'POST' },
+        state.token,
+      );
+      if (state.update) state.update = { data };
+    } catch (error) {
+      state.update = null;
+      notify(error.message || 'Could not write the update.');
+    }
+    render();
+  });
+  document.querySelector('#update-close')?.addEventListener('click', () => {
+    state.update = null;
+    render();
+  });
+  // Sent from the reader's own email, as edited here: the product sends nothing.
+  const updateText = () => ({
+    subject: document.querySelector('#update-subject').value,
+    body: document.querySelector('#update-body').value,
+  });
+  document.querySelector('#update-email')?.addEventListener('click', () => {
+    const { subject, body } = updateText();
+    window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  });
+  document.querySelector('#update-copy')?.addEventListener('click', async () => {
+    const { subject, body } = updateText();
+    try {
+      await navigator.clipboard.writeText(`${subject}\n\n${body}`);
+      notify('Copied.');
+    } catch {
+      notify('Could not copy. Select the text and copy it instead.');
+    }
+  });
   document.querySelector('#new-sprint')?.addEventListener('click', () => newSprint());
   document.querySelector('#prev-year')?.addEventListener('click', () => {
     state.year -= 1;

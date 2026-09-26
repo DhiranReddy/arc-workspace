@@ -1115,6 +1115,27 @@ class StorySplit(BaseModel):
     note: str = ""
 
 
+class MeetingNotes(BaseModel):
+    notes: str = Field(min_length=1, max_length=20000)
+
+
+class StoriesFromNotes(BaseModel):
+    stories: list[StoryDraft]
+    # Stories the notes described that the backlog already has, by label.
+    already: list[str] = Field(default_factory=list)
+    generated_by: str
+    note: str = ""
+
+
+class StakeholderUpdate(BaseModel):
+    """A week's news for people outside the team, to edit and send."""
+
+    subject: str
+    body: str
+    facts: list[str]
+    generated_by: str
+
+
 class Retrospective(BaseModel):
     """A sprint looked back on: the facts, always; the reading of them, with a model."""
 
