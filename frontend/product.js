@@ -89,6 +89,30 @@ const restoreTyped = (typed) => {
 // A sync repaints what the data says, keeping what is being typed.
 document.addEventListener(SYNCED, () => render({ keepTyped: true }));
 
+// A browser's errors reach the server's logs, a few a page at most: otherwise
+// a bug in one person's browser is heard of only if they think to say.
+let reported = 0;
+const reportError = (message, where) => {
+  if (reported >= 5 || !message) return;
+  reported += 1;
+  try {
+    navigator.sendBeacon?.(
+      '/client-errors',
+      new Blob([JSON.stringify({ message: String(message).slice(0, 500), where })], {
+        type: 'application/json',
+      }),
+    );
+  } catch {
+    /* Reporting must never be the next error. */
+  }
+};
+window.addEventListener('error', (event) =>
+  reportError(event.message, `${event.filename}:${event.lineno}:${event.colno}`),
+);
+window.addEventListener('unhandledrejection', (event) =>
+  reportError(event.reason?.stack || event.reason?.message || event.reason, 'promise'),
+);
+
 const render = ({ keepTyped = false } = {}) => {
   const captured = captureFocus();
   const typed = keepTyped ? typedFields() : [];

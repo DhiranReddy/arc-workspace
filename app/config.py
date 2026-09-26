@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # for tests, and for every worker but one if you would rather not rely on
     # the sent-once record to keep them from doubling up.
     scheduler_enabled: bool = True
+    # Where errors are reported: a Sentry DSN (pip install '.[observability]').
+    # Empty: they are logged, and only logged.
+    sentry_dsn: str = ""
+    # "json" writes one JSON object a line, for a log collector to read.
+    log_format: Literal["text", "json"] = "text"
+    # What is running, reported by /health and with every error: a git SHA or a tag.
+    app_version: str = "dev"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

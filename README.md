@@ -538,6 +538,20 @@ app, once a minute. Messages are claimed before they are sent, so several
 workers cannot double up; set it to `false` on all but one if you would rather
 not rely on that.
 
+### Knowing when it is unwell
+
+- `GET /health` answers 200 with the store in use and `APP_VERSION`, and 503
+  when MongoDB cannot be reached -- point an uptime check (UptimeRobot, Better
+  Stack, a load balancer) at it. The container's own health check uses it too.
+- `SENTRY_DSN` sends unhandled errors, and everything logged as an error, to
+  Sentry. The container installs `sentry-sdk`; elsewhere,
+  `pip install '.[observability]'`. Names, emails and what people wrote are
+  kept out of reports.
+- Errors in people's browsers are sent to `POST /client-errors` -- five a page
+  at most, twenty per address per ten minutes -- and logged, so they reach
+  Sentry too.
+- `LOG_FORMAT=json` writes one JSON object a line, for a log collector.
+
 ### First run
 
 A new workspace opens with a checklist of the six steps in the order they have

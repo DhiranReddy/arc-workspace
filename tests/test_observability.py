@@ -1,0 +1,64 @@
+"""Knowing when the server is unwell: health that looks, logs a collector reads,
+errors reported when there is somewhere to report them."""
+
+import json
+import logging
+import sys
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from app import observability
+from app.main import app
+from app.store import MongoStore
+
+
+def test_health_says_what_runs_and_fails_when_the_database_is_gone() -> None:
+    client = TestClient(app)
+    assert client.get('/health').json() == {
+        'status': 'ok', 'database': 'memory', 'version': 'dev',
+    }
+
+    down = MagicMock(spec=MongoStore)
+    down.client = MagicMock()
+    down.client.admin.command.side_effect = TimeoutError
+    with patch('app.main.store', down):
+        response = client.get('/health')
+
+    assert response.status_code == 503
+    assert response.json()['status'] == 'database unreachable'
+
+
+def test_a_browser_error_is_logged_and_a_flood_is_not(caplog) -> None:
+    client = TestClient(app)
+    report = {'message': 'x is undefined', 'where': 'product.js:12:4'}
+
+    with caplog.at_level(logging.ERROR):
+        first = client.post('/client-errors', content=json.dumps(report))
+    statuses = [client.post('/client-errors', content='oops').status_code for _ in range(25)]
+
+    assert first.status_code == 204
+    assert 'Browser error: x is undefined at product.js:12:4' in caplog.text
+    assert 429 in statuses
+
+
+def test_json_logs_are_one_object_a_line() -> None:
+    record = logging.LogRecord('app.x', logging.WARNING, __file__, 1, 'Half %s', ('done',), None)
+
+    line = json.loads(observability.JsonLines().format(record))
+
+    assert (line['level'], line['logger'], line['message']) == ('warning', 'app.x', 'Half done')
+    assert line['version'] == 'dev'
+
+
+def test_errors_go_to_sentry_only_when_asked_and_without_personal_data() -> None:
+    fake = SimpleNamespace(init=MagicMock())
+    with patch.object(observability.settings, 'sentry_dsn', ''):
+        assert observability.start_error_reports() is False
+    with patch.object(observability.settings, 'sentry_dsn', 'https://k@sentry.example/1'), \
+            patch.dict(sys.modules, {'sentry_sdk': fake}):
+        assert observability.start_error_reports() is True
+
+    options = fake.init.call_args.kwargs
+    assert options['send_default_pii'] is False and options['release'] == 'dev'

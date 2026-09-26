@@ -1,16 +1,18 @@
 import asyncio
+import json
 import logging
 import mimetypes
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import live
+from . import live, ratelimit
 from .config import FRONTEND, settings
 from .live import AnnounceChanges
+from .observability import start_error_reports, start_logging
 from .routers.account import router as account_router
 from .routers.assistant import router as assistant_router
 from .routers.attachments import router as attachments_router
@@ -22,14 +24,8 @@ from .routers.projects import router as projects_router
 from .routers.sprints import router as sprints_router
 from .store import MongoStore, store
 
-# Without a handler on the root logger, uvicorn drops everything this package
-# logs at INFO -- including the invitation and password-reset links the emailer
-# falls back to printing when SMTP is not configured. They were being written
-# into a void, which made local password recovery impossible.
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(levelname)s:     %(name)s - %(message)s",
-)
+start_logging()
+start_error_reports()
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +87,41 @@ def emailed_link():
     return FileResponse(FRONTEND / "index.html")
 
 
+@app.post("/client-errors", status_code=204)
+async def client_error(request: Request) -> None:
+    """An error in someone's browser, logged here -- and so sent on to Sentry
+    when that is set up -- because otherwise nobody hears of it. No sign-in: the
+    error may be that signing in broke. Limited per address, and trimmed."""
+    ratelimit.check(ratelimit.client_key(request, "client-errors"), limit=20, window_seconds=600)
+    body = (await request.body())[:4000].decode("utf-8", "replace")
+    try:
+        report = json.loads(body)
+    except ValueError:
+        report = {"message": body}
+    if not isinstance(report, dict):
+        report = {"message": str(report)}
+    logger.error(
+        "Browser error: %s at %s (%s)",
+        str(report.get("message", ""))[:500],
+        str(report.get("where", ""))[:300],
+        request.headers.get("user-agent", "")[:200],
+    )
+
+
 @app.get("/health")
-def health() -> dict[str, str]:
+def health(response: Response) -> dict[str, str]:
+    """What an uptime check or a load balancer asks. It asks the database too:
+    a server that cannot reach its data is not up, whatever its process says."""
+    status = "ok"
+    if isinstance(store, MongoStore):
+        try:
+            store.client.admin.command("ping")
+        except Exception:
+            status = "database unreachable"
+            response.status_code = 503
     # Reports the store that was actually built, not the one that was configured.
-    return {"status": "ok", "database": "mongodb" if isinstance(store, MongoStore) else "memory"}
+    return {
+        "status": status,
+        "database": "mongodb" if isinstance(store, MongoStore) else "memory",
+        "version": settings.app_version,
+    }
