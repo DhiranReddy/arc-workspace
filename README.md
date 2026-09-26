@@ -511,10 +511,14 @@ dependency in that bookkeeping is a screen that quietly shows stale numbers.
 
 ## As an app on your computer
 
-**Install it from the browser** -- nothing to download. Chrome and Edge show an
-install button in the address bar; Safari has File → Add to Dock. It opens in
-its own window with its own icon, and talks to the same team server as the web
-version.
+Two ways, both talking to the same team server as the web version:
+
+- **Install it from the browser** -- nothing to download. Chrome and Edge show
+  an install button in the address bar; Safari has File → Add to Dock. It
+  opens in its own window with its own icon.
+- **The desktop app** for macOS (`.dmg`) and Windows (`.exe`, `.msi`), about
+  3 MB. It asks once for your team's server, then opens the workspace there,
+  with system notifications and opening at login. See `desktop/README.md`.
 
 ## Deploy
 

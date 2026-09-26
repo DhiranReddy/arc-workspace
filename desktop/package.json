@@ -1,0 +1,13 @@
+{
+  "name": "ai-auto-scrum-desktop",
+  "private": true,
+  "description": "The desktop app: a window onto your team's AI Auto Scrum server.",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build",
+    "icons": "tauri icon icon.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The app's own page, which asks for the team's server. The server's pages get their own grant at run time -- notifications and nothing else -- once its address is known.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Auto Scrum</title>
+    <!--
+      The app's own page: which team server to open. Everything else the app
+      shows comes from that server. Kept to one file with no dependencies, in
+      the same look as the product it hands over to.
+    -->
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --surface: #ffffff;
+        --border: #e2e5ea;
+        --text: #16181d;
+        --text-2: #4a4f5a;
+        --text-3: #626875;
+        --accent: #4f46e5;
+        --accent-text: #ffffff;
+        --risk: #b42318;
+        color-scheme: light;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #111318;
+          --surface: #1a1d24;
+          --border: #2b303a;
+          --text: #eef0f4;
+          --text-2: #b8bdc8;
+          --text-3: #9aa1ae;
+          --accent: #8f88f4;
+          --accent-text: #0f1015;
+          --risk: #f97066;
+          color-scheme: dark;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        margin: 0;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          system-ui,
+          sans-serif;
+      }
+      main {
+        width: min(420px, 100%);
+        padding: 32px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--surface);
+        box-shadow:
+          0 1px 2px rgb(16 24 40 / 6%),
+          0 12px 32px rgb(16 24 40 / 8%);
+      }
+      .mark {
+        width: 44px;
+        height: 44px;
+        margin-bottom: 20px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0 0 20px;
+        color: var(--text-2);
+      }
+      label {
+        display: grid;
+        gap: 6px;
+        color: var(--text-2);
+        font-weight: 550;
+      }
+      input {
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+      }
+      input:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 16px;
+      }
+      button {
+        padding: 10px 16px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.primary {
+        border-color: transparent;
+        background: var(--accent);
+        color: var(--accent-text);
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .error {
+        min-height: 21px;
+        margin: 10px 0 0;
+        color: var(--risk);
+      }
+      .hint {
+        margin: 16px 0 0;
+        color: var(--text-3);
+        font-size: 13px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true">
+        <rect width="1024" height="1024" rx="232" fill="#4f46e5" />
+        <path
+          d="M300 772 512 252 724 772M392 602h240"
+          fill="none"
+          stroke="#fff"
+          stroke-width="96"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+
+      <section id="opening">
+        <h1>Opening your workspace…</h1>
+        <p id="opening-where"></p>
+      </section>
+
+      <section id="offline" hidden>
+        <h1>Can’t reach your team’s server</h1>
+        <p>
+          Nothing answers at <strong id="offline-where"></strong>. You may be offline, or the server
+          may be down.
+        </p>
+        <div class="actions">
+          <button class="primary" id="retry" type="button">Try again</button>
+          <button id="change" type="button">Use another server</button>
+        </div>
+      </section>
+
+      <form id="connect" hidden>
+        <h1>Connect to your team</h1>
+        <p>The address your team uses for AI Auto Scrum in a browser. Your lead can tell you.</p>
+        <label>
+          Server address
+          <input
+            id="address"
+            name="address"
+            required
+            autocomplete="url"
+            spellcheck="false"
+            placeholder="scrum.yourcompany.com"
+          />
+        </label>
+        <p class="error" id="error" role="alert"></p>
+        <div class="actions">
+          <button class="primary" id="go" type="submit">Connect</button>
+        </div>
+        <p class="hint">Running it on this computer? Use http://localhost:8000.</p>
+      </form>
+    </main>
+
+    <script>
+      const { invoke } = window.__TAURI__.core;
+      const show = (id) => {
+        for (const section of ['opening', 'offline', 'connect']) {
+          document.getElementById(section).hidden = section !== id;
+        }
+        if (id === 'connect') document.getElementById('address').focus();
+      };
+
+      // Launch: straight to the remembered server, unless it is unreachable
+      // or the Server menu asked to change it.
+      const open = async (saved) => {
+        document.getElementById('opening-where').textContent = saved;
+        show('opening');
+        if (await invoke('reachable_server', { address: saved })) {
+          location.replace(saved);
+        } else {
+          document.getElementById('offline-where').textContent = saved;
+          show('offline');
+        }
+      };
+
+      (async () => {
+        const saved = await invoke('saved_server');
+        document.getElementById('address').value = saved || '';
+        if (saved && !new URLSearchParams(location.search).has('change')) open(saved);
+        else show('connect');
+        document.getElementById('retry').onclick = () => open(saved);
+        document.getElementById('change').onclick = () => show('connect');
+      })();
+
+      document.getElementById('connect').onsubmit = async (event) => {
+        event.preventDefault();
+        const button = document.getElementById('go');
+        const error = document.getElementById('error');
+        error.textContent = '';
+        button.disabled = true;
+        button.textContent = 'Connecting…';
+        try {
+          const server = await invoke('connect', {
+            address: document.getElementById('address').value,
+          });
+          location.replace(server);
+        } catch (failure) {
+          error.textContent = String(failure);
+          button.disabled = false;
+          button.textContent = 'Connect';
+        }
+      };
+    </script>
+  </body>
+</html>
