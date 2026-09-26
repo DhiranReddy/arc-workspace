@@ -123,7 +123,7 @@ test('several edits at once are sent together', async () => {
   await settle();
 
   expect(patched()).toEqual([
-    { description: 'Rewritten', status: 'in_progress', expected_version: 3 },
+    { description: 'Rewritten', column: 'in_progress', expected_version: 3 },
   ]);
 });
 

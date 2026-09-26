@@ -475,6 +475,13 @@ def update_project_issue(
         _check_blockers(project_id, issue.id, fields["blocked_by"] or [])
     if "labels" in fields:
         fields["labels"] = fields["labels"] or []
+    if fields.get("column") is not None:
+        column = next((c for c in project.columns if c.id == fields["column"]), None)
+        if column is None:
+            raise HTTPException(status_code=400, detail="That column is not on this board")
+        fields["status"] = column.status
+    elif "status" in fields:
+        fields["column"] = None  # the first column of its new state
     check_epic(project_id, fields.get("epic_id"))
     moved_to = _check_move(project_id, issue, fields, user)
     was_done = issue.status is WorkStatus.DONE

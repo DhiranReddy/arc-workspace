@@ -765,11 +765,56 @@ export const team = () => {
     ${settings}`;
 };
 
-const COLUMNS = [
+const STATES = [
   ['todo', 'To do'],
   ['in_progress', 'In progress'],
   ['done', 'Done'],
 ];
+
+/**
+ * The board's columns, in state order: every "to do" column before every "in
+ * progress" one, so a column added later lands where its state says.
+ */
+export const boardColumns = () => {
+  const columns = state.project?.columns?.length
+    ? state.project.columns
+    : STATES.map(([id, name]) => ({ id, name, status: id, limit: null }));
+  const rank = (column) => STATES.findIndex(([id]) => id === column.status);
+  return columns
+    .map((column, index) => [column, index])
+    .sort(([a, i], [b, j]) => rank(a) - rank(b) || i - j)
+    .map(([column]) => column);
+};
+
+/** The column a story shows in: its own while that fits its state, else its state's first. */
+export const columnOf = (issue) => {
+  const columns = boardColumns();
+  return (
+    columns.find((column) => column.id === issue.column && column.status === issue.status) ||
+    columns.find((column) => column.status === issue.status) ||
+    columns[0]
+  );
+};
+
+/** A lead's editor for the board's columns, open above the board. */
+const columnEditor = () => {
+  const draft = state.columnsDraft;
+  if (!draft) return '';
+  return `<section class="panel column-editor">
+    <div class="panel-head"><div><h2>Board columns</h2><p>Each column is one of to do, in progress or done, which is what the standup, the burndown and the planner read. A limit is shown, never enforced.</p></div></div>
+    <ol class="column-rows">${draft
+      .map(
+        (column, index) => `<li class="column-row">
+        <label>Name<input data-col-name="${index}" value="${html(column.name)}" maxlength="30" required /></label>
+        <label>Counts as<select data-col-status="${index}">${STATES.map(([id, name]) => `<option value="${id}"${column.status === id ? ' selected' : ''}>${name}</option>`).join('')}</select></label>
+        <label>Limit<input data-col-limit="${index}" type="number" min="1" max="99" value="${column.limit ?? ''}" placeholder="None" /></label>
+        <button type="button" class="link-danger" data-col-remove="${index}"${draft.length <= 3 ? ' disabled' : ''}>Remove</button>
+      </li>`,
+      )
+      .join('')}</ol>
+    <div class="plan-actions"><button type="button" class="button" id="column-add"${draft.length >= 10 ? ' disabled' : ''}>+ Add column</button><button type="button" class="button dark" id="columns-save">Save columns</button><button type="button" class="button" id="columns-cancel">Cancel</button></div>
+  </section>`;
+};
 
 /** Whether a story passes the epic and label filters, which board and backlog share. */
 export const filtered = (issue) =>
@@ -844,16 +889,22 @@ export const work = () => {
     .reduce((sum, issue) => sum + Number(issue.points), 0);
   const coverage = sprint.commitment ? Math.round((committed / sprint.commitment) * 100) : 0;
 
-  const columns = COLUMNS.map(([status, label]) => {
-    const cards = visible.filter((issue) => issue.status === status);
-    const points = cards.reduce((sum, issue) => sum + Number(issue.points), 0);
-    return `<section class="board-column" data-column="${status}">
-      <div class="board-column-head"><h2>${label}</h2><span>${cards.length} · ${points} pts</span></div>
-      <div class="board-drop" data-drop="${status}">
+  const shown = boardColumns();
+  const columns = shown
+    .map((column) => {
+      const cards = visible.filter((issue) => columnOf(issue).id === column.id);
+      const points = cards.reduce((sum, issue) => sum + Number(issue.points), 0);
+      // Against everything in it, not what the filters leave showing.
+      const held = inSprint.filter((issue) => columnOf(issue).id === column.id).length;
+      const over = column.limit && held > column.limit;
+      return `<section class="board-column${over ? ' over-limit' : ''}" data-column="${html(column.id)}">
+      <div class="board-column-head"><h2>${html(column.name)}</h2><span${over ? ` title="Over its limit of ${column.limit}"` : ''}>${column.limit ? `${held} / ${column.limit}` : cards.length} · ${points} pts</span></div>
+      <div class="board-drop" data-drop="${html(column.id)}">
         ${cards.map(issueCard).join('') || '<p class="empty-column">Drop work here.</p>'}
       </div>
     </section>`;
-  }).join('');
+    })
+    .join('');
 
   return `${head(
     'Board',
@@ -897,8 +948,10 @@ export const work = () => {
           : ''
       }
       <span>${visible.length} of ${inSprint.length} issues</span>
+      ${isLead() && !state.columnsDraft ? '<button type="button" class="button" id="edit-columns">Edit columns</button>' : ''}
     </div>
-    <div class="board">${columns}</div>
+    ${columnEditor()}
+    <div class="board" style="--columns:${shown.length}">${columns}</div>
     ${issuePanel()}`;
 };
 
@@ -1100,7 +1153,12 @@ export const issuePanel = () => {
     <label>Description<textarea id="issue-description" rows="6" placeholder="What needs to happen, and anything that makes it tricky.">${html(issue.description || '')}</textarea></label>
     <div class="drawer-grid">
       <label>Story points<input id="issue-points" type="number" min="0" value="${issue.points}" /></label>
-      <label>Status<select id="issue-state">${COLUMNS.map(([status, label]) => `<option value="${status}"${issue.status === status ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label>Status<select id="issue-state">${boardColumns()
+        .map(
+          (column) =>
+            `<option value="${html(column.id)}"${columnOf(issue).id === column.id ? ' selected' : ''}>${html(column.name)}</option>`,
+        )
+        .join('')}</select></label>
     </div>
     <label>Assignee<select id="issue-owner"><option value="">Unassigned</option>${options}</select></label>
     <div class="drawer-grid">

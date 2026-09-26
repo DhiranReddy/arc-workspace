@@ -71,6 +71,9 @@ class Issue(IssueCreate):
     # Its place in the backlog, set by dragging it there. Unranked stories keep
     # the order they arrived in, so a rank sits between two story numbers.
     rank: float | None = None
+    # Which of the board's columns it sits in, within its state. None: the
+    # first column of that state.
+    column: str | None = None
 
     @property
     def order(self) -> float:
@@ -94,6 +97,8 @@ class IssueUpdate(BaseModel):
     epic_id: UUID | None = None
     labels: Labels | None = None
     rank: float | None = None
+    # A board column by id. Sets the status to that column's state.
+    column: str | None = None
     # Settable so imported or backdated work lands on the right burndown day.
     completed_on: date | None = None
     # The version the caller last read. Omit to accept last-write-wins.
@@ -200,6 +205,40 @@ class ProjectCreate(BaseModel):
 TIME_OF_DAY = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
+class BoardColumn(BaseModel):
+    """A column on the board. Every column is one of the three states the rest
+    of the product reasons about -- the standup, the burndown, the planner -- so
+    a team can add "In review" without any of those learning what it means."""
+
+    id: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_-]+$")
+    name: str = Field(min_length=1, max_length=30)
+    status: WorkStatus
+    # How many stories it should hold at most. Shown, not enforced: a team
+    # over its limit needs to see it, not to be stopped mid-drag.
+    limit: int | None = Field(default=None, ge=1, le=99)
+
+
+def _columns(columns: list[BoardColumn]) -> list[BoardColumn]:
+    if len({column.id for column in columns}) != len(columns):
+        raise ValueError("Two columns share an id")
+    missing = set(WorkStatus) - {column.status for column in columns}
+    if missing:
+        raise ValueError(
+            "The board needs a column for each of to do, in progress and done; missing "
+            + ", ".join(sorted(missing))
+        )
+    return columns
+
+
+Columns = Annotated[list[BoardColumn], Field(min_length=3, max_length=10), AfterValidator(_columns)]
+
+DEFAULT_COLUMNS = [
+    BoardColumn(id="todo", name="To do", status=WorkStatus.TODO),
+    BoardColumn(id="in_progress", name="In progress", status=WorkStatus.IN_PROGRESS),
+    BoardColumn(id="done", name="Done", status=WorkStatus.DONE),
+]
+
+
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     timezone: str | None = Field(default=None, max_length=64)
@@ -211,6 +250,7 @@ class ProjectUpdate(BaseModel):
 
     standup_post_time: str | None = Field(default=None, pattern=TIME_OF_DAY)
     journal_reminder_time: str | None = Field(default=None, pattern=TIME_OF_DAY)
+    columns: Columns | None = None
 
     @model_validator(mode="after")
     def check_timezone(self) -> "ProjectUpdate":
@@ -229,6 +269,15 @@ class Project(ProjectCreate):
     # entry that day are reminded. Local times in `timezone`; None is off.
     standup_post_time: str | None = None
     journal_reminder_time: str | None = None
+    columns: list[BoardColumn] = Field(default_factory=lambda: list(DEFAULT_COLUMNS))
+
+    def column_for(self, issue: "Issue") -> BoardColumn:
+        """The column a story shows in: its own, if that is still a column of its
+        state, else the first column of its state."""
+        return next(
+            (c for c in self.columns if c.id == issue.column and c.status is issue.status),
+            next(c for c in self.columns if c.status is issue.status),
+        )
 
 
 class Integrations(BaseModel):

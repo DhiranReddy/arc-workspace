@@ -20,7 +20,11 @@ export const apiRequest = async (path, options = {}, token = '') => {
     if (response.status >= 500) {
       throw new Error('The server had a problem with that. Try again in a moment.');
     }
-    throw new Error(body?.detail || 'That did not work.');
+    // A validation failure's detail is a list of problems; say them, not "[object Object]".
+    const detail = Array.isArray(body?.detail)
+      ? body.detail.map((problem) => String(problem.msg).replace(/^Value error, /, '')).join(' ')
+      : body?.detail;
+    throw new Error(detail || 'That did not work.');
   }
   return body;
 };

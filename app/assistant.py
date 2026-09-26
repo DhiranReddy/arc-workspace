@@ -207,7 +207,8 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
             parts = [
                 # No quotation marks: copied into a reply, they broke its JSON.
                 f"- {_key(project, issue)} {issue.title}",
-                issue.status.value.replace("_", " "),
+                # The team's own column name: "in review" says more than "in progress".
+                project.column_for(issue).name.lower(),
                 names.get(issue.assignee_id, "unassigned"),
                 f"{issue.story_points} pts",
             ]

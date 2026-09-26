@@ -1,0 +1,47 @@
+"""A team's own board columns, each one of the three states everything else reads."""
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from tests.test_review import team
+
+REVIEW = [
+    {'id': 'todo', 'name': 'To do', 'status': 'todo'},
+    {'id': 'doing', 'name': 'Doing', 'status': 'in_progress', 'limit': 3},
+    {'id': 'review', 'name': 'In review', 'status': 'in_progress', 'limit': 2},
+    {'id': 'done', 'name': 'Done', 'status': 'done'},
+]
+
+
+def test_a_story_moved_into_a_column_takes_that_columns_state() -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    base = f"/projects/{project['id']}"
+    assert [c['id'] for c in project['columns']] == ['todo', 'in_progress', 'done']
+
+    saved = client.patch(base, headers=ada, json={'columns': REVIEW}).json()
+    story = client.post(f'{base}/issues', headers=grace, json={'title': 'S'}).json()
+    path = f"{base}/issues/{story['id']}"
+
+    reviewed = client.patch(path, headers=grace, json={'column': 'review'}).json()
+    assert (reviewed['column'], reviewed['status']) == ('review', 'in_progress')
+    assert reviewed['started_on']  # the in-progress clock started
+    # Moving by state alone puts it in that state's first column.
+    finished = client.patch(path, headers=grace, json={'status': 'done'}).json()
+    assert (finished['column'], finished['status']) == (None, 'done')
+    assert client.patch(path, headers=grace, json={'column': 'nowhere'}).status_code == 400
+    assert saved['columns'][2]['limit'] == 2
+
+
+def test_a_board_keeps_a_column_for_every_state_and_only_leads_change_it() -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    base = f"/projects/{project['id']}"
+
+    no_done = client.patch(base, headers=ada, json={'columns': REVIEW[:3]})
+    twice = client.patch(base, headers=ada, json={'columns': [*REVIEW, REVIEW[0]]})
+    by_member = client.patch(base, headers=grace, json={'columns': REVIEW})
+
+    assert no_done.status_code == twice.status_code == 422
+    assert 'done' in no_done.text
+    assert by_member.status_code == 403

@@ -57,9 +57,10 @@ def update_project(
     project_id: UUID, payload: ProjectUpdate, user: dict[str, str] = Depends(current_user)
 ) -> Project:
     project = require_project_lead(project_id, user, "change settings")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    for field in payload.model_fields_set:
+        value = getattr(payload, field)  # parsed, so columns stay columns
         # A null time turns that message off; a null name or timezone means nothing.
-        if value is None and field in ("name", "timezone"):
+        if value is None and field in ("name", "timezone", "columns"):
             continue
         setattr(project, field, value)
     return store.save_project(project)

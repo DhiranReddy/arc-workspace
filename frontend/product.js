@@ -19,6 +19,8 @@ import { askForNative, nativeSupported, showNative } from './modules/native.js';
 import {
   appTemplate,
   authSubmitLabel,
+  boardColumns,
+  columnOf,
   filtered,
   mentionPicks,
   authTemplate,
@@ -1699,6 +1701,76 @@ const bind = () => {
     state.issueAssignee = event.target.value;
     render();
   });
+  // Editing the board's columns. What is typed is read back into the draft
+  // before any row is added or removed, so nothing typed is lost.
+  const readColumns = () =>
+    state.columnsDraft.map((column, index) => {
+      const value = (name) => document.querySelector(`[data-col-${name}="${index}"]`)?.value;
+      return {
+        ...column,
+        name: (value('name') ?? column.name).trim(),
+        status: value('status') ?? column.status,
+        limit: Number(value('limit')) || null,
+      };
+    });
+  document.querySelector('#edit-columns')?.addEventListener('click', () => {
+    state.columnsDraft = boardColumns().map((column) => ({ ...column }));
+    render();
+  });
+  document.querySelector('#columns-cancel')?.addEventListener('click', () => {
+    state.columnsDraft = null;
+    render();
+  });
+  document.querySelector('#column-add')?.addEventListener('click', () => {
+    state.columnsDraft = [
+      ...readColumns(),
+      { id: '', name: '', status: 'in_progress', limit: null },
+    ];
+    render();
+    document.querySelector(`[data-col-name="${state.columnsDraft.length - 1}"]`)?.focus();
+  });
+  document.querySelectorAll('[data-col-remove]').forEach((button) => {
+    button.onclick = () => {
+      state.columnsDraft = readColumns().filter(
+        (_, index) => index !== Number(button.dataset.colRemove),
+      );
+      render();
+    };
+  });
+  document.querySelector('#columns-save')?.addEventListener('click', async () => {
+    const draft = readColumns();
+    if (draft.some((column) => !column.name)) return notify('Every column needs a name.');
+    // A new column's id comes from its name, made unique on this board.
+    const taken = new Set(draft.map((column) => column.id).filter(Boolean));
+    const columns = draft.map((column) => {
+      if (column.id) return column;
+      const base =
+        column.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 30) || 'column';
+      let id = base;
+      for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+      taken.add(id);
+      return { ...column, id };
+    });
+    try {
+      state.project = await apiRequest(
+        `/projects/${state.project.id}`,
+        { method: 'PATCH', body: JSON.stringify({ columns }) },
+        state.token,
+      );
+      state.projects = state.projects.map((project) =>
+        project.id === state.project.id ? state.project : project,
+      );
+      state.columnsDraft = null;
+      commit();
+      notify('Board columns saved.');
+    } catch (error) {
+      notify(error.message || 'Could not save the columns.');
+    }
+  });
   document.querySelector('#issue-epic')?.addEventListener('change', (event) => {
     state.issueEpic = event.target.value;
     render();
@@ -1754,22 +1826,24 @@ const bind = () => {
       }
     };
   });
-  const moveIssue = async (issueId, status) => {
+  const moveIssue = async (issueId, columnId) => {
     const issue = state.issues.find((item) => item.id === issueId);
-    if (!issue || issue.status === status) return;
-    const previous = issue.status;
-    issue.status = status; // Optimistic: the card moves now, not after the round trip.
+    const column = boardColumns().find((item) => item.id === columnId);
+    if (!issue || !column || columnOf(issue).id === column.id) return;
+    const previous = [issue.status, issue.column];
+    // Optimistic: the card moves now, not after the round trip.
+    [issue.status, issue.column] = [column.status, column.id];
     persist();
     render();
     try {
       await apiRequest(
         `/projects/${state.project.id}/issues/${issueId}`,
-        { method: 'PATCH', body: JSON.stringify({ status }) },
+        { method: 'PATCH', body: JSON.stringify({ column: column.id }) },
         state.token,
       );
       commit();
     } catch (error) {
-      issue.status = previous;
+      [issue.status, issue.column] = previous;
       persist();
       render();
       notify(error.message || 'Could not move that story.');
@@ -2133,7 +2207,7 @@ const bind = () => {
         title: document.querySelector('#issue-title').value.trim(),
         description: document.querySelector('#issue-description').value,
         story_points: Number(document.querySelector('#issue-points').value) || 0,
-        status: document.querySelector('#issue-state').value,
+        column: document.querySelector('#issue-state').value,
         assignee_id: document.querySelector('#issue-owner').value || null,
         epic_id: document.querySelector('#issue-epic-pick').value || null,
         // As the server keeps them: trimmed, lower-case, each once.
@@ -2151,7 +2225,7 @@ const bind = () => {
         title: issue.title,
         description: issue.description || '',
         story_points: Number(issue.points) || 0,
-        status: issue.status,
+        column: columnOf(issue).id,
         assignee_id: issue.assignee || null,
         epic_id: issue.epicId || null,
         labels: issue.labels || [],
