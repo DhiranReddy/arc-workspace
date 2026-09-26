@@ -1099,6 +1099,74 @@ const bind = () => {
       rankTo(row.dataset.issue, index + (event.key === 'ArrowUp' ? -1 : 1));
     });
   });
+  // The backlog check, and estimates proposed for what has none.
+  const checkBacklog = async () => {
+    state.tidy = { ...(state.tidy || {}), review: null };
+    render();
+    try {
+      const review = await apiRequest(
+        `/projects/${state.project.id}/backlog/review`,
+        {},
+        state.token,
+      );
+      if (state.tidy) state.tidy.review = review;
+    } catch (error) {
+      state.tidy = null;
+      notify(error.message || 'Could not check the backlog.');
+    }
+    render();
+  };
+  document.querySelector('#tidy-backlog')?.addEventListener('click', () => {
+    state.tidy = {};
+    checkBacklog();
+  });
+  document.querySelector('#tidy-close')?.addEventListener('click', () => {
+    state.tidy = null;
+    render();
+  });
+  document.querySelector('#estimate-backlog')?.addEventListener('click', async () => {
+    state.tidy.estimating = true;
+    render();
+    try {
+      const estimates = await apiRequest(
+        `/projects/${state.project.id}/backlog/estimate`,
+        { method: 'POST' },
+        state.token,
+      );
+      if (state.tidy) state.tidy.estimates = estimates;
+    } catch (error) {
+      notify(error.message || 'Could not propose estimates.');
+    }
+    if (state.tidy) state.tidy.estimating = false;
+    render();
+  });
+  document.querySelector('#estimates-apply')?.addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    const ticked = [...document.querySelectorAll('[data-estimate]:checked')].map((box) => [
+      box.dataset.estimate,
+      Number(document.querySelector(`[data-estimate-points="${box.dataset.estimate}"]`).value),
+    ]);
+    const results = await Promise.allSettled(
+      ticked
+        .filter(([, points]) => points > 0)
+        .map(([issueId, points]) =>
+          apiRequest(
+            `/projects/${state.project.id}/issues/${issueId}`,
+            { method: 'PATCH', body: JSON.stringify({ story_points: points }) },
+            state.token,
+          ),
+        ),
+    );
+    const failed = results.filter((result) => result.status === 'rejected').length;
+    notify(
+      failed
+        ? `${results.length - failed} estimates saved; ${failed} could not be.`
+        : `${results.length} ${results.length === 1 ? 'estimate' : 'estimates'} saved.`,
+    );
+    state.tidy.estimates = null;
+    commit();
+    checkBacklog();
+  });
   document.querySelectorAll('[data-to-sprint]').forEach((button) => {
     button.onclick = async () => {
       const sprint = activeSprint();

@@ -310,7 +310,8 @@ export const onboarding = () => {
 };
 
 export const head = (label, title, copy, action = '') =>
-  `<div class="page-head"><div><p class="eyebrow">${label}</p><h1>${title}</h1><p class="subhead">${copy}</p></div>${action}</div>`;
+  // The actions are grouped: laid out loose, three buttons spread across the page.
+  `<div class="page-head"><div><p class="eyebrow">${label}</p><h1>${title}</h1><p class="subhead">${copy}</p></div>${action && !action.startsWith('<div class="page-actions">') ? `<div class="page-actions">${action}</div>` : action}</div>`;
 export const stats = () => {
   const sprint = activeSprint();
   // The server's numbers, which the burndown, analytics and reviews all use.
@@ -1454,6 +1455,83 @@ export const plan = () => {
 };
 
 /** Work collected but not yet committed to a sprint. */
+/**
+ * The backlog check: likely duplicates and bare titles, found by counting, and
+ * estimates for what has none, proposed by the model and applied only if ticked.
+ */
+const tidyPanel = () => {
+  const tidy = state.tidy;
+  if (!tidy) return '';
+  const thinking =
+    '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>';
+  const head = `<div class="panel-head"><div><p class="eyebrow">${spark()}Backlog check</p><h2>${
+    tidy.review ? `${tidy.review.checked} stories looked at` : 'Looking over the backlog…'
+  }</h2></div><button type="button" class="drawer-close" id="tidy-close" aria-label="Close">✕</button></div>`;
+  if (!tidy.review) return `<section class="panel tidy ai">${head}${thinking}</section>`;
+  const { duplicates, unclear, unestimated } = tidy.review;
+  const story = (ref) =>
+    `<button type="button" class="ask-source" data-open-story="${ref.issue_id}">${html(ref.label)}</button>`;
+  const some = (refs) =>
+    refs.slice(0, 8).map(story).join('') +
+    (refs.length > 8 ? `<span class="muted-note">and ${refs.length - 8} more</span>` : '');
+  const estimates = tidy.estimating
+    ? thinking
+    : tidy.estimates
+      ? tidy.estimates.estimates.length
+        ? `<ul class="estimate-list">${tidy.estimates.estimates
+            .map(
+              (item) => `<li>
+          <label class="check"><input type="checkbox" data-estimate="${item.issue_id}" checked /> ${html(item.label)}</label>
+          <input type="number" min="1" max="100" value="${item.story_points}" data-estimate-points="${item.issue_id}" aria-label="Points for ${html(item.label)}" />
+          ${item.why ? `<small>${html(item.why)}</small>` : ''}
+        </li>`,
+            )
+            .join('')}</ul>
+          <div class="plan-actions"><button type="button" class="button dark" id="estimates-apply">Apply the ticked estimates</button><span class="spacer">Written by ${html(tidy.estimates.generated_by)}</span></div>`
+        : `<p class="muted-note">${html(tidy.estimates.note)}</p>`
+      : unestimated.length
+        ? `<button type="button" class="button ai-outline" id="estimate-backlog">${spark(13)}Propose estimates</button>`
+        : '';
+  const section = (title, why, body) =>
+    `<div class="tidy-group"><h3>${title}</h3><p class="muted-note">${why}</p>${body}</div>`;
+  const clean = !duplicates.length && !unclear.length && !unestimated.length;
+  return `<section class="panel tidy ai">${head}
+    ${clean ? '<p class="muted-note">Nothing to tidy. Every story has a description or checklist and an estimate, and no two look alike.</p>' : ''}
+    ${
+      duplicates.length
+        ? section(
+            `${duplicates.length} possible ${duplicates.length === 1 ? 'duplicate' : 'duplicates'}`,
+            'Their titles share most of their words. Open them to compare, and delete one if they are the same.',
+            `<ul class="duplicate-list">${duplicates
+              .map(
+                (pair) =>
+                  `<li>${pair.stories.map(story).join('<span class="muted-note">and</span>')}<small>Both say ${html(pair.shared.join(', '))}</small></li>`,
+              )
+              .join('')}</ul>`,
+          )
+        : ''
+    }
+    ${
+      unclear.length
+        ? section(
+            `${unclear.length} with only a title`,
+            'No description and no checklist: whoever picks one up has to guess what done means.',
+            `<div class="ask-sources">${some(unclear)}</div>`,
+          )
+        : ''
+    }
+    ${
+      unestimated.length
+        ? section(
+            `${unestimated.length} without an estimate`,
+            'The planner guesses a size for these. An estimate the team agrees with is better.',
+            `<div class="ask-sources">${some(unestimated)}</div>${estimates}`,
+          )
+        : ''
+    }
+  </section>`;
+};
+
 /** Epics, with how far each has got. Picking one narrows the board and the backlog to it. */
 const epicsPanel = () => {
   const rows = state.epics
@@ -1525,8 +1603,9 @@ export const backlog = () => {
     shown < total
       ? `<div class="plan-actions"><button class="button" id="backlog-more">Show ${Math.min(BACKLOG_PAGE, total - shown)} more</button><span class="spacer">${total - shown} not shown</span></div>`
       : '';
-  return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button" id="new-backlog-issue">+ Add story</button>${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
+  return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button" id="new-backlog-issue">+ Add story</button>${state.backlog.length && !state.tidy ? `<button class="button ai-outline" id="tidy-backlog">${spark(13)}Tidy up</button>` : ''}${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
     ${preview}
+    ${tidyPanel()}
     ${epicsPanel()}
     ${
       narrowed

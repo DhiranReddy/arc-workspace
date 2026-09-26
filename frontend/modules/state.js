@@ -67,6 +67,8 @@ export const state = {
   epics: storage('epics', []),
   issueEpic: 'all',
   issueLabel: 'all',
+  // The backlog check: { review, estimates, loading, estimating }, or null.
+  tidy: null,
   // The board's columns while a lead edits them; null when nobody is.
   columnsDraft: null,
   // Id of the story open in the side panel, if any. Not persisted: a reload

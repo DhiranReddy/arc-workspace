@@ -22,6 +22,8 @@ from ..dependencies import (
 from ..models import (
     AssistantAnswer,
     AssistantQuestion,
+    BacklogEstimates,
+    BacklogReview,
     Digest,
     Issue,
     Project,
@@ -32,7 +34,15 @@ from ..models import (
     ThreadSummary,
 )
 from ..store import store
-from ..writer import digest, draft_story, retrospective, split_story, summarise_thread
+from ..writer import (
+    digest,
+    draft_story,
+    estimate_backlog,
+    retrospective,
+    review_backlog,
+    split_story,
+    summarise_thread,
+)
 
 router = APIRouter(tags=["assistant"])
 
@@ -123,3 +133,21 @@ def since_you_looked(
 ) -> Digest:
     """What others did in the project since `since`, which the page remembers."""
     return digest(_member(project_id, user), user, since)
+
+
+@router.get("/projects/{project_id}/backlog/review", response_model=BacklogReview)
+def review_the_backlog(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> BacklogReview:
+    """What in the backlog needs attention: likely duplicates, stories that are
+    only a title, and ones without an estimate. Computed; no model is asked."""
+    return review_backlog(require_project_member(project_id, user))
+
+
+@router.post("/projects/{project_id}/backlog/estimate", response_model=BacklogEstimates)
+def estimate_the_backlog(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> BacklogEstimates:
+    """Proposed points for up to twenty unestimated backlog stories, judged
+    against the team's own. Nothing is saved: a person accepts them."""
+    return estimate_backlog(_member(project_id, user))

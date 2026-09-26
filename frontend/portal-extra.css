@@ -2486,7 +2486,6 @@ button.backlog-title:hover strong {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: auto;
   border-color: color-mix(in srgb, var(--ai-spark) 40%, var(--border));
   color: var(--ai);
 }
@@ -2553,7 +2552,8 @@ button.backlog-title:hover strong {
   font-size: var(--text-sm);
   line-height: 1.45;
 }
-.sprint-card-actions .ai-outline {
+.sprint-card-actions .ai-outline,
+.drawer-actions .ai-outline {
   margin-left: auto;
 }
 
@@ -2818,4 +2818,63 @@ button.backlog-title:hover strong {
 }
 .issue-checks.complete {
   color: var(--good);
+}
+
+/* The backlog check. */
+.tidy-group + .tidy-group {
+  margin-top: var(--s4);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--border);
+}
+.tidy-group h3 {
+  font-size: var(--text-base);
+}
+.tidy-group .muted-note {
+  margin: 2px 0 var(--s2);
+}
+.duplicate-list,
+.estimate-list {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.duplicate-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.duplicate-list small,
+.estimate-list small {
+  flex-basis: 100%;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.estimate-list {
+  margin: var(--s3) 0;
+}
+.estimate-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 2px var(--s3);
+}
+.estimate-list input[type='number'] {
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.estimate-list small {
+  grid-column: 1 / -1;
+  padding-left: 26px;
+}
+
+/* A page's actions sit together at its right. */
+.page-actions {
+  justify-content: flex-end;
 }

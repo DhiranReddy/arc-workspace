@@ -1029,6 +1029,39 @@ class StoryDraft(BaseModel):
     generated_by: str = "rules"
 
 
+class StoryRef(BaseModel):
+    issue_id: UUID
+    label: str  # "ATL-12 Refund webhooks"
+
+
+class LikelyDuplicate(BaseModel):
+    stories: list[StoryRef]
+    shared: list[str]  # the words their titles share, which is why they are here
+
+
+class BacklogReview(BaseModel):
+    """What in the backlog needs a person's attention before it can be planned."""
+
+    duplicates: list[LikelyDuplicate]
+    # Nothing but a title: no description, no checklist.
+    unclear: list[StoryRef]
+    unestimated: list[StoryRef]
+    checked: int  # how many stories were looked at
+
+
+class EstimateProposal(BaseModel):
+    issue_id: UUID
+    label: str
+    story_points: int
+    why: str = ""
+
+
+class BacklogEstimates(BaseModel):
+    estimates: list[EstimateProposal]
+    generated_by: str
+    note: str = ""
+
+
 class StorySplit(BaseModel):
     parts: list[StoryDraft]
     generated_by: str

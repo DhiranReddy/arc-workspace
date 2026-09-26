@@ -27,7 +27,9 @@ _loop: asyncio.AbstractEventLoop | None = None
 CHANGES = re.compile(r"^/(?:projects|integrations/github)/([0-9a-f-]{36})(/.*)?$")
 # Requests under a project that only ask the model something: announcing them
 # would refresh everyone's screen for nothing.
-ASKING = re.compile(r"/(assistant(/stream)?|stories/draft|split|retro|comments/summary)$")
+ASKING = re.compile(
+    r"/(assistant(/stream)?|stories/draft|split|retro|comments/summary|backlog/estimate)$"
+)
 
 
 def publish(project_id: UUID) -> None:

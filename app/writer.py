@@ -10,15 +10,21 @@ import json
 from datetime import datetime
 
 from . import model
+from .assistant import GUESSED_PRONOUN
 from .insights import story_risks
 from .models import (
+    BacklogEstimates,
+    BacklogReview,
     Digest,
+    EstimateProposal,
     Issue,
     IssueType,
+    LikelyDuplicate,
     Project,
     Retrospective,
     Sprint,
     StoryDraft,
+    StoryRef,
     StorySplit,
     ThreadSummary,
     WorkStatus,
@@ -287,4 +293,139 @@ def digest(project: Project, user: dict[str, str], since: datetime) -> Digest:
         items=items[:8],
         summary=summary or None,
         generated_by=model.name() if summary else "rules",
+    )
+
+
+# Too common in story titles to say two stories are about the same thing.
+COMMON = {
+    "the", "and", "for", "with", "from", "into", "when", "add", "adds", "make", "use", "new",
+    "update", "fix", "support", "allow", "can", "should", "page", "user", "users", "story",
+}
+# How many stories a check looks at: every pair of them is compared.
+# ponytail: pairwise, so 500 stories is 125k comparisons; index by word first
+# if backlogs past that need checking whole.
+REVIEWED = 500
+
+ESTIMATE_SYSTEM = f"""You estimate stories in story points for a software team, on the scale
+1, 2, 3, 5, 8, 13, judged against the team's own already-estimated stories. For each story
+give points and a short reason (under 15 words) comparing it to their work. Use names,
+never guessed pronouns. Only estimate the stories given, by their keys.
+{DATA}
+Reply with JSON only: {{"estimates": [{{"key": "KEY-12", "points": 3, "why": "..."}}]}}"""
+
+
+def _words(title: str) -> set[str]:
+    """A title's telling words, plurals folded: "invoices" and "invoice" match.
+    ponytail: only a trailing s; a stemmer if near-misses turn up in practice."""
+    words = {word.strip(".,:;!?()[]\"'").lower() for word in title.split()}
+    return {
+        word[:-1] if word.endswith("s") and not word.endswith("ss") and len(word) > 3 else word
+        for word in words
+        if len(word) > 2 and word not in COMMON
+    }
+
+
+def _ref(project: Project, issue: Issue) -> StoryRef:
+    return StoryRef(issue_id=issue.id, label=f"{_key(project, issue)} {issue.title}")
+
+
+def review_backlog(project: Project) -> BacklogReview:
+    """Likely duplicates, stories that are only a title, and ones with no estimate.
+
+    Computed, not asked of a model: two titles sharing most of their words is a
+    fact anyone can check, and a model reading hundreds of titles is slow and
+    would invent pairs.
+    """
+    backlog = sorted(store.get_backlog(project.id), key=lambda issue: issue.order)[:REVIEWED]
+    words = {issue.id: _words(issue.title) for issue in backlog}
+    duplicates, paired = [], set()
+    for index, first in enumerate(backlog):
+        for second in backlog[index + 1 :]:
+            a, b = words[first.id], words[second.id]
+            shared = a & b
+            if len(shared) >= 2 and len(shared) / len(a | b) >= 0.6 or (a and a == b):
+                if first.id in paired and second.id in paired:
+                    continue
+                paired |= {first.id, second.id}
+                duplicates.append(
+                    LikelyDuplicate(
+                        stories=[_ref(project, first), _ref(project, second)],
+                        shared=sorted(shared),
+                    )
+                )
+    return BacklogReview(
+        duplicates=duplicates[:20],
+        unclear=[
+            _ref(project, issue)
+            for issue in backlog
+            if not issue.description.strip() and not issue.checklist
+        ][:50],
+        unestimated=[_ref(project, issue) for issue in backlog if not issue.story_points][:50],
+        checked=len(backlog),
+    )
+
+
+def estimate_backlog(project: Project) -> BacklogEstimates:
+    """Points for backlog stories that have none, for a person to accept or not.
+
+    Judged against the team's own estimated stories, which is what makes a 3
+    mean what it means on this team.
+    """
+    todo = [
+        issue
+        for issue in sorted(store.get_backlog(project.id), key=lambda issue: issue.order)
+        if not issue.story_points
+    ][:20]
+    if not todo:
+        return BacklogEstimates(
+            estimates=[], generated_by="rules", note="Everything has an estimate."
+        )
+    if not model.available():
+        return BacklogEstimates(
+            estimates=[],
+            generated_by="rules",
+            note="Estimating needs a model: it has to read what each story is.",
+        )
+    known = sorted(
+        (issue for issue in store.get_project_issues(project) if issue.story_points),
+        key=lambda issue: issue.number,
+        reverse=True,
+    )[:25]
+    by_key = {_key(project, issue).lower(): issue for issue in todo}
+    prompt = (
+        "The team's estimated stories:\n"
+        + ("\n".join(f"- {i.title}: {i.story_points} pts" for i in known) or "(none yet)")
+        + "\n\nTo estimate:\n"
+        + "\n".join(
+            f"- {_key(project, i)} {i.title}"
+            + (f" -- {i.description[:300]}" if i.description else "")
+            + (f" (checklist: {'; '.join(c.text for c in i.checklist[:6])})" if i.checklist else "")
+            for i in todo
+        )
+    )
+    data = _json(
+        model.ask(ESTIMATE_SYSTEM.replace("KEY-", f"{project.key}-"), prompt, max_tokens=1200)
+    ) or {}
+    estimates, seen = [], set()
+    for item in data.get("estimates") or []:
+        if not isinstance(item, dict):
+            continue
+        issue = by_key.get(str(item.get("key", "")).strip().lower())
+        points = _points(item.get("points"))
+        if not issue or not points or issue.id in seen:
+            continue
+        seen.add(issue.id)
+        why = str(item.get("why", "")).strip()[:200]
+        estimates.append(
+            EstimateProposal(
+                issue_id=issue.id,
+                label=_ref(project, issue).label,
+                story_points=points,
+                why="" if GUESSED_PRONOUN.search(why) else why,
+            )
+        )
+    return BacklogEstimates(
+        estimates=estimates,
+        generated_by=model.name(),
+        note="" if estimates else "No usable estimates came back. Try again, or estimate by hand.",
     )
