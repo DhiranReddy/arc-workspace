@@ -900,6 +900,25 @@ export const mentionPicks = () => {
     .slice(0, 6);
 };
 
+/** Smaller stories proposed to replace a big one, for a person to accept. */
+const splitPanel = (issue) => {
+  const split = state.split;
+  if (!split || split.issueId !== issue.id) return '';
+  const body = split.loading
+    ? '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>'
+    : split.parts.length
+      ? `<ol class="split-parts">${split.parts
+          .map(
+            (part) =>
+              `<li><b>${html(part.title)}</b><span class="figure">${part.story_points ? `${part.story_points} pts` : '—'}</span>${part.description ? `<small>${html(part.description)}</small>` : ''}</li>`,
+          )
+          .join('')}</ol>
+        <label class="check"><input type="checkbox" id="split-keep" /> Keep the original story as well</label>
+        <div class="split-actions"><button class="button dark" id="split-apply">Replace with these ${split.parts.length}</button><button class="button" id="split-cancel">Cancel</button></div>`
+      : `<p class="muted-note">${html(split.note)}</p><div class="split-actions"><button class="button" id="split-cancel">Close</button></div>`;
+  return `<section class="split ai"><p class="eyebrow">${spark()}Split into smaller stories</p>${body}</section>`;
+};
+
 /** What the team has said on a story, and a place to say more. */
 const discussion = (issue) => {
   const thread = state.comments?.issueId === issue.id ? state.comments.items : null;
@@ -988,7 +1007,14 @@ export const issuePanel = () => {
     <div class="drawer-actions">
       <button class="button dark" id="save-issue" data-issue="${issue.id}">Save changes</button>
       <button class="button" id="cancel-issue">Cancel</button>
+      ${
+        // Worth splitting: work that is not done and too big to sit comfortably in a sprint.
+        issue.status !== 'done' && Number(issue.points) >= 5
+          ? `<button class="button ai-outline" id="split-issue">${spark(13)}Split</button>`
+          : ''
+      }
     </div>
+    ${splitPanel(issue)}
     ${discussion(issue)}
   </aside>`;
 };

@@ -23,6 +23,7 @@ import {
   authTemplate,
   invitationTemplate,
   reviewAsText,
+  spark,
 } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
 import { commands, filterCommands, paletteTemplate } from './modules/palette.js';
@@ -528,7 +529,8 @@ const MODALS = {
     submit: 'Add story',
     fields: () => `
       <label>Title<input name="title" required placeholder="Rebuild the checkout form" /></label>
-      <label>Description<textarea name="description" placeholder="What needs to happen, and anything that makes it tricky."></textarea></label>
+      <div class="ai-inline-row"><button type="button" class="ai-inline" id="write-story">${spark(13)}Write the rest from the title</button><span class="ai-note" id="write-note" role="status"></span></div>
+      <label>Description<textarea name="description" rows="6" placeholder="What needs to happen, and anything that makes it tricky."></textarea></label>
       <label>Type<select name="issue_type"><option value="story">Story</option><option value="feature">Feature</option><option value="task">Task</option><option value="bug">Bug</option></select></label>
       <label>Story points<input name="story_points" type="number" min="0" value="0" /></label>
       <label>Assignee<select name="assignee_id"><option value="">Let the planner decide</option>${people()}</select></label>`,
@@ -553,6 +555,46 @@ const MODALS = {
       const toBacklog = options.backlog || !state.sprints.length;
       const where = toBacklog ? 'the backlog' : sprint.name;
       return `Story added to ${where}.`;
+    },
+    // A whole story from its title: filled into the form, for a person to
+    // change before anything is saved.
+    bind: () => {
+      const button = document.querySelector('#write-story');
+      const note = document.querySelector('#write-note');
+      // form.elements, not the form itself: fields.title is the form's own title
+      // attribute, so writing to it left the title field untouched.
+      const fields = document.querySelector('#modal-form').elements;
+      button.onclick = async () => {
+        const idea = fields.title.value.trim();
+        if (!idea) {
+          note.textContent = 'Type a line about it first.';
+          return;
+        }
+        button.disabled = true;
+        note.textContent = 'Writing…';
+        try {
+          const draft = await apiRequest(
+            `/projects/${state.project.id}/stories/draft`,
+            { method: 'POST', body: JSON.stringify({ idea }) },
+            state.token,
+          );
+          if (draft.generated_by === 'rules') {
+            note.textContent = 'Writing a story needs a model.';
+            return;
+          }
+          fields.title.value = draft.title;
+          fields.description.value = draft.acceptance.length
+            ? `${draft.description}\n\nAcceptance criteria:\n${draft.acceptance.map((line) => `- ${line}`).join('\n')}`
+            : draft.description;
+          if (draft.story_points) fields.story_points.value = draft.story_points;
+          fields.issue_type.value = draft.issue_type;
+          note.textContent = `Written by ${draft.generated_by}. Change anything before adding it.`;
+        } catch (error) {
+          note.textContent = error.message || 'That did not work.';
+        } finally {
+          button.disabled = false;
+        }
+      };
     },
   },
   closeSprint: {
@@ -1673,6 +1715,7 @@ const bind = () => {
 
   // The open story's discussion: read once when it opens, forgotten when it
   // closes, so opening it again shows what was said in the meantime.
+  if (state.split && state.split.issueId !== state.openIssue) state.split = null;
   if (!state.openIssue) {
     state.comments = null;
     state.commentDraft = '';
@@ -1699,6 +1742,69 @@ const bind = () => {
     const card = state.issues.find((item) => item.id === issueId);
     if (card) card.commentCount = Math.max(0, (card.commentCount || 0) + change);
   };
+  document.querySelector('#split-issue')?.addEventListener('click', async () => {
+    const issueId = state.openIssue;
+    state.split = { issueId, parts: [], note: '', loading: true };
+    render();
+    try {
+      const split = await apiRequest(
+        `/projects/${state.project.id}/issues/${issueId}/split`,
+        { method: 'POST' },
+        state.token,
+      );
+      if (state.split?.issueId === issueId) state.split = { issueId, ...split, loading: false };
+    } catch (error) {
+      if (state.split?.issueId === issueId) {
+        state.split = { issueId, parts: [], note: error.message || 'That did not work.' };
+      }
+    }
+    render();
+  });
+  document.querySelector('#split-cancel')?.addEventListener('click', () => {
+    state.split = null;
+    render();
+  });
+  document.querySelector('#split-apply')?.addEventListener('click', async (event) => {
+    const split = state.split;
+    const original = allStories().find((item) => item.id === split?.issueId);
+    if (!split || !original) return;
+    const keep = document.querySelector('#split-keep')?.checked;
+    event.currentTarget.disabled = true;
+    try {
+      for (const part of split.parts) {
+        await apiRequest(
+          `/projects/${state.project.id}/issues`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              sprint_id: original.sprintId || null,
+              title: part.title,
+              description: part.description,
+              story_points: part.story_points,
+              issue_type: original.type || 'story',
+            }),
+          },
+          state.token,
+        );
+      }
+      if (!keep) {
+        await apiRequest(
+          `/projects/${state.project.id}/issues/${original.id}`,
+          { method: 'DELETE' },
+          state.token,
+        );
+      }
+      notify(
+        `${split.parts.length} stories added${keep ? '; the original stays' : ' in place of the original'}.`,
+      );
+      state.split = null;
+      state.openIssue = null;
+      commit();
+    } catch (error) {
+      notify(error.message || 'Could not split that story.');
+      event.currentTarget.disabled = false;
+    }
+  });
   const postComment = async () => {
     const text = state.commentDraft.trim();
     const issueId = state.openIssue;

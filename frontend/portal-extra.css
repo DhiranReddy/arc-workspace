@@ -2447,3 +2447,68 @@ button.backlog-title:hover strong {
     display: none;
   }
 }
+
+/* The AI inside forms and panels ----------------------------------------- */
+.ai-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: calc(var(--s2) * -1);
+}
+.ai-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ai);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-inline:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.ai-note {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.button.ai-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  border-color: color-mix(in srgb, var(--ai-spark) 40%, var(--border));
+  color: var(--ai);
+}
+.split {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.split-parts {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding-left: var(--s4);
+}
+.split-parts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--s2);
+}
+.split-parts small {
+  grid-column: 1 / -1;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.split-actions {
+  display: flex;
+  gap: var(--s2);
+}
