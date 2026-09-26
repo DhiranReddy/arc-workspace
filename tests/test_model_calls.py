@@ -147,7 +147,7 @@ def test_the_provider_decides_who_answers_and_what_it_is_called() -> None:
             assert model.ask('system', 'prompt') is None
 
     with patch.object(model.settings, 'model_provider', 'local'):
-        assert model.name() == 'Qwen2.5-3B-Instruct-4bit (local)'
+        assert model.name() == 'Qwen2.5-7B-Instruct-4bit (local)'
         # A local model needs no key to be available.
         with patch.object(model.settings, 'anthropic_api_key', None):
             assert model.available() is True

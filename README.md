@@ -419,15 +419,19 @@ through `app/model.py` so there is one place to change it:
   defaults to `claude-opus-5`.
 - `local`, which runs a Hugging Face model on this machine through MLX — free,
   offline, no key, Apple silicon only. `pip install '.[local-model]'`, then set
-  `MODEL_PROVIDER=local`. `LOCAL_MODEL` defaults to a 3B Qwen; the first answer
-  waits a few seconds for the weights to load, and answers are slower and less
-  reliable than Opus, which is what the guardrails are there for.
+  `MODEL_PROVIDER=local`. `LOCAL_MODEL` defaults to Qwen2.5 7B, 4-bit: about
+  4.3 GB, downloaded on first use, and comfortable on a Mac with 16 GB. It
+  follows the instructions the 3B it replaced ignored -- answering in JSON,
+  using names rather than guessed pronouns. The first answer waits a few
+  seconds for the weights to load, and answers are slower and less reliable
+  than Opus, which is what the guardrails are there for. On 8 GB, set
+  `LOCAL_MODEL=mlx-community/Qwen2.5-3B-Instruct-4bit`.
 - Neither. The planner balances on capacity alone, the narrative is assembled
   from the same signals, reviews are the counted record, and the work memory
   answers with the memories it matched.
 
 `generated_by` says which model actually answered — `claude-opus-5`,
-`Qwen2.5-3B-Instruct-4bit (local)` or `rules` — and the UI shows it.
+`Qwen2.5-7B-Instruct-4bit (local)` or `rules` — and the UI shows it.
 
 `ANTHROPIC_API_KEY` also writes the reviews and answers work-memory questions.
 Without it the counted facts and the matching memories are all still there; the

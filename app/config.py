@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     model_provider: Literal["anthropic", "local"] = "anthropic"
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5"
-    local_model: str = "mlx-community/Qwen2.5-3B-Instruct-4bit"
+    local_model: str = "mlx-community/Qwen2.5-7B-Instruct-4bit"
     # A small model is slow, so this caps what any one call may generate.
     local_model_max_tokens: int = 1200
     smtp_host: str | None = None
