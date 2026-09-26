@@ -75,6 +75,8 @@ export const state = {
   mentionIndex: 0,
   // A split of the open story being proposed: { issueId, parts, note, loading }.
   split: null,
+  // A sprint's retrospective being read: { sprintId, data, loading }.
+  retro: null,
   // Work memory. The conversation lives for the session only: it is a scratch
   // space, and what is worth keeping is saved as a memory.
   memoryTab: 'journal',

@@ -2512,3 +2512,42 @@ button.backlog-title:hover strong {
   display: flex;
   gap: var(--s2);
 }
+
+/* A sprint's retrospective ------------------------------------------------ */
+.retro {
+  display: grid;
+  gap: var(--s4);
+  margin-bottom: var(--s5);
+}
+.retro-facts {
+  display: grid;
+  gap: var(--s1);
+  margin: 0;
+  padding-left: var(--s4);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.retro-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s4);
+}
+.retro-group h3 {
+  margin-bottom: var(--s2);
+  font-size: var(--text-sm);
+}
+.retro-group ul {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.retro-group .check {
+  align-items: flex-start;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.sprint-card-actions .ai-outline {
+  margin-left: auto;
+}

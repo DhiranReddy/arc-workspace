@@ -624,6 +624,8 @@ const MODALS = {
         { method: 'POST', body: JSON.stringify({ carry_over_to: data.carry_over_to || null }) },
         state.token,
       );
+      // Straight on to looking back at it, while it is fresh.
+      setTimeout(() => openRetro(options.sprintId));
       return report.carried_story_points
         ? `Closed. ${report.delivered_story_points} pts delivered, ${report.carried_story_points} carried${report.carried_to ? ` to ${report.carried_to}` : ' over'}.`
         : `Closed with all ${report.delivered_story_points} points delivered.`;
@@ -1742,6 +1744,40 @@ const bind = () => {
     const card = state.issues.find((item) => item.id === issueId);
     if (card) card.commentCount = Math.max(0, (card.commentCount || 0) + change);
   };
+  document.querySelectorAll('[data-retro]').forEach((button) => {
+    button.onclick = () => openRetro(button.dataset.retro);
+  });
+  document.querySelector('#retro-close')?.addEventListener('click', () => {
+    state.retro = null;
+    render();
+  });
+  document.querySelector('#retro-save')?.addEventListener('click', async (event) => {
+    const { data, sprintId } = state.retro || {};
+    const sprint = state.sprints.find((item) => item.id === sprintId);
+    const kept = [...document.querySelectorAll('[data-retro-item]:checked')].map((box) => {
+      const [name, index] = box.dataset.retroItem.split(':');
+      // Named for the sprint, since a memory is read long after it.
+      return {
+        kind: box.dataset.kind,
+        summary: `${sprint?.name || 'Sprint'}: ${data[name][Number(index)]}`.slice(0, 280),
+      };
+    });
+    if (!kept.length) return notify('Tick at least one to keep.');
+    event.currentTarget.disabled = true;
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/memories`,
+        { method: 'POST', body: JSON.stringify(kept) },
+        state.token,
+      );
+      state.retro = null;
+      commit();
+      notify(`${kept.length} saved to team memory.`);
+    } catch (error) {
+      notify(error.message || 'Could not save those.');
+      event.currentTarget.disabled = false;
+    }
+  });
   document.querySelector('#split-issue')?.addEventListener('click', async () => {
     const issueId = state.openIssue;
     state.split = { issueId, parts: [], note: '', loading: true };
@@ -2281,6 +2317,24 @@ document.addEventListener(
   },
   true,
 );
+/** Draft a sprint's retrospective, on the sprints page. */
+const openRetro = async (sprintId) => {
+  state.retro = { sprintId, data: null, loading: true };
+  state.view = 'sprints';
+  render();
+  try {
+    const data = await apiRequest(
+      `/projects/${state.project.id}/sprints/${sprintId}/retro`,
+      { method: 'POST' },
+      state.token,
+    );
+    if (state.retro?.sprintId === sprintId) state.retro = { sprintId, data, loading: false };
+  } catch (error) {
+    state.retro = null;
+    notify(error.message || 'Could not draft the retrospective.');
+  }
+  render();
+};
 /**
  * Ask the assistant. The conversation lives for this session only: it is a
  * scratch space, and what is worth keeping is applied or saved elsewhere.

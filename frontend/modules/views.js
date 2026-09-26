@@ -524,17 +524,19 @@ export const sprints = () => {
       <div class="meter"><i style="width:${share}%"></i></div>
       ${
         closed
-          ? '<p class="sprint-note">Closed. Kept as history.</p>'
+          ? `<div class="sprint-card-actions"><p class="sprint-note">Closed. Kept as history.</p><button class="button ai-outline" data-retro="${sprint.id}">${spark(13)}Retrospective</button></div>`
           : `<div class="sprint-card-actions">
               <button class="button outline" data-edit-sprint="${sprint.id}">Edit</button>
               <button class="button outline" data-close-sprint="${sprint.id}">Close sprint</button>
               ${totals.stories ? '' : `<button class="button outline danger" data-delete-sprint="${sprint.id}">Delete</button>`}
+              <button class="button ai-outline" data-retro="${sprint.id}">${spark(13)}Retrospective</button>
             </div>`
       }
     </article>`;
   };
 
   return `${head('Sprints', 'Sprint history', 'Every sprint this team has run, and how each one landed.', '<button class="button dark" id="new-sprint">+ New sprint</button>')}
+    ${retroPanel()}
     <div class="year-nav">
       <button class="button outline" id="prev-year" aria-label="Previous year">←</button>
       <strong>${state.year}</strong>
@@ -898,6 +900,46 @@ export const mentionPicks = () => {
         .some((part) => part.startsWith(typed)),
     )
     .slice(0, 6);
+};
+
+/**
+ * A sprint looked back on. The facts are always shown; what went well, what to
+ * change and what to do next are ticked to keep, and saved to the team's
+ * memory, where the assistant and the planner will find them.
+ */
+const retroPanel = () => {
+  const retro = state.retro;
+  if (!retro) return '';
+  const sprint = state.sprints.find((item) => item.id === retro.sprintId);
+  if (retro.loading || !retro.data) {
+    return `<section class="panel retro ai"><p class="eyebrow">${spark()}Retrospective · ${html(sprint?.name || '')}</p><div class="ask-turn ai thinking"><span></span><span></span><span></span></div></section>`;
+  }
+  const { data } = retro;
+  const byModel = data.generated_by !== 'rules';
+  const group = (name, label, items, kind) =>
+    items.length
+      ? `<div class="retro-group"><h3>${label}</h3><ul>${items
+          .map(
+            (item, index) =>
+              `<li><label class="check"><input type="checkbox" data-retro-item="${name}:${index}" data-kind="${kind}" checked /> ${html(item)}</label></li>`,
+          )
+          .join('')}</ul></div>`
+      : '';
+  return `<section class="panel retro${byModel ? ' ai' : ''}">
+    <div class="panel-head"><div><p class="eyebrow">${byModel ? spark() : ''}Retrospective · ${html(sprint?.name || '')}</p><h2>How the sprint went</h2></div><button type="button" class="drawer-close" id="retro-close" aria-label="Close">✕</button></div>
+    <ul class="retro-facts">${data.facts.map((fact) => `<li>${html(fact)}</li>`).join('')}</ul>
+    <div class="retro-groups">
+      ${group('went_well', 'Went well', data.went_well, 'event')}
+      ${group('to_improve', 'To improve', data.to_improve, 'event')}
+      ${group('actions', 'Next time', data.actions, 'decision')}
+    </div>
+    ${
+      data.went_well.length + data.to_improve.length + data.actions.length
+        ? '<div class="plan-actions"><button class="button dark" id="retro-save">Save the ticked ones to team memory</button><span class="spacer">Next steps are kept as decisions.</span></div>'
+        : ''
+    }
+    <p class="refresh">${byModel ? `Written by ${html(data.generated_by)}` : 'From the sprint’s data'}</p>
+  </section>`;
 };
 
 /** Smaller stories proposed to replace a big one, for a person to accept. */
