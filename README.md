@@ -529,6 +529,24 @@ runs through MLX on Apple silicon, which a Linux container does not have.
 
 The image runs as a non-root user and without `--reload`. `AUTH_SECRET` has no
 default and the app refuses to start without one, so a misconfigured container
+**On the internet**, with HTTPS: point a domain at the server, set `DOMAIN`
+and `PUBLIC_URL` (`https://` plus the domain) in `.env`, and
+
+```bash
+docker compose --profile https up -d --build
+```
+
+Caddy takes a certificate from Let's Encrypt and renews it by itself; ports 80
+and 443 have to reach the server. Without `DOMAIN` it serves `localhost` on a
+certificate of its own, to try the setup. The app trusts only the proxy to say
+who a client is: trusting nobody made every visitor look like the proxy and
+share one rate limit, and trusting everybody would let anyone reaching port
+8000 directly claim any address they liked.
+
+A small server is enough -- one core and 1 GB of memory runs a team -- on any
+provider that gives you a machine with Docker. Set `PUBLIC_URL`, so links in
+emails are whole, and SMTP, so they are sent.
+
 fails immediately rather than serving with a known secret.
 
 Running the app on the host with `MONGODB_URL` pointing at any MongoDB keeps

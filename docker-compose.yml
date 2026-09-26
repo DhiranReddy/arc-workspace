@@ -2,6 +2,11 @@
 #
 #   docker compose up -d --build
 #
+# On a public server, add HTTPS with a certificate that renews itself: point a
+# domain at the server, put DOMAIN and PUBLIC_URL in .env, and
+#
+#   docker compose --profile https up -d --build
+#
 # Settings come from .env, as they do when running locally -- AUTH_SECRET is
 # required and the app refuses to start without it. The database address is
 # set here, so a MONGODB_URL in .env meant for local work does not leak in.
@@ -22,6 +27,13 @@ services:
       # A local model runs through MLX on Apple silicon, which a Linux container
       # does not have. Here it is Anthropic with ANTHROPIC_API_KEY, or rules.
       MODEL_PROVIDER: anthropic
+      # Only the proxy may say who the client really is. Trusting nobody made
+      # every visitor look like the proxy, sharing one rate limit -- five
+      # sign-ups an hour for the whole internet. Trusting everybody would let
+      # anyone reaching port 8000 directly claim any address they liked.
+      FORWARDED_ALLOW_IPS: 172.31.250.10
+    networks:
+      - internal
     depends_on:
       mongo:
         condition: service_healthy
@@ -34,6 +46,8 @@ services:
 
   mongo:
     image: mongo:8.0
+    networks:
+      - internal
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -52,6 +66,8 @@ services:
   #     < backups/ai_auto_scrum-YYYY-MM-DD.archive.gz
   backup:
     image: mongo:8.0
+    networks:
+      - internal
     depends_on:
       mongo:
         condition: service_healthy
@@ -69,5 +85,42 @@ services:
         done
     restart: unless-stopped
 
+  # HTTPS in front of the app, only with --profile https. Caddy fetches a
+  # certificate for DOMAIN from Let's Encrypt and renews it by itself; DOMAIN
+  # has to point at this server, with ports 80 and 443 reaching it. Without
+  # DOMAIN it serves localhost on a certificate of its own, to try the setup.
+  # Configured here rather than in a Caddyfile: a mounted file needs Docker
+  # Desktop on a Mac to share the project's folder, which it may not.
+  proxy:
+    image: caddy:2
+    profiles:
+      - https
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:8000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      internal:
+        ipv4_address: 172.31.250.10
+    depends_on:
+      - app
+    restart: unless-stopped
+
+networks:
+  # A fixed range, so the proxy's address -- the only one the app trusts to
+  # name a client -- is known in advance.
+  internal:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+
 volumes:
   mongo-data:
+  # Caddy's certificates. Losing them means asking Let's Encrypt again, which
+  # rate-limits a domain that asks too often.
+  caddy-data:
+  caddy-config:
