@@ -14,6 +14,7 @@ alone -- about a person, risk, load or the standup -- are answered that way.
 
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from uuid import UUID
@@ -73,6 +74,8 @@ CHANGE_WORDS = (
     "move", "reassign", "assign", "give", "hand", "rebalance", "balance", "add", "create",
     "new story", "split", "should", "suggest", "fix", "free up", "what would you", "who should",
 )
+
+GUESSED_PRONOUN = re.compile(r"\b(he|him|his|himself|she|her|hers|herself)\b", re.IGNORECASE)
 
 # Words that point a question at one of the facts the rules can answer.
 RISK_WORDS = ("risk", "late", "behind", "stuck", "slip", "block", "long", "overdue")
@@ -319,17 +322,64 @@ def ask(
     project: Project, asker: dict[str, str], question: str, history: list[MemoryTurn]
 ) -> AssistantAnswer:
     ws = gather(project, asker)
+    raw = model.ask(_system(project), _prompt(ws, question, history), max_tokens=900)
+    return _finish(project, ws, asker, question, raw)
+
+
+def _system(project: Project) -> str:
+    # The project's own key in the examples: shown "ATL-12", a model on the
+    # DEMO project proposed moving ATL-12, which does not exist.
+    return SYSTEM.replace("KEY-", f"{project.key}-")
+
+
+def _prompt(ws: "Workspace", question: str, history: list[MemoryTurn]) -> str:
     earlier = "".join(
         f"{'Q' if turn.role == 'user' else 'A'}: {turn.content}\n" for turn in history[-6:]
     )
-    prompt = (
+    return (
         f"<workspace>\n{ws.text}\n</workspace>\n\n"
         + (f"Earlier in this conversation:\n{earlier}\n" if earlier else "")
         + f"Question: {question}"
     )
-    # The project's own key in the examples: shown "ATL-12", a model on the
-    # DEMO project proposed moving ATL-12, which does not exist.
-    raw = model.ask(SYSTEM.replace("KEY-", f"{project.key}-"), prompt, max_tokens=900)
+
+
+def ask_streaming(
+    project: Project, asker: dict[str, str], question: str, history: list[MemoryTurn]
+) -> Iterator[dict]:
+    """The answer as the model writes it -- {"text": ...} pieces -- then the
+    checked answer, {"done": ...}, which is what counts: it replaces what was
+    shown, and carries the proposals and sources.
+
+    Only the prose is passed on as it comes. The ACTIONS line is held back, as
+    is an answer the model wrapped in JSON: neither is for reading.
+    """
+    ws = gather(project, asker)
+    raw, shown = "", 0
+    for piece in model.stream(_system(project), _prompt(ws, question, history), 900):
+        raw += piece
+        readable = _readable(raw)
+        if len(readable) > shown:
+            yield {"text": readable[shown:]}
+            shown = len(readable)
+    final = _finish(project, ws, asker, question, raw.strip() or None)
+    yield {"done": final.model_dump(mode="json")}
+
+
+def _readable(raw: str) -> str:
+    """What of a reply so far can be shown: up to its ACTIONS line, keeping back
+    anything that may be the start of one."""
+    if raw.lstrip().startswith(("{", "`")):
+        return ""
+    text = raw.split("ACTIONS:")[0]
+    for cut in range(len("ACTIONS:") - 1, 0, -1):
+        if text.endswith("ACTIONS:"[:cut]):
+            return text[:-cut]
+    return text
+
+
+def _finish(
+    project: Project, ws: "Workspace", asker: dict[str, str], question: str, raw: str | None
+) -> AssistantAnswer:
     if raw is None:
         text = _by_rules(ws, question, asker)
         return AssistantAnswer(
@@ -372,12 +422,17 @@ def _read(raw: str) -> tuple[str, list]:
     answer, marker, rest = text.rpartition("ACTIONS:")
     if not marker:
         return text, []
-    start, end = rest.find("["), rest.rfind("]")
-    try:
-        actions = json.loads(rest[start : end + 1]) if start != -1 and end > start else []
-    except json.JSONDecodeError:
-        actions = []
-    return answer.strip(), actions if isinstance(actions, list) else []
+    # Each object after the marker, whether the model wrote them as the array it
+    # was asked for or -- as a 7B does -- as a bulleted list of them.
+    decoder, actions, at = json.JSONDecoder(), [], rest.find("{")
+    while at != -1:
+        try:
+            item, end = decoder.raw_decode(rest, at)
+            actions.append(item)
+        except json.JSONDecodeError:
+            end = at + 1
+        at = rest.find("{", end)
+    return answer.strip(), actions
 
 
 def _check(project: Project, ws: Workspace, proposed: list) -> list[ProposedAction]:
@@ -388,6 +443,10 @@ def _check(project: Project, ws: Workspace, proposed: list) -> list[ProposedActi
         if not isinstance(item, dict):
             continue
         why = str(item.get("why", "")).strip()
+        # A reason that guesses someone's pronouns is dropped rather than put on
+        # a button: the model is told to use names, and a small one forgets.
+        if GUESSED_PRONOUN.search(why):
+            why = ""
         if item.get("type") == "reassign":
             issue = ws.stories.get(str(item.get("story", "")).strip().lower())
             person = ws.people.get(str(item.get("to", "")).strip().lower())

@@ -12,7 +12,9 @@ Everything still falls back to the rule-based path when no model answers.
 """
 
 import logging
+import queue
 import threading
+from collections.abc import Iterator
 
 from .config import settings
 
@@ -93,7 +95,8 @@ def _ask_local(system: str, prompt: str, max_tokens: int) -> str | None:
         return None
 
 
-def _generate_locally(system, prompt, max_tokens, load, generate, make_sampler) -> str | None:
+def _loaded(load, system: str, prompt: str) -> tuple:
+    """The local model, its tokenizer, and the conversation as it reads it."""
     global _local
     if not _local:
         logger.info("Loading %s -- the first answer waits for this", settings.local_model)
@@ -104,6 +107,11 @@ def _generate_locally(system, prompt, max_tokens, load, generate, make_sampler) 
         add_generation_prompt=True,
         tokenize=False,
     )
+    return model, tokenizer, chat
+
+
+def _generate_locally(system, prompt, max_tokens, load, generate, make_sampler) -> str | None:
+    model, tokenizer, chat = _loaded(load, system, prompt)
     text = generate(
         model,
         tokenizer,
@@ -113,3 +121,64 @@ def _generate_locally(system, prompt, max_tokens, load, generate, make_sampler) 
         sampler=make_sampler(temp=0.2),
     ).strip()
     return text or None
+
+
+def stream(system: str, prompt: str, max_tokens: int = 1000) -> Iterator[str]:
+    """The answer as it is written, piece by piece. Nothing at all when there is
+    no model, or it failed before a word -- which is the caller's cue to answer
+    without one.
+
+    Generated on a thread of its own and handed over through a queue: a local
+    model must not be driven from whichever pool thread asks for the next piece.
+    """
+    produce = _stream_local if settings.model_provider == "local" else _stream_anthropic
+    pieces: queue.Queue = queue.Queue()
+
+    def work() -> None:
+        try:
+            for piece in produce(system, prompt, max_tokens):
+                pieces.put(piece)
+        except Exception:
+            logger.warning("The model failed mid-answer", exc_info=True)
+        finally:
+            pieces.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+    while (piece := pieces.get()) is not None:
+        yield piece
+
+
+def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
+    if not settings.anthropic_api_key:
+        return
+    try:
+        import anthropic
+    except ImportError:
+        return
+    client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60.0)
+    with client.messages.stream(
+        model=settings.anthropic_model,
+        max_tokens=max_tokens,
+        system=system,
+        messages=[{"role": "user", "content": prompt}],
+    ) as answer:
+        yield from answer.text_stream
+
+
+def _stream_local(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
+    try:
+        from mlx_lm import load, stream_generate
+        from mlx_lm.sample_utils import make_sampler
+    except ImportError:
+        logger.warning("MODEL_PROVIDER=local needs mlx-lm (pip install mlx-lm) on Apple silicon")
+        return
+    with _one_at_a_time:
+        model, tokenizer, chat = _loaded(load, system, prompt)
+        for response in stream_generate(
+            model,
+            tokenizer,
+            prompt=chat,
+            max_tokens=min(max_tokens, settings.local_model_max_tokens),
+            sampler=make_sampler(temp=0.2),
+        ):
+            yield response.text

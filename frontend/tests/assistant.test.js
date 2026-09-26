@@ -39,8 +39,11 @@ beforeEach(async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const path = String(url);
     let body = [];
-    if (path === '/projects/p1/assistant') body = ANSWER;
-    else if (path === '/issues/i12') {
+    if (path === '/projects/p1/assistant/stream') {
+      return new Response(
+        `data: ${JSON.stringify({ text: 'Marcus Chen ' })}\n\ndata: ${JSON.stringify({ done: ANSWER })}\n\n`,
+      );
+    } else if (path === '/issues/i12') {
       body = {
         id: 'i12',
         project_id: 'p1',
@@ -70,7 +73,7 @@ test('a starter question is asked, and the answer comes back marked as the AI’
   document.querySelector('[data-ask="Who has room this sprint?"]').click();
   await settle();
 
-  expect(calls('POST', '/projects/p1/assistant')).toEqual([
+  expect(calls('POST', '/projects/p1/assistant/stream')).toEqual([
     { question: 'Who has room this sprint?', history: [] },
   ]);
   const answer = document.querySelector('.ask-turn.ai');
@@ -90,7 +93,7 @@ test('a follow-up carries the conversation so far', async () => {
   document.querySelector('#ask-form').dispatchEvent(new Event('submit', { cancelable: true }));
   await settle();
 
-  const [, second] = calls('POST', '/projects/p1/assistant');
+  const [, second] = calls('POST', '/projects/p1/assistant/stream');
   expect(second.history.map((turn) => turn.role)).toEqual(['user', 'assistant']);
   expect(second.question).toBe('And after them?');
 });
@@ -115,4 +118,38 @@ test('a story the answer names opens in its panel', async () => {
 
   expect(document.querySelector('#issue-title').value).toBe('Dispute handling');
   expect(document.querySelector('#assistant')).toBeNull();
+});
+
+test('the answer shows as it is written, then settles into the checked one', async () => {
+  let push;
+  globalThis.fetch.mockImplementationOnce(
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            push = (event) =>
+              event
+                ? controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`))
+                : controller.close();
+          },
+        }),
+      ),
+  );
+  document.querySelector('[data-ask="Who has room this sprint?"]').click();
+  await settle();
+  expect(document.querySelector('.ask-turn.thinking')).not.toBeNull();
+
+  push({ text: 'Marcus Chen has ' });
+  await settle();
+  push({ text: 'the most room.' });
+  await settle();
+  expect(document.querySelector('#ask-live').textContent).toBe('Marcus Chen has the most room.');
+  expect(document.querySelector('[data-apply]')).toBeNull(); // nothing to apply yet
+
+  push({ done: ANSWER });
+  push(null);
+  await settle();
+  expect(document.querySelector('#ask-live')).toBeNull();
+  expect(document.querySelector('#assistant').textContent).toContain(ANSWER.answer);
+  expect(document.querySelector('[data-apply]')).not.toBeNull();
 });

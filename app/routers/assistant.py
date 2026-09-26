@@ -4,13 +4,15 @@ Each can call a model, so each spends from one allowance per person. Each also
 answers without a model, from the facts, so nothing here fails for want of one.
 """
 
+import json
 from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 
 from .. import ratelimit
-from ..assistant import ask
+from ..assistant import ask, ask_streaming
 from ..dependencies import (
     current_user,
     project_today,
@@ -54,6 +56,25 @@ def ask_assistant(
 ) -> AssistantAnswer:
     """Ask anything about the workspace. Answered from what the asker can see."""
     return ask(_member(project_id, user), user, payload.question, payload.history)
+
+
+@router.post("/projects/{project_id}/assistant/stream")
+def ask_assistant_streaming(
+    project_id: UUID, payload: AssistantQuestion, user: dict[str, str] = Depends(current_user)
+) -> StreamingResponse:
+    """The same answer, as server-sent events while it is written: "text" pieces
+    to show as they come, then "done" with the checked answer, which replaces
+    them. A slow model's ten seconds read as an answer arriving, not a wait."""
+    project = _member(project_id, user)
+    events = (
+        f"data: {json.dumps(event)}\n\n"
+        for event in ask_streaming(project, user, payload.question, payload.history)
+    )
+    return StreamingResponse(
+        events,
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/projects/{project_id}/stories/draft", response_model=StoryDraft)

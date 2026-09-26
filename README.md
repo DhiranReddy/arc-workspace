@@ -410,6 +410,9 @@ marks model-written text with a spark.
   activity. When a question asks for a change, it may propose one -- reassign a
   story, create one -- which becomes a button only if every story, person and
   number in it is real, and nothing is written until a person presses it.
+  The panel reads `POST .../assistant/stream`, which sends the answer as it is
+  written -- the local model's first words in about three seconds rather than
+  the whole answer in ten -- and then the checked answer, which replaces it.
 - **Write a story from its title** (`POST .../stories/draft`): a description,
   acceptance criteria, an estimate judged against the team's recent stories, and
   a type, filled into the form for a person to edit. Without a model the line is

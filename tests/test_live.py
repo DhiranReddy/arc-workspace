@@ -58,6 +58,8 @@ def test_reading_asking_the_model_or_a_refused_change_announce_nothing() -> None
         other.get(f'{base}/backlog', headers=grace)
         with patch('app.model.ask', return_value='Nothing to report.'):
             other.post(f'{base}/assistant', headers=grace, json={'question': 'Anything?'})
+        with patch('app.model.stream', return_value=iter(['Nothing.'])):
+            other.post(f'{base}/assistant/stream', headers=grace, json={'question': 'Any?'})
         other.post(f'{base}/issues', headers=grace, json={'title': ''})  # 422
 
     assert heard(client, ada, base, quiet) == []

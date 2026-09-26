@@ -147,3 +147,70 @@ def test_only_the_team_may_ask_and_the_ai_budget_is_shared() -> None:
         ratelimit.ai_budget(user_id)
     assert ask(client, base, ada, 'Hi', 'Hi')[0].status_code == 429
     assert UUID(user_id)
+
+
+def test_a_streamed_answer_shows_its_prose_as_it_comes_and_never_its_actions() -> None:
+    import json as _json
+
+    client = TestClient(app)
+    project, ada, grace, grace_id, refunds, _, base = setup(client)
+    key = f'{project["key"]}-{refunds["number"]}'
+    pieces = [
+        'Ada has room; ', 'move it to her.\nACT', 'IONS: [{"type": "reassign", ',
+        f'"story": "{key}", "to": "Ada"}}]',
+    ]
+    with patch('app.model.stream', return_value=iter(pieces)):
+        response = client.post(
+            f'{base}/assistant/stream', headers=ada, json={'question': 'Rebalance please'}
+        )
+    events = [
+        _json.loads(line.removeprefix('data: '))
+        for line in response.text.splitlines() if line.startswith('data: ')
+    ]
+    *pieces_shown, done = events
+
+    shown = ''.join(event['text'] for event in pieces_shown)
+    assert shown.strip() == 'Ada has room; move it to her.'
+    assert 'ACT' not in shown
+    assert done['done']['actions'][0]['issue_id'] == refunds['id']
+
+
+def test_without_a_model_the_stream_ends_with_the_facts() -> None:
+    client = TestClient(app)
+    project, ada, *_, base = setup(client)
+
+    with patch('app.model.stream', return_value=iter([])):
+        response = client.post(
+            f'{base}/assistant/stream', headers=ada, json={'question': 'What is Grace doing?'}
+        )
+
+    [done] = [line for line in response.text.splitlines() if line.startswith('data: ')]
+    assert '"generated_by": "rules"' in done and 'Shared: fixed retries' in done
+
+
+def test_a_model_that_fails_mid_answer_ends_the_stream_rather_than_hanging_it() -> None:
+    from app import model
+
+    def breaks(*_):
+        yield 'Half an '
+        raise RuntimeError('connection lost')
+
+    with patch.object(model, '_stream_anthropic', breaks):
+        assert list(model.stream('system', 'prompt')) == ['Half an ']
+
+
+def test_proposals_written_as_a_list_still_count_and_guessed_pronouns_stay_off_buttons() -> None:
+    client = TestClient(app)
+    project, ada, grace, grace_id, refunds, _, base = setup(client)
+    key = f'{project["key"]}-{refunds["number"]}'
+    reply = (
+        'Ada has the most room.\n\nACTIONS: \n'
+        f'- {{"type": "reassign", "story": "{key}", "to": "Ada", "why": "She has room."}}\n'
+        '- {"type": "create_story", "title": "Retry dashboard", "why": "Nobody watches retries."}'
+    )
+
+    answer, _ = ask(client, base, ada, 'Move it to whoever has room', reply)
+
+    move, new = answer.json()['actions']
+    assert move["summary"] == f"Give {key} Refund webhooks to Ada"
+    assert new['summary'].endswith('-- Nobody watches retries.')

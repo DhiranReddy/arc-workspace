@@ -2718,27 +2718,65 @@ const askAssistant = async (question) => {
   state.askOpen = true;
   state.asking = true;
   render();
+  // The answer is shown as it is written. Its text is put straight into its
+  // paragraph rather than repainting the page for every few words.
+  const turn = { role: 'assistant', content: '', streaming: true };
+  state.askThread = [...state.askThread, turn];
+  render();
   try {
-    const reply = await apiRequest(
-      `/projects/${state.project.id}/assistant`,
-      { method: 'POST', body: JSON.stringify({ question: text, history }) },
-      state.token,
-    );
-    state.askThread = [
-      ...state.askThread,
-      {
-        role: 'assistant',
-        content: reply.answer,
-        sources: reply.sources,
-        actions: reply.actions,
-        generated_by: reply.generated_by,
-      },
-    ];
+    let response;
+    try {
+      response = await fetch(`/projects/${state.project.id}/assistant/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}` },
+        body: JSON.stringify({ question: text, history }),
+      });
+    } catch {
+      throw new Error('Could not reach the server. Check your connection and try again.');
+    }
+    if (!response.ok || !response.body) {
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.detail || 'That did not work.');
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let reply = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop();
+      for (const event of events) {
+        if (!event.startsWith('data: ')) continue;
+        const data = JSON.parse(event.slice(6));
+        if (data.done) reply = data.done;
+        else if (data.text) {
+          turn.content += data.text;
+          const live = document.querySelector('#ask-live');
+          if (live) live.textContent = turn.content;
+          else render();
+          const thread = document.querySelector('#ask-thread');
+          if (thread) thread.scrollTop = thread.scrollHeight;
+        }
+      }
+    }
+    if (!reply) throw new Error('The answer was cut off. Ask again?');
+    // The checked answer replaces what was shown: it is what counts.
+    Object.assign(turn, {
+      content: reply.answer,
+      sources: reply.sources,
+      actions: reply.actions,
+      generated_by: reply.generated_by,
+      streaming: false,
+    });
   } catch (error) {
-    state.askThread = [
-      ...state.askThread,
-      { role: 'assistant', content: error.message || 'That did not work.', generated_by: 'rules' },
-    ];
+    Object.assign(turn, {
+      content: error.message || 'That did not work.',
+      generated_by: 'rules',
+      streaming: false,
+    });
   } finally {
     state.asking = false;
     render();

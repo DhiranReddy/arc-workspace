@@ -187,6 +187,10 @@ export const assistantPanel = () => {
             }</div>`,
         )
         .join('');
+      if (turn.streaming && !turn.content)
+        return '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>';
+      if (turn.streaming)
+        return `<div class="ask-turn ai"><p class="ask-text" id="ask-live" aria-live="polite">${html(turn.content)}</p></div>`;
       const byModel = turn.generated_by && turn.generated_by !== 'rules';
       return `<div class="ask-turn${byModel ? ' ai' : ''}">
         <p class="ask-text">${html(turn.content)}</p>
@@ -202,11 +206,7 @@ export const assistantPanel = () => {
   ).join('')}</div></div>`;
   return `<aside class="assistant" id="assistant" aria-label="Ask AI">
     <div class="assistant-head"><strong>${spark(15)}Ask AI</strong><button type="button" class="drawer-close" id="ask-close" aria-label="Close">✕</button></div>
-    <div class="ask-thread" id="ask-thread">${turns || empty}${
-      state.asking
-        ? '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>'
-        : ''
-    }</div>
+    <div class="ask-thread" id="ask-thread">${turns || empty}</div>
     <form class="ask-form" id="ask-form">
       <textarea id="ask-text" rows="2" placeholder="Ask about this workspace…" aria-label="Your question">${html(state.askDraft)}</textarea>
       <button class="button dark" type="submit"${state.asking ? ' disabled' : ''}>Ask</button>
