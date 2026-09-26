@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import live
 from .config import FRONTEND, settings
 from .live import AnnounceChanges
 from .routers.account import router as account_router
@@ -47,6 +48,9 @@ async def _every_minute() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # With MongoDB there may be several workers or servers: changes go through it.
+    if isinstance(store, MongoStore):
+        live.relay_through(store.database)
     ticker = asyncio.create_task(_every_minute()) if settings.scheduler_enabled else None
     yield
     if ticker:

@@ -89,3 +89,48 @@ def test_only_the_team_may_watch() -> None:
     eve = {'Authorization': f"Bearer {outsider['access_token']}"}
 
     assert client.get(f"/projects/{project['id']}/events", headers=eve).status_code == 404
+
+
+def test_a_change_made_in_one_process_reaches_pages_watching_another() -> None:
+    """Two workers, one MongoDB: what one announces, the other's pages hear.
+
+    Needs a real MongoDB on localhost -- a tailable cursor is not something a
+    stand-in can do -- so it is skipped where there is none.
+    """
+    import asyncio
+    import os
+    import subprocess
+    import sys
+    from uuid import uuid4
+
+    import pytest
+    from pymongo import MongoClient
+
+    try:
+        MongoClient('mongodb://localhost:27017', serverSelectionTimeoutMS=300).admin.command('ping')
+    except Exception:
+        pytest.skip('no MongoDB on localhost')
+    database = f'aas_live_{uuid4().hex[:8]}'
+    project_id = uuid4()
+    other_worker = (
+        'import time; from uuid import UUID; from pymongo import MongoClient; '
+        'from app import live; '
+        f"live.relay_through(MongoClient('mongodb://localhost:27017')['{database}']); "
+        f"time.sleep(0.5); live.publish(UUID('{project_id}'))"
+    )
+    try:
+        with patch.object(live, '_changes', None):
+            live.relay_through(MongoClient('mongodb://localhost:27017')[database])
+
+            async def watch():
+                heard = []
+                stream = live.watch(project_id)
+                await anext(stream)  # ": watching"
+                subprocess.Popen([sys.executable, '-c', other_worker], env=os.environ)
+                heard.append(await asyncio.wait_for(anext(stream), timeout=10))
+                await stream.aclose()
+                return heard
+
+            assert asyncio.run(watch()) == ['data: changed\n\n']
+    finally:
+        MongoClient('mongodb://localhost:27017').drop_database(database)

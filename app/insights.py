@@ -96,7 +96,7 @@ def story_risks(
                 article = "an" if str(issue.story_points).startswith(("8", "11", "18")) else "a"
                 risks[issue.id] = (
                     f"In progress {spent} working days; {article} {issue.story_points}-point "
-                    f"story usually takes this team about {expected}."
+                    f"story usually takes this team about {expected} working days."
                 )
         elif spent > 5:
             risks[issue.id] = f"In progress {spent} working days, with no estimate to judge by."

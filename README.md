@@ -119,6 +119,9 @@ itself against who is actually available.
   project (`GET .../events`); a change announces only "changed", and each page
   re-reads what it may see through the ordinary endpoints, so nothing leaks
   through the announcement. Asking the AI announces nothing.
+  With MongoDB, changes go through a small capped collection that every
+  worker and every server follows, so it works however many there are --
+  without the replica set that change streams would need.
 - Discuss a story in its side panel: questions, the decision, why it changed.
   The thread is read when the story opens rather than with the workspace, and
   only whoever wrote a comment can take it back -- not a lead either.
@@ -700,9 +703,6 @@ serves is built or bundled -- the portal is still plain ES modules.
   `PATCH` an issue's `completed_on` to place them.
 - The planner does not split stories itself (a person can, with the AI's
   help) or account for dependencies between them.
-- Live updates are announced within one process. Pages connected to a second
-  worker or server hear nothing from this one; Redis pub/sub or Mongo change
-  streams are the upgrade when there is more than one.
 - A pasted image is served to anyone with its address, without signing in: an
   image in a page cannot send the sign-in token. The address is a random id
   nobody can guess or list; signed, expiring links are the upgrade.

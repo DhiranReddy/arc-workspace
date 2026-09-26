@@ -6,15 +6,24 @@ every page watching it -- as "changed" and nothing more. Each page then reads
 what it is allowed to see through the ordinary endpoints, so nothing leaks
 through the announcement itself.
 
-ponytail: in one process's memory. Pages connected to a second worker or a
-second server hear nothing from this one; move the announcements to Redis
-pub/sub, or Mongo change streams, when there is more than one.
+With MongoDB, a change is written to a small capped collection, and every
+process -- each worker, each server -- follows it and tells its own pages. A
+capped collection with a tailable cursor, rather than change streams, because
+change streams need a replica set and a team server runs one MongoDB. Without
+MongoDB there is one process, and it tells its pages directly.
 """
 
 import asyncio
+import logging
 import re
+import threading
+import time
 from collections.abc import AsyncIterator
 from uuid import UUID
+
+from pymongo import CursorType
+
+logger = logging.getLogger(__name__)
 
 # How long one stream stays open. The page reconnects straight away; a bounded
 # stream is what lets the server restart without waiting on open connections.
@@ -33,12 +42,70 @@ ASKING = re.compile(
 )
 
 
+# Where changes go when more than one process may be listening: a MongoDB
+# collection every process follows. None: this process alone.
+_changes = None
+
+
 def publish(project_id: UUID) -> None:
     """Announce a change. Safe to call from any thread: endpoints run in a pool."""
+    if _changes is not None:
+        try:
+            _changes.insert_one({"project_id": str(project_id)})
+            return
+        except Exception:
+            logger.warning("Could not relay a change; telling this process's pages only")
+    _deliver(project_id)
+
+
+def _deliver(project_id: UUID) -> None:
+    """Tell this process's pages watching the project."""
     if _loop is None:
         return
     for queue in list(_watchers.get(project_id, ())):
         _loop.call_soon_threadsafe(queue.put_nowait, "changed")
+
+
+def relay_through(database) -> None:
+    """Announce changes through MongoDB, and follow them there, from now on."""
+    global _changes
+    if "changes" not in database.list_collection_names():
+        database.create_collection("changes", capped=True, size=1_000_000, max=10_000)
+    changes = database["changes"]
+    # Marked before anything is announced, so nothing announced is missed.
+    marker = changes.insert_one({"project_id": None}).inserted_id
+    _changes = changes
+    threading.Thread(
+        target=_follow, args=(changes, marker), daemon=True, name="live-relay"
+    ).start()
+
+
+def _follow(changes, marker) -> None:
+    """Pass every change any process writes on to this process's pages.
+
+    ponytail: if the collection wraps past a cursor that fell behind, the
+    cursor dies and is reopened from the end, so a burst of over ten thousand
+    changes in a moment can go unannounced. Pages re-read on their next change.
+    """
+    while True:
+        try:
+            # A marker of this process's own: what comes after it, in the order
+            # it was written, is news; what came before it is not. (It also keeps
+            # the collection from being empty, which kills a tailable cursor.)
+            marker = marker or changes.insert_one({"project_id": None}).inserted_id
+            cursor = changes.find(cursor_type=CursorType.TAILABLE_AWAIT)
+            caught_up = False
+            while cursor.alive:
+                # Each pass waits on the server for up to a second for more.
+                for change in cursor:
+                    if not caught_up:
+                        caught_up = change["_id"] == marker
+                    elif change.get("project_id"):
+                        _deliver(UUID(change["project_id"]))
+        except Exception:
+            logger.warning("Lost the live relay; reconnecting", exc_info=True)
+        marker = None  # a fresh one when reconnecting
+        time.sleep(1)
 
 
 async def watch(project_id: UUID) -> AsyncIterator[str]:
