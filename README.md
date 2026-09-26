@@ -6,7 +6,8 @@ itself against who is actually available.
 ## Project structure
 
 - `app/main.py` assembles the FastAPI application.
-- `app/routers/` owns auth, projects, and project-scoped sprint operations.
+- `app/routers/` owns auth, projects, project-scoped sprint operations, epics,
+  and the AI endpoints.
 - `app/dependencies.py` owns authentication and project access guards.
 - `app/calculations.py` owns capacity, holiday, and utilisation maths. It is the
   only implementation; the frontend renders the numbers the API returns.
@@ -15,6 +16,11 @@ itself against who is actually available.
 - `app/insights.py` owns the burndown and the risk signals. Pure and offline.
 - `app/narrator.py` turns those facts into prose, via Claude or a local fallback.
 - `app/memory.py` owns the team's work memory: retrieval, answers, and extraction.
+- `app/assistant.py` answers questions about the project from what the asker may
+  see, and proposes changes a person applies.
+- `app/writer.py` writes stories from a line, splits big ones, drafts
+  retrospectives, and catches people up.
+- `app/live.py` tells open pages that their project changed.
 - `app/review.py` owns quarterly, half-yearly and yearly reviews written from the journal.
 - `app/notify.py` owns what leaves the product: Slack standups, emails, and the
   minute-by-minute job that sends them.
@@ -83,8 +89,17 @@ itself against who is actually available.
 - Export everything held about you as JSON, or delete your account and the
   personal record with it.
 - Track stories on a drag-and-drop board, and open any story -- on the board or
-  in the backlog -- in a side panel to edit the title, description, points, owner
-  and status. The command palette finds both.
+  in the backlog -- in a side panel to edit the title, description, points, owner,
+  status, epic and labels. The command palette finds both.
+- Group stories into **epics** (`.../epics`): the backlog lists each with how
+  many of its stories and points are done, across the sprint and the backlog,
+  and picking one narrows the board and the backlog to it. Deleting an epic
+  keeps its stories. **Labels** are free tags, kept trimmed, lower-case and once
+  each, up to ten a story; the board filters by them too.
+- See a teammate's changes as they happen. Every open page keeps a stream on its
+  project (`GET .../events`); a change announces only "changed", and each page
+  re-reads what it may see through the ordinary endpoints, so nothing leaks
+  through the announcement. Asking the AI announces nothing.
 - Discuss a story in its side panel: questions, the decision, why it changed.
   The thread is read when the story opens rather than with the workspace, and
   only whoever wrote a comment can take it back -- not a lead either.
@@ -380,6 +395,44 @@ assembled from the same signals stands in. The `generated_by` field says which
 one you got, and the UI shows it. **The signals are always real**; only the
 prose depends on the model.
 
+### The AI
+
+Everywhere the product uses a model, the same rules hold: **the facts are
+computed, the model only writes, what it writes is checked, and without a model
+the facts still come.** `generated_by` always says who answered, and the UI
+marks model-written text with a spark.
+
+- **Ask AI** (`POST .../assistant`, the button beside every page) answers
+  questions about the project -- who has room, what is at risk, what someone is
+  doing, a standup in your words. It is shown only what the asker may see: the
+  sprint, each person's load against their hours after leave, shared journal
+  lines and the asker's own private ones, comments, memories, epics and recent
+  activity. When a question asks for a change, it may propose one -- reassign a
+  story, create one -- which becomes a button only if every story, person and
+  number in it is real, and nothing is written until a person presses it.
+- **Write a story from its title** (`POST .../stories/draft`): a description,
+  acceptance criteria, an estimate judged against the team's recent stories, and
+  a type, filled into the form for a person to edit. Without a model the line is
+  the title.
+- **Split a story** too big for a sprint (`POST .../issues/{id}/split`) into two
+  to five parts of at most 8 points each, which replace it -- or sit beside
+  it -- only when accepted. Splitting needs a model: it has to read what the
+  story is for.
+- **Retrospective** (`POST .../sprints/{id}/retro`): the sprint's facts -- what
+  was delivered against the commitment, what did not finish, what waited, what
+  ran long -- and from them what went well, what to improve and what to try
+  next. Tick the ones the team agrees with and they are saved to the work
+  memory, where the assistant and the planner find them.
+- **Catch me up.** On a story with a long discussion, a summary and the
+  decisions it reached (`POST .../issues/{id}/comments/summary`). On a project
+  you were away from, what others did since you last looked
+  (`GET .../digest?since=`), never what you did yourself.
+- **Running long.** A story in progress well past what its size usually takes
+  this team -- judged by its own hours per point and the owner's daily hours --
+  is flagged on its card, with why in its panel, and raised as a signal.
+
+All of them share one budget: 30 AI requests a minute per person.
+
 ## Run locally
 
 Requires Python 3.11+.
@@ -613,7 +666,13 @@ serves is built or bundled -- the portal is still plain ES modules.
 - The burndown dates completion from when an issue first reached done. Issues
   finished before this was introduced have no date and do not appear on it;
   `PATCH` an issue's `completed_on` to place them.
-- The planner does not split stories or account for dependencies between them.
+- The planner does not split stories itself (a person can, with the AI's
+  help) or account for dependencies between them.
+- Live updates are announced within one process. Pages connected to a second
+  worker or server hear nothing from this one; Redis pub/sub or Mongo change
+  streams are the upgrade when there is more than one.
+- Filtering the backlog by epic or label narrows the stories loaded so far, not
+  ones past the page shown. Labels in a CSV import are not read yet.
 - Dragging a card writes immediately and rolls back on failure; there is no
   undo beyond dragging it back.
 - The board shows the active sprint only. Older sprints are read-only history.
