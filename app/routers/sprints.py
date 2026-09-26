@@ -45,7 +45,7 @@ from ..models import (
     WorkStatus,
 )
 from ..narrator import narrate
-from ..notify import email_assignments, email_comment, mentioned
+from ..notify import mentioned, tell_assigned, tell_comment
 from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
 from ..standup import build_standup
 from ..store import store
@@ -417,11 +417,11 @@ def create_project_issue(
     )
     if issue.assignee_id:
         background_tasks.add_task(
-            email_assignments,
+            tell_assigned,
             project,
             UUID(user["id"]),
             store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog",
-            {issue.assignee_id: [issue.title]},
+            {issue.assignee_id: [issue]},
         )
     return store.add_issue(issue)
 
@@ -466,11 +466,11 @@ def update_project_issue(
         store.record(project_id, user, f"{user['name']} moved {issue.title} {moved_to}")
     if issue.assignee_id and issue.assignee_id != previous_owner:
         background_tasks.add_task(
-            email_assignments,
+            tell_assigned,
             project,
             UUID(user["id"]),
             store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog",
-            {issue.assignee_id: [issue.title]},
+            {issue.assignee_id: [issue]},
         )
     if "completed_on" in fields:
         pass  # The caller said when it was finished; do not overwrite it.
@@ -549,7 +549,7 @@ def add_issue_comment(
         )
     )
     store.record(project_id, user, f"{user['name']} commented on {issue.title}")
-    background_tasks.add_task(email_comment, project, issue, comment)
+    background_tasks.add_task(tell_comment, project, issue, comment)
     return _shown(comment)
 
 
@@ -646,11 +646,11 @@ def apply_project_sprint_plan(
     saved = []
     names = {member.id: member.name for member in store.get_project_members(project)}
     moved, cleared = [], 0
-    newly_theirs: dict[UUID, list[str]] = {}
+    newly_theirs: dict[UUID, list[Issue]] = {}
     for row in payload:
         issue = issues[row.issue_id]
         if row.assignee_id and row.assignee_id != issue.assignee_id:
-            newly_theirs.setdefault(row.assignee_id, []).append(issue.title)
+            newly_theirs.setdefault(row.assignee_id, []).append(issue)
         if issue.assignee_id and issue.assignee_id != row.assignee_id:
             if row.assignee_id is None:
                 cleared += 1
@@ -676,7 +676,7 @@ def apply_project_sprint_plan(
         "success",
     )
     background_tasks.add_task(
-        email_assignments, project, UUID(user["id"]), sprint.name, newly_theirs
+        tell_assigned, project, UUID(user["id"]), sprint.name, newly_theirs
     )
     # Work changing hands is what someone asks about later ("why is Grace on
     # checkout?"). First-time assignment is not: nothing moved.
@@ -889,6 +889,8 @@ def remove_project_member(
     project.member_ids.remove(member_id)
     project.lead_ids = [lead for lead in project.lead_ids if lead != member_id]
     store.save_project(project)
+    # Their news from a project they can no longer open would only lead to 404s.
+    store.delete_where("notifications", user_id=member_id, project_id=project_id)
 
 
 @router.get(

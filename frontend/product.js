@@ -8,7 +8,14 @@ import {
   recentWork,
   state,
 } from './modules/state.js';
-import { SYNCED, syncProjectFromApi, syncProjectsFromApi, toIssue } from './modules/sync.js';
+import {
+  SYNCED,
+  syncInbox,
+  syncProjectFromApi,
+  syncProjectsFromApi,
+  toIssue,
+} from './modules/sync.js';
+import { askForNative, nativeSupported, showNative } from './modules/native.js';
 import {
   appTemplate,
   authSubmitLabel,
@@ -700,6 +707,32 @@ const bind = () => {
       else commit();
     };
   document.querySelector('#account')?.addEventListener('click', () => modal('account'));
+  document.querySelector('#inbox')?.addEventListener('click', () => {
+    state.inboxOpen = !state.inboxOpen;
+    render();
+    if (state.inboxOpen) syncInbox();
+  });
+  document.querySelector('#inbox-read-all')?.addEventListener('click', () => readNews());
+  document.querySelectorAll('[data-note]').forEach((button) => {
+    button.onclick = () => {
+      state.inboxOpen = false;
+      readNews([button.dataset.note]);
+      openStory(button.dataset.noteIssue);
+    };
+  });
+  document.querySelector('#inbox-native')?.addEventListener('change', async (event) => {
+    if (!event.target.checked) {
+      state.nativeNews = false;
+    } else if (!nativeSupported()) {
+      notify('This browser cannot show notifications.');
+      state.nativeNews = false;
+    } else {
+      state.nativeNews = await askForNative();
+      if (!state.nativeNews) notify('Notifications are blocked for this site in your settings.');
+    }
+    persist();
+    render();
+  });
   document.querySelector('#resend-verification')?.addEventListener('click', async (event) => {
     event.currentTarget.disabled = true;
     try {
@@ -1914,6 +1947,7 @@ document.addEventListener(
       // Someone who arrived on an invitation link came to join a project, not
       // to create one. Show them the invitation rather than the setup modal.
       if (state.inviteId) return;
+      checkNews();
       // Signed in to follow a link to a story: go to it.
       if (openLinkedStory()) return;
       if (!state.project) modal('project');
@@ -2027,6 +2061,31 @@ document.addEventListener(
   },
   true,
 );
+/** Mark some notifications read -- or, with none named, all of them. */
+const readNews = async (ids) => {
+  try {
+    state.inbox = await apiRequest(
+      '/auth/me/notifications/read',
+      { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) },
+      state.token,
+    );
+    persist();
+    render();
+  } catch (error) {
+    notify(error.message || 'Could not update your notifications.');
+  }
+};
+/** Check the bell, and show anything new as a system notification if asked to. */
+const checkNews = async () => {
+  const fresh = await syncInbox();
+  if (!state.nativeNews) return;
+  for (const note of fresh.slice(0, 3)) {
+    showNative(note.title, note.excerpt, () => {
+      readNews([note.id]);
+      openStory(note.issue_id);
+    });
+  }
+};
 /** Arrived from the link that confirms an address: confirm it, then carry on. */
 const confirmEmail = async () => {
   const token = state.verifyToken;
@@ -2047,5 +2106,8 @@ const confirmEmail = async () => {
 render();
 if (state.verifyToken) confirmEmail();
 openLinkedStory();
+checkNews();
+// A minute is soon enough to hear about a mention, and cheap: one small read.
+setInterval(checkNews, 60_000);
 syncProjectsFromApi();
 syncProjectFromApi();

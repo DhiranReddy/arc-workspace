@@ -267,6 +267,14 @@ against the record beneath them.
 
 `app/notify.py` and a job that runs every minute inside the app:
 
+- **The bell.** Every comment on your story, mention, reply and piece of work
+  put on your name is kept in the app, across every project, whether or not it
+  was emailed -- without SMTP it is the only way anyone is told. Opening one
+  takes you to the story, in its project. The page checks once a minute, and
+  can show what is new as a notification from the system: in the desktop app
+  through the app, in a browser through the browser, once you turn it on for
+  that device. A reload does not replay what was already there.
+
 - **The standup to Slack** at a time the lead sets, on weekdays, in the project's
   timezone. `PUT .../integrations/slack` takes an incoming webhook address and
   nothing else: the server makes that request, so anything but

@@ -2072,3 +2072,129 @@ button.backlog-title:hover strong {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* The bell ------------------------------------------------------------------ */
+.inbox {
+  position: relative;
+}
+.inbox-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.inbox-button:hover,
+.inbox-button[aria-expanded='true'] {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.inbox-count {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+.inbox-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  display: grid;
+  gap: var(--s2);
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(520px, 75vh);
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  overflow-y: auto;
+}
+.inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--s1);
+}
+.inbox-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inbox-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+}
+.inbox-item:hover {
+  background: var(--surface-2);
+}
+.inbox-item.unread {
+  color: var(--text);
+}
+.inbox-item.unread::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  left: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.inbox-title {
+  font-size: var(--text-sm);
+  font-weight: 550;
+}
+.inbox-excerpt {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-item time {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.inbox-empty {
+  padding: var(--s4) var(--s2);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.inbox-native {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  padding: var(--s2) var(--s1) 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}

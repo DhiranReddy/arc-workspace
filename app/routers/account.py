@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ..auth import verify_password
 from ..dependencies import current_user
-from ..models import AccountDeletion, Project, WorkStatus
+from ..models import AccountDeletion, NotificationInbox, NotificationsRead, Project, WorkStatus
 from ..store import store
 
 router = APIRouter(prefix="/auth/me", tags=["account"])
@@ -16,6 +16,23 @@ PRIVATE = ("password_hash", "token_version")
 
 def dump(items) -> list[dict]:
     return [item.model_dump(mode="json") for item in items]
+
+
+@router.get("/notifications", response_model=NotificationInbox)
+def my_notifications(user: dict[str, str] = Depends(current_user)) -> NotificationInbox:
+    """What has happened to you lately, newest first, across every project."""
+    unread, items = store.get_notifications(UUID(user["id"]))
+    return NotificationInbox(unread=unread, items=items)
+
+
+@router.post("/notifications/read", response_model=NotificationInbox)
+def read_notifications(
+    payload: NotificationsRead, user: dict[str, str] = Depends(current_user)
+) -> NotificationInbox:
+    """Mark some read, or all of them. Only ever your own."""
+    store.mark_read(UUID(user["id"]), payload.ids)
+    unread, items = store.get_notifications(UUID(user["id"]))
+    return NotificationInbox(unread=unread, items=items)
 
 
 @router.get("/export")
@@ -27,6 +44,7 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
         "account": {
             key: value for key, value in user.items() if key not in PRIVATE
         },
+        "notifications": dump(store.get_notifications(me, limit=10_000)[1]),
         "projects": [
             {
                 "id": str(project.id),
@@ -94,6 +112,7 @@ def delete_my_account(
             _forget_name(project, me, user["name"])
             _leave_project(project, me)
     store.delete_where("holidays", member_id=me)
+    store.delete_where("notifications", user_id=me)
     store.delete_where("members", id=me)
     store.delete_user(me)
 
@@ -151,6 +170,7 @@ def _delete_project(project: Project) -> None:
         "invitations",
         "holidays",
         "comments",
+        "notifications",
     ):
         store.delete_where(collection, project_id=project.id)
     store.delete_where("integrations", id=project.id)

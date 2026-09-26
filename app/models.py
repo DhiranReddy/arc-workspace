@@ -824,3 +824,37 @@ class CommentView(Comment):
     # Resolved when read rather than stored, so a name is never left behind in
     # the comment itself for account deletion to go looking for.
     author_name: str
+
+
+class NotificationKind(StrEnum):
+    COMMENT = "comment"  # on a story of yours
+    MENTION = "mention"
+    REPLY = "reply"  # on a story you had spoken on
+    ASSIGNED = "assigned"
+
+
+class Notification(BaseModel):
+    """Something that happened to you, kept in the app whether or not it was
+    also emailed -- without SMTP this is the only way anyone is told."""
+
+    id: UUID = Field(default_factory=uuid4)
+    user_id: UUID
+    project_id: UUID
+    issue_id: UUID
+    kind: NotificationKind
+    title: str
+    excerpt: str = ""
+    read: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class NotificationInbox(BaseModel):
+    unread: int
+    items: list[Notification]
+
+
+class NotificationsRead(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Which to mark read. Left out, every one of yours is.
+    ids: list[UUID] | None = None

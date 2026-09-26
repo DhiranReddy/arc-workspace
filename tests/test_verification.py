@@ -14,11 +14,13 @@ from fastapi.testclient import TestClient
 
 from app.auth import create_reset_token, create_verify_token
 from app.main import app
-from app.models import Member
-from app.notify import email_assignments
+from app.models import Issue, Member
+from app.notify import tell_assigned
 from app.store import store
 
 PASSWORD = 'correct horse battery staple'
+# All an assignment reads of a project.
+ATLAS = SimpleNamespace(id=UUID(int=7), name='Atlas', key='ATL')
 
 
 def delivering():
@@ -86,16 +88,17 @@ def test_nobody_is_emailed_work_until_they_confirm() -> None:
     client = TestClient(app)
     body, _ = sign_up(client)
     grace = UUID(body['user']['id'])
-    project = SimpleNamespace(name='Atlas')  # All an assignment email reads of it.
+    project = ATLAS
+    refunds = Issue(project_id=ATLAS.id, title='Refund webhooks')
     store.add_member(Member(id=grace, name='Grace', email='grace@example.com'))
 
     with delivering(), Mail() as mail:
-        email_assignments(project, UUID(int=0), 'Sprint 5', {grace: ['Refund webhooks']})
+        tell_assigned(project, UUID(int=0), 'Sprint 5', {grace: [refunds]})
     assert mail.sent == []
 
     client.post('/auth/verify-email', json={'token': create_verify_token(store.get_user(grace))})
     with delivering(), Mail() as mail:
-        email_assignments(project, UUID(int=0), 'Sprint 5', {grace: ['Refund webhooks']})
+        tell_assigned(project, UUID(int=0), 'Sprint 5', {grace: [refunds]})
     assert [to for to, *_ in mail.sent] == ['grace@example.com']
 
 
@@ -182,5 +185,6 @@ def test_without_smtp_nothing_is_asked_and_nothing_is_held_back() -> None:
     resend = client.post('/auth/verify-email/resend', headers=headers).json()
     assert 'does not send email' in resend['status']
     with Mail() as mail:
-        email_assignments(SimpleNamespace(name='Atlas'), UUID(int=0), 'S5', {grace: ['Refunds']})
+        refunds = Issue(project_id=ATLAS.id, title='Refunds')
+        tell_assigned(ATLAS, UUID(int=0), 'S5', {grace: [refunds]})
     assert [to for to, *_ in mail.sent] == ['grace@example.com']

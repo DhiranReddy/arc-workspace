@@ -16,6 +16,7 @@ from .models import (
     Issue,
     Member,
     Memory,
+    Notification,
     Project,
     SavedReview,
     Sprint,
@@ -41,6 +42,7 @@ class MemoryStore:
         self.saved_reviews: dict[UUID, SavedReview] = {}
         self.integrations: dict[UUID, Integrations] = {}
         self.comments: dict[UUID, Comment] = {}
+        self.notifications: dict[UUID, Notification] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -296,6 +298,21 @@ class MemoryStore:
     def delete_comment(self, comment_id: UUID) -> None:
         self.comments.pop(comment_id, None)
 
+    def add_notifications(self, notes: list[Notification]) -> None:
+        for note in notes:
+            self._put("notifications", note)
+
+    def get_notifications(self, user_id: UUID, limit: int = 50) -> tuple[int, list[Notification]]:
+        """How many are unread, and the newest `limit` of them."""
+        mine = [note for note in self.notifications.values() if note.user_id == user_id]
+        mine.sort(key=lambda note: note.created_at, reverse=True)
+        return sum(not note.read for note in mine), mine[:limit]
+
+    def mark_read(self, user_id: UUID, ids: list[UUID] | None) -> None:
+        for note in self.notifications.values():
+            if note.user_id == user_id and (ids is None or note.id in ids):
+                note.read = True
+
     def save_review(self, saved: SavedReview) -> SavedReview:
         return self._put("saved_reviews", saved)
 
@@ -370,6 +387,7 @@ class MongoStore(MemoryStore):
         "saved_reviews": SavedReview,
         "integrations": Integrations,
         "comments": Comment,
+        "notifications": Notification,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -388,6 +406,7 @@ class MongoStore(MemoryStore):
         "goals": ["project_id", "member_id"],
         "saved_reviews": ["project_id", "member_id"],
         "comments": ["issue_id", "project_id"],
+        "notifications": ["user_id", "created_at"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -686,6 +705,21 @@ class MongoStore(MemoryStore):
 
     def delete_comment(self, comment_id: UUID) -> None:
         self._delete("comments", comment_id)
+
+    def get_notifications(self, user_id: UUID, limit: int = 50) -> tuple[int, list[Notification]]:
+        # ponytail: kept until the account goes. Records are saved with their
+        # dates as text, which a Mongo expiry index cannot read, so pruning old
+        # read ones is a query to add when an inbox grows large enough to matter.
+        mine = self.database["notifications"]
+        unread = mine.count_documents({"user_id": str(user_id), "read": False})
+        newest = mine.find({"user_id": str(user_id)}).sort("created_at", -1).limit(limit)
+        return unread, [Notification.model_validate(document) for document in newest]
+
+    def mark_read(self, user_id: UUID, ids: list[UUID] | None) -> None:
+        query: dict = {"user_id": str(user_id), "read": False}
+        if ids is not None:
+            query["id"] = {"$in": [str(note_id) for note_id in ids]}
+        self.database["notifications"].update_many(query, {"$set": {"read": True}})
 
 
 def build_store() -> MemoryStore:

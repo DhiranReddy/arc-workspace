@@ -99,10 +99,46 @@ const PATHS = {
   external: '<path d="M7 4.5h8.5V13M15.5 4.5 7.5 12.5"/><path d="M12 15.5H4.5V8"/>',
   chevron: '<path d="m6 8.5 4 4 4-4"/>',
   comment: '<path d="M4 5.5h12v7.5H9l-3.5 3v-3H4z"/>',
+  bell: '<path d="M6 8.5a4 4 0 0 1 8 0c0 4 1.6 5.2 1.6 5.2H4.4S6 12.5 6 8.5z"/><path d="M8.6 16.2a1.6 1.6 0 0 0 2.8 0"/>',
 };
 
 export const icon = (name, size = 18) =>
   `<svg class="icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ''}</svg>`;
+
+const ago = (iso) => {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`;
+  return `${Math.round(minutes / 60 / 24)}d`;
+};
+
+/** The bell in the top bar, and its panel when open. */
+const bell = () => {
+  const { unread, items } = state.inbox;
+  const panel = state.inboxOpen
+    ? `<section class="inbox-panel" id="inbox-panel" aria-label="Notifications">
+      <div class="inbox-head"><strong>Notifications</strong>${unread ? '<button type="button" class="link-quiet" id="inbox-read-all">Mark all read</button>' : ''}</div>
+      ${
+        items.length
+          ? `<ul class="inbox-list">${items
+              .map(
+                (
+                  note,
+                ) => `<li><button type="button" class="inbox-item${note.read ? '' : ' unread'}" data-note="${note.id}" data-note-issue="${note.issue_id}">
+            <span class="inbox-title">${html(note.title)}</span>
+            ${note.excerpt ? `<span class="inbox-excerpt">${html(note.excerpt)}</span>` : ''}
+            <time datetime="${html(note.created_at)}">${ago(note.created_at)}</time>
+          </button></li>`,
+              )
+              .join('')}</ul>`
+          : '<p class="inbox-empty">Nothing yet. Mentions, replies and work put on your name land here.</p>'
+      }
+      <label class="inbox-native"><input type="checkbox" id="inbox-native"${state.nativeNews ? ' checked' : ''} /> Also show them as notifications on this device</label>
+    </section>`
+    : '';
+  return `<div class="inbox"><button type="button" class="inbox-button" id="inbox" aria-expanded="${state.inboxOpen}" aria-label="Notifications${unread ? `, ${unread} unread` : ''}">${icon('bell', 17)}${unread ? `<b class="inbox-count">${unread > 9 ? '9+' : unread}</b>` : ''}</button>${panel}</div>`;
+};
 
 /**
  * Shown while there is a confirmation to do: the address is unconfirmed and
@@ -114,7 +150,7 @@ const verifyBanner = () =>
     ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
     : '';
 export const appTemplate = () =>
-  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs${icon('external', 13)}</a></nav><button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
+  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs${icon('external', 13)}</a></nav>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
     ['overview', 'Overview'],
     ['work', 'Board'],
     ['standup', 'Standup'],

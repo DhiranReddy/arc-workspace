@@ -170,6 +170,34 @@ export const syncProjectFromApi = async () => {
     if (moved) syncProjectFromApi();
   }
 };
+/**
+ * Read the bell. Returns the notifications that are new since the last read,
+ * so the shell can show them as system notifications -- none on the first
+ * read of a page, which would replay everything already there.
+ */
+let known = null;
+export const syncInbox = async () => {
+  if (!state.token || !state.user) return [];
+  try {
+    const response = await fetch('/auth/me/notifications', {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!response.ok) return [];
+    const inbox = await response.json();
+    const fresh = known ? inbox.items.filter((note) => !note.read && !known.has(note.id)) : [];
+    known = new Set(inbox.items.map((note) => note.id));
+    const changed =
+      inbox.unread !== state.inbox.unread || inbox.items[0]?.id !== state.inbox.items[0]?.id;
+    state.inbox = inbox;
+    if (changed) {
+      persist();
+      announce();
+    }
+    return fresh;
+  } catch {
+    return [];
+  }
+};
 export const syncProjectsFromApi = async () => {
   if (!state.token || syncInFlight || !state.user) return;
   try {

@@ -34,6 +34,12 @@ export const state = {
   // Stories ⌘K found on the server that the page has not loaded -- a closed
   // sprint's, or the backlog past its first page. Held while one is open.
   found: [],
+  // The bell: what has happened to you lately, across every project.
+  inbox: storage('inbox', { unread: 0, items: [] }),
+  inboxOpen: false,
+  // Whether this device shows news as notifications from the system. Per
+  // device on purpose: a phone and a laptop are asked separately.
+  nativeNews: storage('nativeNews', false),
   summary: storage('summary', null),
   narrative: storage('narrative', null),
   standup: storage('standup', null),
@@ -104,6 +110,8 @@ export const persist = () => {
     'sprints',
     'holidays',
     'history',
+    'inbox',
+    'nativeNews',
     'invites',
     'issues',
     'backlog',

@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from . import emailer
 from .calculations import holiday_weekdays
-from .models import Comment, Issue, Member, Project
+from .models import Comment, Issue, Member, Notification, NotificationKind, Project
 from .standup import build_standup
 from .store import store
 
@@ -116,46 +116,75 @@ def mentioned(text: str, members: list[Member]) -> list[UUID]:
     return found
 
 
-def email_comment(project: Project, issue: Issue, comment: Comment) -> None:
+def _story(project: Project, issue: Issue) -> str:
+    return f"{project.key}-{issue.number} {issue.title}" if issue.number else issue.title
+
+
+def tell_comment(project: Project, issue: Issue, comment: Comment) -> None:
     """Tell whoever the comment concerns: the story's owner, anyone it mentions,
     and anyone who spoke on the story before -- so a question asked there is
-    heard when it is answered. Never the person who wrote it."""
-    why: dict[UUID, str] = {}
+    heard when it is answered. Never the person who wrote it.
+
+    Everyone concerned gets it in the app; those who want email get that too.
+    """
+    why: dict[UUID, tuple[NotificationKind, str]] = {}
     for earlier in store.get_issue_comments(issue.id):
         if earlier.author_id and earlier.id != comment.id:
-            why[earlier.author_id] = "replied"
+            why[earlier.author_id] = (NotificationKind.REPLY, "replied")
     if issue.assignee_id:
-        why[issue.assignee_id] = "commented on your story"
+        why[issue.assignee_id] = (NotificationKind.COMMENT, "commented on your story")
     for member_id in comment.mentions:
-        why[member_id] = "mentioned you"
-    author = store.get_member(comment.author_id) if comment.author_id else None
-    story = f"{project.key}-{issue.number} {issue.title}" if issue.number else issue.title
-    for member_id, reason in why.items():
-        if member_id == comment.author_id or not wants_email(member_id):
-            continue
+        why[member_id] = (NotificationKind.MENTION, "mentioned you")
+    why.pop(comment.author_id, None)
+    author_member = store.get_member(comment.author_id) if comment.author_id else None
+    author = author_member.name if author_member else "A former member"
+    story = _story(project, issue)
+    excerpt = comment.text if len(comment.text) <= 200 else comment.text[:200].rstrip() + "…"
+    store.add_notifications([
+        Notification(
+            user_id=member_id,
+            project_id=project.id,
+            issue_id=issue.id,
+            kind=kind,
+            title=f"{author} {reason} on {story}",
+            excerpt=excerpt,
+        )
+        for member_id, (kind, reason) in why.items()
+    ])
+    for member_id, (_, reason) in why.items():
         member = store.get_member(member_id)
-        if member:
+        if member and wants_email(member_id):
             emailer.send_comment(
-                member.email,
-                member.name,
-                author.name if author else "A former member",
-                story,
-                comment.text,
-                reason,
+                member.email, member.name, author, story, comment.text, reason,
                 f"/stories/{issue.id}",
             )
 
 
-def email_assignments(
-    project: Project, actor_id: UUID, sprint_name: str, titles_by_member: dict
+def tell_assigned(
+    project: Project, actor_id: UUID, sprint_name: str, issues_by_member: dict
 ) -> None:
     """Tell people about work newly on their name. Not the person who did it."""
-    for member_id, titles in titles_by_member.items():
-        if not titles or member_id == actor_id or not wants_email(member_id):
+    actor = store.get_member(actor_id)
+    for member_id, issues in issues_by_member.items():
+        if not issues or member_id == actor_id:
             continue
+        store.add_notifications([
+            Notification(
+                user_id=member_id,
+                project_id=project.id,
+                issue_id=issue.id,
+                kind=NotificationKind.ASSIGNED,
+                title=f"{actor.name if actor else 'Someone'} put {_story(project, issue)} "
+                f"on your name in {sprint_name}",
+            )
+            for issue in issues
+        ])
         member = store.get_member(member_id)
-        if member:
-            emailer.send_assignment(member.email, member.name, project.name, sprint_name, titles)
+        if member and wants_email(member_id):
+            emailer.send_assignment(
+                member.email, member.name, project.name, sprint_name,
+                [issue.title for issue in issues],
+            )
 
 
 def run_due(now: datetime) -> list[str]:
