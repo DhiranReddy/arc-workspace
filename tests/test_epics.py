@@ -83,5 +83,5 @@ def test_the_assistant_is_told_about_epics_and_labels() -> None:
         client.post(f'{base}/assistant', headers=ada, json={'question': 'How is Payments?'})
     prompt = model.call_args.args[1]
 
-    assert '- Payments: 0 of 1 stories done, 0 of 5 pts' in prompt
+    assert '- Payments: 0 of 1 stories done, 0 of 5 pts; still open: ' in prompt
     assert 'epic Payments · labels ios' in prompt

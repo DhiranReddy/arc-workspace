@@ -142,9 +142,14 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
         for epic in epics.values():
             mine = [i for i in everything if i.epic_id == epic.id]
             done = [i for i in mine if i.status is WorkStatus.DONE]
+            # Its open stories by key, or a small model guesses which are its.
+            left = [
+                f"{_key(project, i)} {i.title}" for i in mine if i.status is not WorkStatus.DONE
+            ]
             lines.append(
                 f"- {epic.name}: {len(done)} of {len(mine)} stories done, "
                 f"{sum(i.story_points for i in done)} of {sum(i.story_points for i in mine)} pts"
+                + (f"; still open: {', '.join(left)}" if left else "")
             )
 
     sprint_issues = store.get_sprint_issues(sprint.id) if sprint else []
