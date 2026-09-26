@@ -2760,25 +2760,7 @@ document.addEventListener(
         window.history.replaceState({}, '', '/');
         notify('Password changed. Every other device has been signed out.');
       }
-      state.user = body.user;
-      state.token = body.access_token;
-      persist();
-      // Ask the server which projects this account has. This browser may never
-      // have seen them -- a new device, or straight after signing out -- and
-      // "none here" was sending returning users to create a project they had.
-      await syncProjectsFromApi();
-      // Repaint before anything opens over it: the form stayed underneath,
-      // frozen on "Connecting...", and a reset form resubmitted would send a
-      // token that has just been spent.
-      render();
-      // Someone who arrived on an invitation link came to join a project, not
-      // to create one. Show them the invitation rather than the setup modal.
-      if (state.inviteId) return;
-      checkNews();
-      // Signed in to follow a link to a story: go to it.
-      if (openLinkedStory()) return;
-      if (!state.project) modal('project');
-      else commit();
+      await signedIn(body.user, body.access_token);
     } catch (requestError) {
       error.textContent = requestError.message;
       button.disabled = false;
@@ -3117,6 +3099,54 @@ const checkNews = async () => {
     });
   }
 };
+/** Signed in, by password or by a provider: take them to what they came for. */
+const signedIn = async (user, token) => {
+  state.user = user;
+  state.token = token;
+  persist();
+  // Ask the server which projects this account has. This browser may never
+  // have seen them -- a new device, or straight after signing out -- and
+  // "none here" was sending returning users to create a project they had.
+  await syncProjectsFromApi();
+  // Repaint before anything opens over it: the form stayed underneath,
+  // frozen on "Connecting...", and a reset form resubmitted would send a
+  // token that has just been spent.
+  render();
+  // Someone who arrived on an invitation link came to join a project, not
+  // to create one. Show them the invitation rather than the setup modal.
+  if (state.inviteId) return;
+  checkNews();
+  // Signed in to follow a link to a story: go to it.
+  if (openLinkedStory()) return;
+  if (!state.project) modal('project');
+  else commit();
+};
+/**
+ * Back from Google or GitHub, with a session in the address's fragment -- or a
+ * reason it did not work. Taken out of the address at once either way.
+ */
+const finishProviderSignIn = async () => {
+  const back = new URLSearchParams(location.hash.slice(1));
+  if (!back.has('oauth') && !back.has('oauth-error')) return;
+  window.history.replaceState({}, '', `${location.pathname}${location.search}`);
+  if (back.has('oauth-error')) return notify(back.get('oauth-error'));
+  const token = back.get('oauth');
+  try {
+    await signedIn(await apiRequest('/auth/me', {}, token), token);
+  } catch (error) {
+    notify(error.message || 'Could not finish signing in.');
+  }
+};
+/** Which providers this server offers on its sign-in page. */
+const loadProviders = async () => {
+  if (state.user) return;
+  try {
+    state.providers = (await apiRequest('/auth/providers')).providers || [];
+    if (!state.user) render();
+  } catch {
+    /* Password sign-in still works. */
+  }
+};
 /** Arrived from the link that confirms an address: confirm it, then carry on. */
 const confirmEmail = async () => {
   const token = state.verifyToken;
@@ -3135,6 +3165,8 @@ const confirmEmail = async () => {
   render();
 };
 render();
+finishProviderSignIn();
+loadProviders();
 if (state.verifyToken) confirmEmail();
 openLinkedStory();
 checkNews();

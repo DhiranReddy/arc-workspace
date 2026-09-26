@@ -67,6 +67,8 @@ export const state = {
   epics: storage('epics', []),
   issueEpic: 'all',
   issueLabel: 'all',
+  // Google, GitHub: the sign-in providers this server offers.
+  providers: [],
   // Stories drafted from meeting notes, awaiting ticks: { data } or null.
   fromNotes: null,
   // The week written up for people outside the team: { data, loading } or null.

@@ -118,6 +118,28 @@ def decode_verify_token(token: str, lookup) -> dict[str, str] | None:
     return user
 
 
+def create_oauth_state(provider: str, nonce: str, after: str, minutes: int = 10) -> str:
+    """What a sign-in sends to the provider and gets back: which provider, where
+    to go after, and a nonce that must match this browser's cookie."""
+    expires = datetime.now(UTC) + timedelta(minutes=minutes)
+    return _encode(
+        {
+            "purpose": "oauth",
+            "provider": provider,
+            "nonce": nonce,
+            "next": after,
+            "exp": str(int(expires.timestamp())),
+        }
+    )
+
+
+def decode_oauth_state(token: str, provider: str) -> dict[str, str] | None:
+    data = _verified_payload(token)
+    if not data or data.get("purpose") != "oauth" or data.get("provider") != provider:
+        return None
+    return data
+
+
 def create_access_token(user_id: UUID, token_version: str = "1", session: str = "") -> str:
     """A signed session. `session` names this one sign-in, so it can be ended alone."""
     expires = datetime.now(UTC) + timedelta(days=ACCESS_TOKEN_DAYS)

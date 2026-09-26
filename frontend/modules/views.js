@@ -100,6 +100,27 @@ const AUTH_FIELDS = {
 };
 export const authSubmitLabel = (mode) => (AUTH[mode] || AUTH.signin).submit;
 
+const PROVIDER_NAMES = { google: 'Google', github: 'GitHub' };
+
+/**
+ * Sign in with Google or GitHub, where this server offers them. Not Google in
+ * the desktop app: Google refuses to sign anyone in inside an app's own window.
+ */
+const providerButtons = (mode) => {
+  if (mode !== 'signin' && mode !== 'signup') return '';
+  const offered = (state.providers || []).filter(
+    (name) => PROVIDER_NAMES[name] && !(name === 'google' && window.__TAURI__),
+  );
+  if (!offered.length) return '';
+  const next = encodeURIComponent(location.pathname);
+  return `<div class="auth-providers"><span class="auth-or">or</span>${offered
+    .map(
+      (name) =>
+        `<a class="auth-provider" href="/auth/oauth/${name}/start?next=${next}">Continue with ${PROVIDER_NAMES[name]}</a>`,
+    )
+    .join('')}</div>`;
+};
+
 export const authTemplate = (mode) => {
   const screen = AUTH[mode] || AUTH.signin;
   const [question, target, label] = screen.other;
@@ -111,7 +132,7 @@ export const authTemplate = (mode) => {
     mode === 'signin'
       ? '<p class="auth-forgot"><button type="button" class="link-quiet" data-auth="forgot">Forgot your password?</button></p>'
       : ''
-  }<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></div></section></div>`;
+  }${providerButtons(mode)}<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></div></section></div>`;
 };
 /**
  * Stroke icons, drawn inline.

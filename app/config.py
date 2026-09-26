@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # for tests, and for every worker but one if you would rather not rely on
     # the sent-once record to keep them from doubling up.
     scheduler_enabled: bool = True
+    # Sign in with Google or GitHub: an OAuth app's id and secret each, with
+    # PUBLIC_URL/auth/oauth/<provider>/callback as its redirect address. A
+    # provider shows on the sign-in page only when both are set.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    github_client_id: str = ""
+    github_client_secret: str = ""
     # Where errors are reported: a Sentry DSN (pip install '.[observability]').
     # Empty: they are logged, and only logged.
     sentry_dsn: str = ""

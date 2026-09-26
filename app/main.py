@@ -20,6 +20,7 @@ from .routers.auth import router as auth_router
 from .routers.epics import router as epics_router
 from .routers.integrations import router as integrations_router
 from .routers.memory import router as memory_router
+from .routers.oauth import router as oauth_router
 from .routers.projects import router as projects_router
 from .routers.sprints import router as sprints_router
 from .store import MongoStore, store
@@ -62,6 +63,7 @@ app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 # Pages watching a project hear when it changes, and re-read it.
 app.add_middleware(AnnounceChanges)
 app.include_router(auth_router)
+app.include_router(oauth_router)
 app.include_router(account_router)
 app.include_router(projects_router)
 app.include_router(sprints_router)

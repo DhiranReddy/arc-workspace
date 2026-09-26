@@ -538,6 +538,22 @@ app, once a minute. Messages are claimed before they are sent, so several
 workers cannot double up; set it to `false` on all but one if you would rather
 not rely on that.
 
+### Sign in with Google or GitHub
+
+Make an OAuth app with the provider, give it the redirect address
+`PUBLIC_URL/auth/oauth/google/callback` (or `.../github/callback`), and set
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or `GITHUB_CLIENT_ID` and
+`GITHUB_CLIENT_SECRET`. Each shows on the sign-in page once both are set.
+
+The provider vouches for the address -- GitHub's primary address, only if
+confirmed -- so it signs into the account with that address, or makes one,
+confirmed from the start. An account whose address was never confirmed is
+taken back by its owner: its other sessions end and its password stops
+working, as with a reset link. The sign-in is tied to the browser that
+started it, and the session comes back in the address's fragment, which never
+reaches a server's logs. Google does not sign anyone in inside an app's own
+window, so the desktop app offers GitHub only.
+
 ### Knowing when it is unwell
 
 - `GET /health` answers 200 with the store in use and `APP_VERSION`, and 503

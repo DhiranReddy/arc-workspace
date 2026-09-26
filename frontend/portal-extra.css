@@ -3158,3 +3158,39 @@ button.backlog-title:hover strong {
 .draft-checks {
   padding-left: 1.1em;
 }
+
+/* Sign in with Google or GitHub. */
+.auth-providers {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+.auth-or {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.auth-or::before,
+.auth-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.auth-provider {
+  display: flex;
+  justify-content: center;
+  padding: var(--s3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.auth-provider:hover {
+  background: var(--surface-2);
+}
