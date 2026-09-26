@@ -156,6 +156,63 @@ const ago = (iso) => {
   return `${Math.round(minutes / 60 / 24)}d`;
 };
 
+const ASK_STARTERS = [
+  'Who has room this sprint?',
+  'What is at risk, and why?',
+  'Draft my standup.',
+  'What did the team finish this week?',
+];
+
+/** The assistant's panel: the conversation, and a box to ask in. */
+export const assistantPanel = () => {
+  if (!state.askOpen) return '';
+  const turns = state.askThread
+    .map((turn, index) => {
+      if (turn.role === 'user')
+        return `<div class="ask-turn mine"><p>${html(turn.content)}</p></div>`;
+      const sources = (turn.sources || [])
+        .map(
+          (source) =>
+            `<button type="button" class="ask-source" data-open-story="${source.issue_id}">${html(source.label)}</button>`,
+        )
+        .join('');
+      const actions = (turn.actions || [])
+        .map(
+          (action, at) =>
+            `<div class="ask-action"><span>${html(action.summary)}</span>${
+              action.applied
+                ? '<b class="ask-applied">Applied</b>'
+                : `<button type="button" class="button" data-apply="${index}:${at}">Apply</button>`
+            }</div>`,
+        )
+        .join('');
+      const byModel = turn.generated_by && turn.generated_by !== 'rules';
+      return `<div class="ask-turn${byModel ? ' ai' : ''}">
+        <p class="ask-text">${html(turn.content)}</p>
+        ${sources ? `<div class="ask-sources">${sources}</div>` : ''}
+        ${actions ? `<div class="ask-actions">${actions}</div>` : ''}
+        <small class="ask-by">${byModel ? `${spark(11)}${html(turn.generated_by)}` : 'From your data'}</small>
+      </div>`;
+    })
+    .join('');
+  const empty = `<div class="ask-empty"><p>Ask about the sprint, the people on it, or the work behind it. Answers come from this workspace, and nothing changes until you apply it.</p><div class="ask-starters">${ASK_STARTERS.map(
+    (question) =>
+      `<button type="button" class="ask-starter" data-ask="${html(question)}">${html(question)}</button>`,
+  ).join('')}</div></div>`;
+  return `<aside class="assistant" id="assistant" aria-label="Ask AI">
+    <div class="assistant-head"><strong>${spark(15)}Ask AI</strong><button type="button" class="drawer-close" id="ask-close" aria-label="Close">✕</button></div>
+    <div class="ask-thread" id="ask-thread">${turns || empty}${
+      state.asking
+        ? '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>'
+        : ''
+    }</div>
+    <form class="ask-form" id="ask-form">
+      <textarea id="ask-text" rows="2" placeholder="Ask about this workspace…" aria-label="Your question">${html(state.askDraft)}</textarea>
+      <button class="button dark" type="submit"${state.asking ? ' disabled' : ''}>Ask</button>
+    </form>
+  </aside>`;
+};
+
 /** The bell in the top bar, and its panel when open. */
 const bell = () => {
   const { unread, items } = state.inbox;
@@ -215,7 +272,7 @@ export const appTemplate = () =>
     )
     .join(
       '',
-    )}<div class="side-bottom"><p>${pendingInvites().length ? `${pendingInvites().length} invitation${pendingInvites().length > 1 ? 's' : ''} waiting to be accepted.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div></div>`;
+    )}<div class="side-bottom"><p>${pendingInvites().length ? `${pendingInvites().length} invitation${pendingInvites().length > 1 ? 's' : ''} waiting to be accepted.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}">${spark(14)}<span>Ask AI</span></button>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`

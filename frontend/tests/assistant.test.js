@@ -1,0 +1,118 @@
+/**
+ * Ask AI: a question, an answer from the workspace, and a change applied only
+ * when someone presses Apply.
+ */
+import { beforeEach, expect, test, vi } from 'vitest';
+
+const settle = async () => {
+  for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+const ANSWER = {
+  answer: 'Marcus Chen has the most room. ATL-12 is waiting for an owner.',
+  sources: [{ issue_id: 'i12', label: 'ATL-12 Dispute handling' }],
+  actions: [
+    {
+      kind: 'reassign',
+      summary: 'Give ATL-12 Dispute handling to Marcus Chen',
+      issue_id: 'i12',
+      assignee_id: 'u3',
+      title: null,
+      description: '',
+      story_points: null,
+    },
+  ],
+  generated_by: 'Qwen2.5-7B-Instruct-4bit (local)',
+};
+
+const calls = (method, path) =>
+  globalThis.fetch.mock.calls
+    .filter(([url, init]) => (init?.method || 'GET') === method && String(url) === path)
+    .map(([, init]) => (init?.body ? JSON.parse(init.body) : null));
+
+beforeEach(async () => {
+  localStorage.clear();
+  document.body.innerHTML = '';
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
+  localStorage.setItem('aas_token', 'token');
+  localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    const path = String(url);
+    let body = [];
+    if (path === '/projects/p1/assistant') body = ANSWER;
+    else if (path === '/issues/i12') {
+      body = {
+        id: 'i12',
+        project_id: 'p1',
+        sprint_id: null,
+        title: 'Dispute handling',
+        description: '',
+        issue_type: 'story',
+        story_points: 5,
+        status: 'todo',
+        assignee_id: null,
+        blocked_by: [],
+        version: 1,
+        number: 12,
+      };
+    } else if (init?.method === 'PATCH') body = {};
+    else if (/summary|narrative|standup|history/.test(path)) body = null;
+    return { ok: true, status: 200, json: async () => body };
+  });
+  vi.resetModules();
+  await import('../product.js');
+  await settle();
+  document.querySelector('#ask-open').click();
+  await settle();
+});
+
+test('a starter question is asked, and the answer comes back marked as the AI’s', async () => {
+  document.querySelector('[data-ask="Who has room this sprint?"]').click();
+  await settle();
+
+  expect(calls('POST', '/projects/p1/assistant')).toEqual([
+    { question: 'Who has room this sprint?', history: [] },
+  ]);
+  const answer = document.querySelector('.ask-turn.ai');
+  expect(answer.textContent).toContain('Marcus Chen has the most room.');
+  expect(answer.textContent).toContain('Qwen2.5-7B-Instruct-4bit (local)');
+});
+
+test('a follow-up carries the conversation so far', async () => {
+  const box = document.querySelector('#ask-text');
+  box.value = 'Who has room?';
+  box.dispatchEvent(new Event('input'));
+  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  await settle();
+  const again = document.querySelector('#ask-text');
+  again.value = 'And after them?';
+  again.dispatchEvent(new Event('input'));
+  document.querySelector('#ask-form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await settle();
+
+  const [, second] = calls('POST', '/projects/p1/assistant');
+  expect(second.history.map((turn) => turn.role)).toEqual(['user', 'assistant']);
+  expect(second.question).toBe('And after them?');
+});
+
+test('nothing changes until Apply, and Apply makes exactly that change', async () => {
+  document.querySelector('[data-ask="Who has room this sprint?"]').click();
+  await settle();
+  expect(calls('PATCH', '/projects/p1/issues/i12')).toEqual([]);
+
+  document.querySelector('[data-apply="1:0"]').click();
+  await settle();
+
+  expect(calls('PATCH', '/projects/p1/issues/i12')).toEqual([{ assignee_id: 'u3' }]);
+  expect(document.querySelector('.ask-applied').textContent).toBe('Applied');
+});
+
+test('a story the answer names opens in its panel', async () => {
+  document.querySelector('[data-ask="Who has room this sprint?"]').click();
+  await settle();
+  document.querySelector('[data-open-story="i12"]').click();
+  await settle();
+
+  expect(document.querySelector('#issue-title').value).toBe('Dispute handling');
+  expect(document.querySelector('#assistant')).toBeNull();
+});

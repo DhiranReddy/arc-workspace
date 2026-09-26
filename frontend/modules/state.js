@@ -37,6 +37,12 @@ export const state = {
   // The bell: what has happened to you lately, across every project.
   inbox: storage('inbox', { unread: 0, items: [] }),
   inboxOpen: false,
+  // The assistant: its panel, the conversation (for this session only), and
+  // what is being typed.
+  askOpen: false,
+  askThread: [],
+  askDraft: '',
+  asking: false,
   // Whether this device shows news as notifications from the system. Per
   // device on purpose: a phone and a laptop are asked separately.
   nativeNews: storage('nativeNews', false),

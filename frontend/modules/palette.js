@@ -90,6 +90,13 @@ export const commands = (actions) => {
       run: actions.plan,
     },
     {
+      id: 'do:ask',
+      group: 'Actions',
+      label: 'Ask AI',
+      hint: 'about this workspace',
+      run: () => actions.ask(),
+    },
+    {
       id: 'do:switch',
       group: 'Actions',
       label: 'Switch project',

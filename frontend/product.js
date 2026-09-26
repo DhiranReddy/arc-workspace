@@ -97,6 +97,11 @@ const openPalette = () => {
     switchProject: () => projectPicker(),
     logout: () => signOut(),
     logoutEverywhere: () => signOut({ everywhere: true }),
+    ask: (question = '') => {
+      state.askOpen = true;
+      if (question) askAssistant(question);
+      else render();
+    },
     openIssue: (id) => {
       // Land on the screen the story belongs on: the backlog for one with no
       // sprint, the board for the rest -- a closed sprint's included, which
@@ -140,8 +145,23 @@ const openPalette = () => {
   };
   repaint();
 
+  // Whatever is typed can also be put to the assistant.
+  const withAsk = (found) => {
+    const query = input.value.trim();
+    if (query.length < 3) return found;
+    return [
+      ...found,
+      {
+        id: 'ask:typed',
+        group: 'Ask AI',
+        label: query,
+        hint: 'ask the assistant',
+        run: () => actions.ask(query),
+      },
+    ];
+  };
   input.oninput = () => {
-    matches = filterCommands(all, input.value);
+    matches = withAsk(filterCommands(all, input.value));
     active = 0;
     repaint();
     // Then ask the server, which can see every story in the project -- the
@@ -159,7 +179,7 @@ const openPalette = () => {
       if (!found || input.value.trim() !== query || !document.querySelector('#palette')) return;
       state.found = found.map(toIssue);
       all = commands(actions);
-      matches = filterCommands(all, input.value);
+      matches = withAsk(filterCommands(all, input.value));
       active = 0;
       repaint();
     }, 200);
@@ -709,6 +729,46 @@ const bind = () => {
       else commit();
     };
   document.querySelector('#account')?.addEventListener('click', () => modal('account'));
+  document.querySelector('#ask-open')?.addEventListener('click', () => {
+    state.askOpen = !state.askOpen;
+    render();
+    if (state.askOpen) document.querySelector('#ask-text')?.focus();
+  });
+  document.querySelector('#ask-close')?.addEventListener('click', () => {
+    state.askOpen = false;
+    render();
+  });
+  document.querySelectorAll('[data-ask]').forEach((button) => {
+    button.onclick = () => askAssistant(button.dataset.ask);
+  });
+  document.querySelector('#ask-text')?.addEventListener('input', (event) => {
+    state.askDraft = event.target.value;
+  });
+  document.querySelector('#ask-text')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      askAssistant(state.askDraft);
+    }
+  });
+  document.querySelector('#ask-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    askAssistant(state.askDraft);
+  });
+  document.querySelectorAll('[data-open-story]').forEach((button) => {
+    button.onclick = () => {
+      state.askOpen = false;
+      openStory(button.dataset.openStory);
+    };
+  });
+  document.querySelectorAll('[data-apply]').forEach((button) => {
+    button.onclick = () => {
+      const [turn, at] = button.dataset.apply.split(':').map(Number);
+      applyProposal(turn, at);
+    };
+  });
+  // The newest answer in view, without the reader scrolling for it.
+  const thread = document.querySelector('#ask-thread');
+  if (thread) thread.scrollTop = thread.scrollHeight;
   document.querySelector('#inbox')?.addEventListener('click', () => {
     state.inboxOpen = !state.inboxOpen;
     render();
@@ -2115,6 +2175,80 @@ document.addEventListener(
   },
   true,
 );
+/**
+ * Ask the assistant. The conversation lives for this session only: it is a
+ * scratch space, and what is worth keeping is applied or saved elsewhere.
+ */
+const askAssistant = async (question) => {
+  const text = (question || '').trim();
+  if (!text || state.asking || !state.project?.id) return;
+  const history = state.askThread
+    .slice(-6)
+    .map((turn) => ({ role: turn.role, content: turn.content.slice(0, 2000) }));
+  state.askThread = [...state.askThread, { role: 'user', content: text }];
+  state.askDraft = '';
+  state.askOpen = true;
+  state.asking = true;
+  render();
+  try {
+    const reply = await apiRequest(
+      `/projects/${state.project.id}/assistant`,
+      { method: 'POST', body: JSON.stringify({ question: text, history }) },
+      state.token,
+    );
+    state.askThread = [
+      ...state.askThread,
+      {
+        role: 'assistant',
+        content: reply.answer,
+        sources: reply.sources,
+        actions: reply.actions,
+        generated_by: reply.generated_by,
+      },
+    ];
+  } catch (error) {
+    state.askThread = [
+      ...state.askThread,
+      { role: 'assistant', content: error.message || 'That did not work.', generated_by: 'rules' },
+    ];
+  } finally {
+    state.asking = false;
+    render();
+    document.querySelector('#ask-text')?.focus();
+  }
+};
+/** Make a change the assistant proposed, through the ordinary endpoints. */
+const applyProposal = async (turn, at) => {
+  const action = state.askThread[turn]?.actions?.[at];
+  if (!action || action.applied) return;
+  try {
+    if (action.kind === 'reassign') {
+      await apiRequest(
+        `/projects/${state.project.id}/issues/${action.issue_id}`,
+        { method: 'PATCH', body: JSON.stringify({ assignee_id: action.assignee_id }) },
+        state.token,
+      );
+    } else {
+      await apiRequest(
+        `/projects/${state.project.id}/issues`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: action.title,
+            description: action.description || '',
+            story_points: action.story_points || 0,
+          }),
+        },
+        state.token,
+      );
+    }
+    action.applied = true;
+    notify('Applied.');
+    commit();
+  } catch (error) {
+    notify(error.message || 'Could not apply that.');
+  }
+};
 /** Mark some notifications read -- or, with none named, all of them. */
 const readNews = async (ids) => {
   try {
