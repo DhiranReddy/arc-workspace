@@ -139,6 +139,7 @@ const PATHS = {
   chevron: '<path d="m6 8.5 4 4 4-4"/>',
   comment: '<path d="M4 5.5h12v7.5H9l-3.5 3v-3H4z"/>',
   check: '<rect x="3.5" y="3.5" width="13" height="13" rx="3"/><path d="m7 10.2 2 2 4-4.4"/>',
+  pull: '<circle cx="6" cy="5" r="1.8"/><circle cx="6" cy="15" r="1.8"/><circle cx="14" cy="15" r="1.8"/><path d="M6 6.8v6.4M14 13.2V8.5a2 2 0 0 0-2-2H9.5m1.5-1.8L9.2 6.5 11 8.3"/>',
   bell: '<path d="M6 8.5a4 4 0 0 1 8 0c0 4 1.6 5.2 1.6 5.2H4.4S6 12.5 6 8.5z"/><path d="M8.6 16.2a1.6 1.6 0 0 0 2.8 0"/>',
 };
 
@@ -859,6 +860,7 @@ const issueCard = (issue) => {
           : '<i class="avatar none" title="Unassigned">–</i><small class="muted">Unassigned</small>'
       }
       ${issue.type && issue.type !== 'story' ? `<span class="issue-tag ${html(issue.type)}">${html(issue.type)}</span>` : ''}
+      ${issue.pullRequests?.length ? `<span class="issue-pull ${html(issue.pullRequests[0].state)}" title="Pull request #${issue.pullRequests[0].number}, ${html(issue.pullRequests[0].state)}">${icon('pull', 13)}${issue.pullRequests.length > 1 ? issue.pullRequests.length : ''}</span>` : ''}
       ${issue.checklist?.length ? `<span class="issue-checks${issue.checklist.every((item) => item.done) ? ' complete' : ''}" title="Checklist">${icon('check', 13)}${issue.checklist.filter((item) => item.done).length}/${issue.checklist.length}</span>` : ''}
       ${issue.commentCount ? `<span class="issue-comments" title="${issue.commentCount} ${issue.commentCount === 1 ? 'comment' : 'comments'}">${icon('comment', 13)}${issue.commentCount}</span>` : ''}
     </div>
@@ -1186,6 +1188,16 @@ export const issuePanel = () => {
         : `<label>Description<textarea id="issue-description" rows="6" placeholder="What needs to happen, and anything that makes it tricky.">${html(issue.description || '')}</textarea></label><small class="md-hint">Markdown works, and a pasted image is attached.</small>`
     }
     ${checklist(issue)}
+    ${
+      issue.pullRequests?.length
+        ? `<section class="pull-requests" aria-label="Pull requests"><p class="field-label">Pull requests</p><ul>${issue.pullRequests
+            .map(
+              (pr) =>
+                `<li><span class="pr-state ${html(pr.state)}">${html(pr.state)}</span><a href="${html(pr.url)}" target="_blank" rel="noopener noreferrer">#${pr.number} ${html(pr.title)}</a>${pr.author ? `<small>@${html(pr.author)}</small>` : ''}</li>`,
+            )
+            .join('')}</ul></section>`
+        : ''
+    }
     <div class="drawer-grid">
       <label>Story points<input id="issue-points" type="number" min="0" value="${issue.points}" /></label>
       <label>Status<select id="issue-state">${boardColumns()

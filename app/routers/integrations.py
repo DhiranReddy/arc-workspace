@@ -16,6 +16,7 @@ from ..models import (
     ImportRequest,
     IntegrationStatus,
     Issue,
+    PullRequestLink,
     SlackConnect,
     WorkStatus,
 )
@@ -119,7 +120,8 @@ async def github_event(
     x_hub_signature_256: str = Header(default=""),
     x_github_event: str = Header(default=""),
 ) -> None:
-    """A merged pull request finishes the story it names.
+    """A pull request naming a story shows on it, as open, merged or closed; a
+    merged one also finishes the story.
 
     Nobody signs in for this, so the signature is the whole of the
     authentication: the body is checked against the project's secret before
@@ -140,8 +142,9 @@ async def github_event(
     except (KeyError, TypeError, ValueError):
         logger.warning("A GitHub pull request event could not be read")
         return
-    if payload.get("action") != "closed" or not pull.get("merged"):
+    if payload.get("action") not in ("opened", "reopened", "edited", "closed"):
         return
+    merged = bool(pull.get("merged"))
 
     project = store.get_project(project_id)
     text = " ".join(
@@ -163,6 +166,24 @@ async def github_event(
         None,
     )
     by_number = {issue.number: issue for issue in store.get_project_issues(project)}
+    url = str(pull.get("html_url") or "")
+    if url.startswith("https://"):
+        link = PullRequestLink(
+            url=url,
+            number=int(pull.get("number") or 0),
+            title=str(pull.get("title") or "")[:200],
+            state="merged" if merged else "closed" if pull.get("state") == "closed" else "open",
+            author=login,
+        )
+        for number in numbers:
+            if issue := by_number.get(number):
+                # Its version is left alone: nobody edits this list, so it must
+                # not make someone's open edit of the story look out of date.
+                others = [pr for pr in issue.pull_requests if pr.url != url]
+                issue.pull_requests = [link, *others][:10]
+                store.save_issue(issue)
+    if not merged:
+        return
     for number in numbers:
         issue = by_number.get(number)
         if not issue or issue.status is WorkStatus.DONE:

@@ -80,9 +80,10 @@ itself against who is actually available.
 - Log completed work with story points and hours.
 - Import a Jira or Trello CSV export into the backlog, previewed first, with
   everything unreadable in it named rather than guessed at.
-- Connect GitHub: a merged pull request naming a story (ATL-12, in its title,
-  body or branch) marks that story done, and the person who merged it takes it on
-  if nobody had.
+- Connect GitHub: a pull request naming a story (ATL-12, in its title, body or
+  branch) shows on it -- open, merged or closed, linked -- from the moment it is
+  opened. Merging it marks the story done, and the person who merged it takes it
+  on if nobody had.
 - Post the standup to Slack each morning, and remind people to write up their
   day each evening — on weekdays, at times the lead picks, in the team's timezone.
 - Email people when work is put on their name. Anyone can turn those off.

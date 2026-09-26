@@ -29,6 +29,7 @@ export const toIssue = (issue) => ({
   order: issue.rank ?? issue.number ?? 0,
   column: issue.column || null,
   checklist: issue.checklist || [],
+  pullRequests: issue.pull_requests || [],
 });
 
 /**

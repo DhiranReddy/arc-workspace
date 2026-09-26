@@ -52,6 +52,16 @@ class ChecklistItem(BaseModel):
 Checklist = Annotated[list[ChecklistItem], Field(max_length=30)]
 
 
+class PullRequestLink(BaseModel):
+    """A pull request that names a story, as GitHub last said it stood."""
+
+    url: str
+    number: int
+    title: str = ""
+    state: Literal["open", "merged", "closed"]
+    author: str = ""
+
+
 class IssueCreate(BaseModel):
     # Omit to put the story in the project's backlog. Work is collected before
     # it is scheduled, so a story does not need a sprint to exist.
@@ -93,6 +103,8 @@ class Issue(IssueCreate):
     # Which of the board's columns it sits in, within its state. None: the
     # first column of that state.
     column: str | None = None
+    # Pull requests naming it, newest first. Written only by GitHub's events.
+    pull_requests: list[PullRequestLink] = Field(default_factory=list)
 
     @property
     def order(self) -> float:

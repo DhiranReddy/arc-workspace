@@ -132,3 +132,36 @@ def test_an_unreadable_file_is_refused_before_anything_is_written() -> None:
     assert nonsense['rows'] == [] and nonsense['imported'] == 0
     assert 'No title column found' in nonsense['warnings'][0]
     assert client.post(f'{base}/import', headers=grace, json={'csv': JIRA}).status_code == 403
+
+
+def test_a_pull_request_shows_on_its_story_as_it_moves_along() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    sprint = make_sprint(client, ada, project, 'Sprint 5', '2026-09-14', '2026-09-25')
+    story = make_issue(client, ada, project, sprint, 'Refund webhooks', 5)
+    secret = client.post(f'{base}/integrations/github', headers=ada).json()['secret']
+    key = f"{project['key']}-1"
+
+    def event(action, **pull):
+        payload = merged_pull(title=f'{key}: refunds', login='grace')
+        payload['action'] = action
+        payload['pull_request'].update(
+            {'html_url': 'https://github.com/acme/app/pull/7', 'number': 7, 'merged': False,
+             'state': 'open', **pull}
+        )
+        signed(client, project['id'], secret, payload)
+        [shown] = [i for i in client.get(f'{base}/issues', headers=ada).json()
+                   if i['id'] == story['id']]
+        return shown
+
+    opened = event('opened')
+    assert opened['pull_requests'] == [{
+        'url': 'https://github.com/acme/app/pull/7', 'number': 7,
+        'title': f'{key}: refunds', 'state': 'open', 'author': 'grace',
+    }]
+    assert opened['status'] == 'todo' and opened['version'] == story['version']
+
+    merged = event('closed', merged=True, state='closed')
+    assert [pr['state'] for pr in merged['pull_requests']] == ['merged']  # one PR, updated
+    assert merged['status'] == 'done'
