@@ -642,6 +642,28 @@ Two ways, both talking to the same team server as the web version:
   3 MB. It asks once for your team's server, then opens the workspace there,
   with system notifications and opening at login. See `desktop/README.md`.
 
+It updates itself. At launch, and from Server → Check for Updates…, it reads
+`latest.json` from this repository's latest release and offers what is newer;
+installing waits for a yes, since the app restarts to finish. Every update is
+signed with a key whose public half is built into the app, so it installs
+nothing made anywhere else. Releases come from the Desktop app workflow on a
+`desktop-v*` tag, as drafts to publish.
+
+- **The feed must be reachable.** A private repository's release files need a
+  sign-in, which the app does not have: publish releases from a public
+  repository, or change `plugins.updater.endpoints` in
+  `desktop/src-tauri/tauri.conf.json` to wherever they are.
+- **The update key** lives in `~/.tauri/ai-auto-scrum.key` (with its password
+  beside it) on the machine that made it, and in the repository's
+  `TAURI_SIGNING_PRIVATE_KEY` secrets. Keep a copy: lose it, and installed apps
+  can only be updated by reinstalling.
+- **Signing the installers** needs certificates bought from Apple (a Developer
+  ID, $99 a year) and a Windows code-signing authority. Until then macOS asks
+  people to open the app from System Settings the first time, and Windows
+  SmartScreen warns. Put them in the repository's secrets -- the names are at
+  the top of `.github/workflows/desktop.yml` -- and the next build is signed,
+  and on macOS notarized, with no other change.
+
 ## Deploy
 
 A team server is one command: the app, MongoDB behind it, and a nightly backup.

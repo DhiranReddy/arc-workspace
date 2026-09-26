@@ -8,6 +8,16 @@
 #
 # macOS minutes count ten times over on a private repository's allowance, so
 # the choice of platform is there to spend them only when needed.
+#
+# Secrets it uses (Settings -> Secrets and variables -> Actions):
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+#     Sign each update, so an installed app accepts only updates made here.
+#     Required: the updater's files are part of every build.
+#   APPLE_CERTIFICATE (a .p12, base64), APPLE_CERTIFICATE_PASSWORD,
+#   APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD (app-specific), APPLE_TEAM_ID
+#     Sign and notarize the Mac app, so it opens without a warning. Optional.
+#   WINDOWS_CERTIFICATE (a .pfx, base64), WINDOWS_CERTIFICATE_PASSWORD
+#     Sign the Windows installers, so SmartScreen does not stop them. Optional.
 name: Desktop app
 
 on:
@@ -68,11 +78,57 @@ jobs:
       - run: npm ci
         working-directory: desktop
 
-      # With a tag this also makes a draft release; by hand it only builds.
+      # Only the Apple secrets that are set are passed on: an empty one reads to
+      # the build as a certificate that fails to load.
+      - name: Mac signing, where it is set up
+        if: matrix.name == 'macos'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+                      APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!name}" ]; then
+              { echo "$name<<SECRET"; echo "${!name}"; echo "SECRET"; } >> "$GITHUB_ENV"
+            fi
+          done
+
+      - name: Windows signing, where it is set up
+        id: wincert
+        if: matrix.name == 'windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) { exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP "certificate.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $imported = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx
+          $config = @{ bundle = @{ windows = @{
+            certificateThumbprint = $imported.Thumbprint
+            digestAlgorithm = "sha256"
+            timestampUrl = "http://timestamp.digicert.com"
+          } } } | ConvertTo-Json -Compress -Depth 5
+          "args=--config '$config'" >> $env:GITHUB_OUTPUT
+
+      # With a tag this also makes a draft release -- installers, update files
+      # and latest.json, which installed apps read to find the new version.
+      # By hand it only builds.
       - uses: tauri-apps/tauri-action@v0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: desktop
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ steps.wincert.outputs.args }}
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: AI Auto Scrum ${{ github.ref_name }}
           releaseDraft: true
