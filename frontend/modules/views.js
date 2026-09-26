@@ -347,7 +347,7 @@ export const overview = () => {
     : '<button class="button dark" id="new-sprint">Create first sprint <span>↗</span></button>';
   // What the sprint needs first -- the summary and what to look at -- then the
   // numbers behind it. The summary sat at the foot of the page before.
-  return `${onboarding()}${head('Overview', html(sprint.name), sprintRange(sprint), action)}${insightPanel()}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${state.activities.length ? activityPanel() : '<div></div>'}</div>${teamPanel()}${state.sprints.length ? sprintPanel() : ''}`;
+  return `${onboarding()}${head('Overview', html(sprint.name), sprintRange(sprint), action)}${digestPanel()}${insightPanel()}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${state.activities.length ? activityPanel() : '<div></div>'}</div>${teamPanel()}${state.sprints.length ? sprintPanel() : ''}`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
@@ -985,8 +985,23 @@ const discussion = (issue) => {
             .join('')}</ol>`
         : '<p class="muted-note">Nothing said yet. Questions, decisions, and why it changed belong here.</p>';
   const picks = mentionPicks();
+  const recap = state.threadSummary?.issueId === issue.id ? state.threadSummary : null;
+  const summary = recap
+    ? recap.loading
+      ? '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>'
+      : `<div class="thread-summary${recap.data.generated_by === 'rules' ? '' : ' ai'}"><p>${html(recap.data.summary)}</p>${
+          recap.data.decisions.length
+            ? `<p class="field-label">Decided</p><ul>${recap.data.decisions.map((line) => `<li>${html(line)}</li>`).join('')}</ul>`
+            : ''
+        }</div>`
+    : '';
   return `<section class="discussion" aria-label="Discussion">
-    <span class="field-label">Discussion</span>
+    <div class="discussion-head"><span class="field-label">Discussion</span>${
+      thread && thread.length >= 3 && !recap
+        ? `<button type="button" class="ai-inline" id="catch-up">${spark(12)}Catch me up</button>`
+        : ''
+    }</div>
+    ${summary}
     ${said}
     <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain… @name tells them" aria-autocomplete="list" aria-controls="mention-list" aria-expanded="${Boolean(picks.length)}">${html(state.commentDraft)}</textarea></label>
     ${
@@ -1144,6 +1159,18 @@ export const burndownChart = () => {
 };
 
 /** The written read on the sprint, with the signals it was written from. */
+/** What others did since this device last opened the project. */
+const digestPanel = () => {
+  const digest = state.digest;
+  if (!digest || digest.projectId !== state.project?.id || !digest.count) return '';
+  const byModel = digest.generated_by !== 'rules';
+  return `<section class="panel digest${byModel ? ' ai' : ''}">
+    <div class="panel-head"><div><p class="eyebrow">${byModel ? spark() : ''}Since you were last here</p><h2>${digest.count} ${digest.count === 1 ? 'thing' : 'things'} happened</h2></div><button type="button" class="link-quiet" id="digest-done">Got it</button></div>
+    ${digest.summary ? `<p class="digest-summary">${html(digest.summary)}</p>` : ''}
+    <ul class="digest-items">${digest.items.map((item) => `<li>${html(item)}</li>`).join('')}</ul>
+  </section>`;
+};
+
 export const insightPanel = () => {
   const narrative = state.narrative;
   if (!state.sprints.length && state.hydrated) {

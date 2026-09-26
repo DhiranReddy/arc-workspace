@@ -2551,3 +2551,40 @@ button.backlog-title:hover strong {
 .sprint-card-actions .ai-outline {
   margin-left: auto;
 }
+
+/* Catch me up ------------------------------------------------------------ */
+.discussion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.thread-summary {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.thread-summary ul {
+  margin: 0;
+  padding-left: var(--s4);
+}
+.digest {
+  margin-bottom: var(--s4);
+}
+.digest-summary {
+  max-width: 76ch;
+  margin-bottom: var(--s3);
+  font-size: var(--text-md);
+  line-height: 1.55;
+}
+.digest-items {
+  display: grid;
+  gap: var(--s1);
+  margin: 0;
+  padding-left: var(--s4);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}

@@ -1718,6 +1718,9 @@ const bind = () => {
   // The open story's discussion: read once when it opens, forgotten when it
   // closes, so opening it again shows what was said in the meantime.
   if (state.split && state.split.issueId !== state.openIssue) state.split = null;
+  if (state.threadSummary && state.threadSummary.issueId !== state.openIssue) {
+    state.threadSummary = null;
+  }
   if (!state.openIssue) {
     state.comments = null;
     state.commentDraft = '';
@@ -1744,6 +1747,33 @@ const bind = () => {
     const card = state.issues.find((item) => item.id === issueId);
     if (card) card.commentCount = Math.max(0, (card.commentCount || 0) + change);
   };
+  document.querySelector('#catch-up')?.addEventListener('click', async () => {
+    const issueId = state.openIssue;
+    state.threadSummary = { issueId, data: null, loading: true };
+    render();
+    try {
+      const data = await apiRequest(
+        `/projects/${state.project.id}/issues/${issueId}/comments/summary`,
+        { method: 'POST' },
+        state.token,
+      );
+      if (state.threadSummary?.issueId === issueId) {
+        state.threadSummary = { issueId, data, loading: false };
+      }
+    } catch (error) {
+      state.threadSummary = null;
+      notify(error.message || 'Could not sum that up.');
+    }
+    render();
+  });
+  document.querySelector('#digest-done')?.addEventListener('click', () => {
+    state.digest = null;
+    render();
+  });
+  if (state.view === 'overview' && state.project?.id && !digested.has(state.project.id)) {
+    digested.add(state.project.id);
+    loadDigest(state.project.id);
+  }
   document.querySelectorAll('[data-retro]').forEach((button) => {
     button.onclick = () => openRetro(button.dataset.retro);
   });
@@ -2317,6 +2347,35 @@ document.addEventListener(
   },
   true,
 );
+/**
+ * What others did since this device last opened the project. The time of the
+ * visit before is kept per device and per project; this visit becomes the
+ * next one's "last time", so a reload shows what the first view showed.
+ */
+const digested = new Set();
+const loadDigest = async (projectId) => {
+  const key = `aas_seen_${projectId}`;
+  let since = null;
+  try {
+    since = localStorage.getItem(key);
+    localStorage.setItem(key, new Date().toISOString());
+  } catch {
+    return; // No storage, no memory of a last visit: nothing to compare with.
+  }
+  if (!since) return;
+  try {
+    const digest = await apiRequest(
+      `/projects/${projectId}/digest?since=${encodeURIComponent(since)}`,
+      {},
+      state.token,
+    );
+    if (state.project?.id !== projectId) return;
+    state.digest = { ...digest, projectId };
+    render();
+  } catch {
+    /* Only ever a convenience: the activity feed below has the same news. */
+  }
+};
 /** Draft a sprint's retrospective, on the sprints page. */
 const openRetro = async (sprintId) => {
   state.retro = { sprintId, data: null, loading: true };

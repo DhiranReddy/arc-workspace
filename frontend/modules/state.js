@@ -77,6 +77,10 @@ export const state = {
   split: null,
   // A sprint's retrospective being read: { sprintId, data, loading }.
   retro: null,
+  // "Catch me up" on the open story's discussion: { issueId, data, loading }.
+  threadSummary: null,
+  // What others did since this device last opened the project.
+  digest: null,
   // Work memory. The conversation lives for the session only: it is a scratch
   // space, and what is worth keeping is saved as a memory.
   memoryTab: 'journal',
