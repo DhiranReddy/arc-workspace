@@ -50,9 +50,13 @@ test('the backlog is ranked from the keyboard, and the rank is kept', async ({ p
   await open(page, ada, project, 'backlog');
 
   await page.locator('[data-open-issue]', { hasText: 'Third' }).focus();
-  await page.keyboard.press('Alt+ArrowUp');
-  await page.keyboard.press('Alt+ArrowUp');
   const order = () => page.locator('.backlog-title strong').allTextContents();
+  await page.keyboard.press('Alt+ArrowUp');
+  // Once the move is saved the page repaints; the story keeps the focus, so
+  // the next press moves it again.
+  await page.waitForResponse((response) => response.request().method() === 'PATCH');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Alt+ArrowUp');
   await expect.poll(order).toEqual(['Third', 'First', 'Second']);
   await page.reload();
   await expect.poll(order).toEqual(['Third', 'First', 'Second']);

@@ -1704,7 +1704,7 @@ export const backlog = () => {
     .map(
       (issue) => `<div class="backlog-row" data-issue="${issue.id}" draggable="true">
       <span class="pill">${html(issue.type || 'story')}</span>
-      <button class="backlog-title" data-open-issue="${issue.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="Drag, or Alt+↑ / Alt+↓, to rank">
+      <button class="backlog-title" id="open-${issue.id}" data-open-issue="${issue.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="Drag, or Alt+↑ / Alt+↓, to rank">
         <strong>${html(issue.title)}</strong>
         ${plainText(issue.description) ? `<small>${html(plainText(issue.description).slice(0, 110))}${plainText(issue.description).length > 110 ? '…' : ''}</small>` : ''}
         ${tags(issue)}
