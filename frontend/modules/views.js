@@ -784,6 +784,21 @@ const withMentions = (comment) => {
   return text;
 };
 
+/** Who an @ being typed could mean: teammates whose name starts with what follows it. */
+export const mentionPicks = () => {
+  if (!state.mention) return [];
+  const typed = state.mention.query.toLowerCase();
+  return state.members
+    .filter((member) => member.id !== state.user?.id)
+    .filter((member) =>
+      member.name
+        .toLowerCase()
+        .split(/\s+/)
+        .some((part) => part.startsWith(typed)),
+    )
+    .slice(0, 6);
+};
+
 /** What the team has said on a story, and a place to say more. */
 const discussion = (issue) => {
   const thread = state.comments?.issueId === issue.id ? state.comments.items : null;
@@ -807,10 +822,21 @@ const discussion = (issue) => {
             )
             .join('')}</ol>`
         : '<p class="muted-note">Nothing said yet. Questions, decisions, and why it changed belong here.</p>';
+  const picks = mentionPicks();
   return `<section class="discussion" aria-label="Discussion">
     <span class="field-label">Discussion</span>
     ${said}
-    <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain… @name tells them">${html(state.commentDraft)}</textarea></label>
+    <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain… @name tells them" aria-autocomplete="list" aria-controls="mention-list" aria-expanded="${Boolean(picks.length)}">${html(state.commentDraft)}</textarea></label>
+    ${
+      picks.length
+        ? `<ul class="mention-list" id="mention-list" role="listbox" aria-label="People to mention">${picks
+            .map(
+              (member, index) =>
+                `<li role="option" id="pick-${member.id}" data-pick="${member.id}" aria-selected="${index === state.mentionIndex}"${index === state.mentionIndex ? ' class="active"' : ''}><i class="avatar">${initials(member.name)}</i>${html(member.name)}</li>`,
+            )
+            .join('')}</ul>`
+        : ''
+    }
     <div class="comment-actions"><button class="button" id="post-comment"${thread === null ? ' disabled' : ''}>Comment</button><small>⌘↵ to post</small></div>
   </section>`;
 };

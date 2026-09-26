@@ -89,7 +89,8 @@ itself against who is actually available.
   The thread is read when the story opens rather than with the workspace, and
   only whoever wrote a comment can take it back -- not a lead either.
   Whoever a comment concerns is emailed: the story's owner, anyone it
-  @mentions (by full name, or a first name nobody else on the team shares), and
+  @mentions (by full name, or a first name nobody else on the team shares --
+  typing @ suggests teammates and writes the full name), and
   anyone who spoke on the story before, so whoever asked hears the answer --
   never the person who wrote it. Board cards show how many comments each story
   has, and the email links to the story itself (`/stories/{id}`), opening the

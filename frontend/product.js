@@ -19,6 +19,7 @@ import { askForNative, nativeSupported, showNative } from './modules/native.js';
 import {
   appTemplate,
   authSubmitLabel,
+  mentionPicks,
   authTemplate,
   invitationTemplate,
   reviewAsText,
@@ -1614,6 +1615,7 @@ const bind = () => {
   if (!state.openIssue) {
     state.comments = null;
     state.commentDraft = '';
+    state.mention = null;
   } else if (state.comments?.issueId !== state.openIssue) {
     const issueId = state.openIssue;
     state.comments = { issueId, items: null };
@@ -1653,6 +1655,7 @@ const bind = () => {
       }
       countComments(issueId, 1);
       state.commentDraft = '';
+      state.mention = null;
       render();
       document.querySelector('#comment-text')?.focus();
     } catch (error) {
@@ -1660,15 +1663,65 @@ const bind = () => {
       if (button) button.disabled = false;
     }
   };
+  // Suggest names while an @ is being typed. The list is part of the page, so
+  // it repaints only when what it shows changes, not on every keystroke.
+  const pick = (member) => {
+    // Where the typed @query ends, as recorded when it was typed: the caret
+    // read back from the box is lost whenever a repaint loses its focus.
+    const end = state.mention.start + 1 + state.mention.query.length;
+    const inserted = `@${member.name} `;
+    state.commentDraft =
+      state.commentDraft.slice(0, state.mention.start) + inserted + state.commentDraft.slice(end);
+    const after = state.mention.start + inserted.length;
+    state.mention = null;
+    render();
+    const fresh = document.querySelector('#comment-text');
+    fresh.focus();
+    fresh.setSelectionRange(after, after);
+  };
   document.querySelector('#comment-text')?.addEventListener('input', (event) => {
     // Kept in state so a repaint while typing does not wipe what is half written.
     state.commentDraft = event.target.value;
+    const typed = state.commentDraft.slice(0, event.target.selectionStart);
+    const match = typed.match(/(^|\s)@([^\s@]*)$/);
+    const next = match ? { start: typed.length - match[2].length - 1, query: match[2] } : null;
+    const before = JSON.stringify(mentionPicks().map((member) => member.id));
+    state.mention = next;
+    state.mentionIndex = 0;
+    if (JSON.stringify(mentionPicks().map((member) => member.id)) !== before) render();
   });
   document.querySelector('#comment-text')?.addEventListener('keydown', (event) => {
+    const picks = mentionPicks();
+    if (picks.length && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(event.key)) {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+        // ⌘↵ still posts, list or not.
+      } else {
+        event.preventDefault();
+        if (event.key === 'Escape') {
+          state.mention = null;
+          render();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          const step = event.key === 'ArrowDown' ? 1 : -1;
+          state.mentionIndex = (state.mentionIndex + step + picks.length) % picks.length;
+          render();
+        } else {
+          pick(picks[state.mentionIndex] || picks[0]);
+        }
+        return;
+      }
+    }
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       postComment();
     }
+  });
+  document.querySelectorAll('[data-pick]').forEach((option) => {
+    // mousedown, so the box keeps its focus and caret for the insertion.
+    option.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const member = state.members.find((item) => item.id === option.dataset.pick);
+      if (member) pick(member);
+    });
   });
   document.querySelector('#post-comment')?.addEventListener('click', postComment);
   document.querySelectorAll('[data-delete-comment]').forEach((button) => {

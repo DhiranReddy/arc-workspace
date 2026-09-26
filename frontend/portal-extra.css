@@ -2198,3 +2198,29 @@ button.backlog-title:hover strong {
   color: var(--text-2);
   font-size: var(--text-xs);
 }
+
+/* Suggestions while an @ is typed. */
+.mention-list {
+  display: grid;
+  gap: 1px;
+  margin: calc(var(--s2) * -1) 0 0;
+  padding: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-md, var(--shadow-lg));
+  list-style: none;
+}
+.mention-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.mention-list li.active,
+.mention-list li:hover {
+  background: var(--accent-soft);
+}
