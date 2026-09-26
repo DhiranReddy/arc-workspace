@@ -58,10 +58,46 @@ const restoreFocus = (captured) => {
     /* Not a field that carries a selection. */
   }
 };
-document.addEventListener(SYNCED, () => render());
+/**
+ * What someone has typed into the page and not saved: each field's value where
+ * it differs from what was drawn. A repaint from a background sync puts it
+ * back, or a teammate's change arriving wiped a half-written description.
+ */
+const typedFields = () =>
+  [
+    ...document.querySelectorAll(
+      '.main [id]:is(input, textarea, select), .drawer [id]:is(input, textarea, select)',
+    ),
+  ]
+    .filter((field) =>
+      field.type === 'checkbox'
+        ? field.checked !== field.defaultChecked
+        : field.tagName === 'SELECT'
+          ? [...field.options].some((option) => option.selected !== option.defaultSelected)
+          : field.type !== 'file' && field.value !== field.defaultValue,
+    )
+    .map((field) => [field.id, field.type === 'checkbox' ? field.checked : field.value]);
+const restoreTyped = (typed) => {
+  for (const [id, value] of typed) {
+    const field = document.getElementById(id);
+    if (!field) continue;
+    if (field.type === 'checkbox') field.checked = value;
+    else field.value = value;
+  }
+};
 
-const render = () => {
+// A sync repaints what the data says, keeping what is being typed.
+document.addEventListener(SYNCED, () => render({ keepTyped: true }));
+
+const render = ({ keepTyped = false } = {}) => {
   const captured = captureFocus();
+  const typed = keepTyped ? typedFields() : [];
+  // Dialogs open over the page -- a form, the palette, the project picker --
+  // are not part of the view, so a repaint keeps them. It closed the form
+  // someone was halfway through whenever a teammate changed something.
+  const overlays = state.user
+    ? [...document.querySelectorAll('body > .modal-backdrop, body > .palette-backdrop')]
+    : [];
   document.body.innerHTML = state.resetToken
     ? authTemplate('reset')
     : state.user
@@ -70,6 +106,8 @@ const render = () => {
         : appTemplate()
       : authTemplate('signin');
   bind();
+  restoreTyped(typed);
+  document.body.append(...overlays);
   restoreFocus(captured);
   paintToasts(); // The rewrite above removed them.
 };
