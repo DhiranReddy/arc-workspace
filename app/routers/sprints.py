@@ -475,6 +475,8 @@ def update_project_issue(
         _check_blockers(project_id, issue.id, fields["blocked_by"] or [])
     if "labels" in fields:
         fields["labels"] = fields["labels"] or []
+    if "checklist" in fields:
+        fields["checklist"] = payload.checklist or []  # parsed items, not dicts
     if fields.get("column") is not None:
         column = next((c for c in project.columns if c.id == fields["column"]), None)
         if column is None:

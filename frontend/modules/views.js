@@ -138,6 +138,7 @@ const PATHS = {
   external: '<path d="M7 4.5h8.5V13M15.5 4.5 7.5 12.5"/><path d="M12 15.5H4.5V8"/>',
   chevron: '<path d="m6 8.5 4 4 4-4"/>',
   comment: '<path d="M4 5.5h12v7.5H9l-3.5 3v-3H4z"/>',
+  check: '<rect x="3.5" y="3.5" width="13" height="13" rx="3"/><path d="m7 10.2 2 2 4-4.4"/>',
   bell: '<path d="M6 8.5a4 4 0 0 1 8 0c0 4 1.6 5.2 1.6 5.2H4.4S6 12.5 6 8.5z"/><path d="M8.6 16.2a1.6 1.6 0 0 0 2.8 0"/>',
 };
 
@@ -857,6 +858,7 @@ const issueCard = (issue) => {
           : '<i class="avatar none" title="Unassigned">–</i><small class="muted">Unassigned</small>'
       }
       ${issue.type && issue.type !== 'story' ? `<span class="issue-tag ${html(issue.type)}">${html(issue.type)}</span>` : ''}
+      ${issue.checklist?.length ? `<span class="issue-checks${issue.checklist.every((item) => item.done) ? ' complete' : ''}" title="Checklist">${icon('check', 13)}${issue.checklist.filter((item) => item.done).length}/${issue.checklist.length}</span>` : ''}
       ${issue.commentCount ? `<span class="issue-comments" title="${issue.commentCount} ${issue.commentCount === 1 ? 'comment' : 'comments'}">${icon('comment', 13)}${issue.commentCount}</span>` : ''}
     </div>
   </article>`;
@@ -1118,6 +1120,25 @@ const discussion = (issue) => {
   </section>`;
 };
 
+/** What the story needs done, ticked off as it happens. Saved as each box is ticked. */
+const checklist = (issue) => {
+  const items = issue.checklist || [];
+  const ticked = items.filter((item) => item.done).length;
+  return `<section class="checklist" aria-label="Checklist">
+    <p class="field-label">Checklist${items.length ? ` <small>${ticked} of ${items.length} done</small>` : ''}</p>
+    ${items.length ? `<div class="planning-meter" aria-hidden="true"><i style="width:${Math.round((ticked / items.length) * 100)}%"></i></div>` : ''}
+    <ul class="checklist-items">${items
+      .map(
+        (item) => `<li${item.done ? ' class="done"' : ''}>
+        <label class="check"><input type="checkbox" data-check-item="${item.id}"${item.done ? ' checked' : ''} /> <span>${html(item.text)}</span></label>
+        <button type="button" class="link-danger" data-check-remove="${item.id}" aria-label="Remove ${html(item.text)}">✕</button>
+      </li>`,
+      )
+      .join('')}</ul>
+    ${items.length < 30 ? '<input class="checklist-new" data-check-new placeholder="Add an item, then Enter" maxlength="200" aria-label="New checklist item" />' : ''}
+  </section>`;
+};
+
 export const issuePanel = () => {
   const all = allStories();
   const issue = all.find((item) => item.id === state.openIssue);
@@ -1151,6 +1172,7 @@ export const issuePanel = () => {
     ${issue.risk ? `<p class="risk-note">${icon('standup', 14)}<span><b>Running long.</b> ${html(issue.risk)}</span></p>` : ''}
     <label class="drawer-title">Title<input id="issue-title" value="${html(issue.title)}" /></label>
     <label>Description<textarea id="issue-description" rows="6" placeholder="What needs to happen, and anything that makes it tricky.">${html(issue.description || '')}</textarea></label>
+    ${checklist(issue)}
     <div class="drawer-grid">
       <label>Story points<input id="issue-points" type="number" min="0" value="${issue.points}" /></label>
       <label>Status<select id="issue-state">${boardColumns()

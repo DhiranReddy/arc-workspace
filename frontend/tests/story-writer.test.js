@@ -90,9 +90,9 @@ test('a title becomes a whole story, filled in for a person to change', async ()
 
   expect(calls('POST', '/projects/p1/stories/draft')).toEqual([{ idea: 'pdf invoices' }]);
   expect(form.title.value).toBe('Invoice PDF download');
-  expect(form.description.value).toBe(
-    'Customers keep a record.\n\nAcceptance criteria:\n- Pick an invoice\n- Download a PDF',
-  );
+  expect(form.description.value).toBe('Customers keep a record.');
+  // Acceptance criteria arrive as the checklist, to be ticked off.
+  expect(form.checklist.value).toBe('Pick an invoice\nDownload a PDF');
   expect(form.story_points.value).toBe('3');
   expect(form.issue_type.value).toBe('feature');
   // Nothing is saved by writing it.

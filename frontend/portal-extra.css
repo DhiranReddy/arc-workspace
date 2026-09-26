@@ -2770,3 +2770,52 @@ button.backlog-title:hover strong {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+
+/* A story's checklist. */
+.checklist {
+  display: grid;
+  gap: var(--s2);
+}
+.checklist .field-label small {
+  color: var(--text-3);
+  font-weight: 500;
+}
+.checklist-items {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checklist-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: 2px 0;
+}
+.checklist-items li.done span {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+/* Out of the way until pointed at -- where there is a pointer to point with. */
+@media (hover: hover) {
+  .checklist-items .link-danger {
+    opacity: 0;
+  }
+  .checklist-items li:hover .link-danger,
+  .checklist-items .link-danger:focus-visible {
+    opacity: 1;
+  }
+}
+.issue-checks {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.issue-checks.complete {
+  color: var(--good);
+}

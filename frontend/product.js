@@ -575,6 +575,7 @@ const MODALS = {
       <label>Title<input name="title" required placeholder="Rebuild the checkout form" /></label>
       <div class="ai-inline-row"><button type="button" class="ai-inline" id="write-story">${spark(13)}Write the rest from the title</button><span class="ai-note" id="write-note" role="status"></span></div>
       <label>Description<textarea name="description" rows="6" placeholder="What needs to happen, and anything that makes it tricky."></textarea></label>
+      <label>Checklist<textarea name="checklist" rows="3" placeholder="One item per line: what has to be true for it to be done"></textarea></label>
       <label>Type<select name="issue_type"><option value="story">Story</option><option value="feature">Feature</option><option value="task">Task</option><option value="bug">Bug</option></select></label>
       <label>Story points<input name="story_points" type="number" min="0" value="0" /></label>
       <label>Assignee<select name="assignee_id"><option value="">Let the planner decide</option>${people()}</select></label>`,
@@ -592,6 +593,12 @@ const MODALS = {
             issue_type: data.issue_type,
             story_points: Number(data.story_points) || 0,
             assignee_id: data.assignee_id || null,
+            checklist: (data.checklist || '')
+              .split('\n')
+              .map((line) => line.replace(/^\s*[-*]\s*/, '').trim())
+              .filter(Boolean)
+              .slice(0, 30)
+              .map((text) => ({ text: text.slice(0, 200) })),
           }),
         },
         state.token,
@@ -627,9 +634,9 @@ const MODALS = {
             return;
           }
           fields.title.value = draft.title;
-          fields.description.value = draft.acceptance.length
-            ? `${draft.description}\n\nAcceptance criteria:\n${draft.acceptance.map((line) => `- ${line}`).join('\n')}`
-            : draft.description;
+          fields.description.value = draft.description;
+          // Acceptance criteria become the checklist, ticked off as they are met.
+          fields.checklist.value = draft.acceptance.join('\n');
           if (draft.story_points) fields.story_points.value = draft.story_points;
           fields.issue_type.value = draft.issue_type;
           note.textContent = `Written by ${draft.generated_by}. Change anything before adding it.`;
@@ -2227,6 +2234,51 @@ const bind = () => {
     state.found = [];
     render();
   };
+  // The checklist saves as each box is ticked, without the rest of the panel:
+  // anything else being edited there stays as typed, waiting for Save.
+  const saveChecklist = async (change) => {
+    const issue = allStories().find((item) => item.id === state.openIssue);
+    if (!issue) return;
+    const previous = issue.checklist;
+    issue.checklist = change(issue.checklist || []);
+    render({ keepTyped: true });
+    try {
+      const saved = await apiRequest(
+        `/projects/${state.project.id}/issues/${issue.id}`,
+        { method: 'PATCH', body: JSON.stringify({ checklist: issue.checklist }) },
+        state.token,
+      );
+      // Its version moved on; the panel's own Save must send the new one.
+      issue.version = saved.version;
+      issue.checklist = saved.checklist;
+      persist();
+    } catch (error) {
+      issue.checklist = previous;
+      render({ keepTyped: true });
+      notify(error.message || 'Could not save the checklist.');
+    }
+  };
+  document.querySelectorAll('[data-check-item]').forEach((box) => {
+    box.onchange = () =>
+      saveChecklist((items) =>
+        items.map((item) =>
+          item.id === box.dataset.checkItem ? { ...item, done: box.checked } : item,
+        ),
+      );
+  });
+  document.querySelectorAll('[data-check-remove]').forEach((button) => {
+    button.onclick = () =>
+      saveChecklist((items) => items.filter((item) => item.id !== button.dataset.checkRemove));
+  });
+  document.querySelector('[data-check-new]')?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const text = event.target.value.trim();
+    if (!text) return;
+    saveChecklist((items) => [...items, { text }]).then(() =>
+      document.querySelector('[data-check-new]')?.focus(),
+    );
+  });
   document.querySelector('#close-issue')?.addEventListener('click', closeIssue);
   document.querySelector('#cancel-issue')?.addEventListener('click', closeIssue);
   document.querySelector('#save-issue')?.addEventListener('click', async (event) => {

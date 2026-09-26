@@ -228,6 +228,9 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
                 parts.append(f"epic {epics[issue.epic_id].name}")
             if issue.labels:
                 parts.append("labels " + ", ".join(issue.labels))
+            if issue.checklist:
+                ticked = sum(item.done for item in issue.checklist)
+                parts.append(f"checklist {ticked} of {len(issue.checklist)} done")
             lines.append(" · ".join(parts))
 
         standup = build_standup(

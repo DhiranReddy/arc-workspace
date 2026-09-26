@@ -34,6 +34,24 @@ Labels = Annotated[
 ]
 
 
+class ChecklistItem(BaseModel):
+    """One thing a story needs done -- an acceptance criterion, usually."""
+
+    id: UUID = Field(default_factory=uuid4)
+    text: str = Field(min_length=1, max_length=200)
+    done: bool = False
+
+    @model_validator(mode="after")
+    def strip(self) -> "ChecklistItem":
+        self.text = self.text.strip()
+        if not self.text:
+            raise ValueError("text must not be blank")
+        return self
+
+
+Checklist = Annotated[list[ChecklistItem], Field(max_length=30)]
+
+
 class IssueCreate(BaseModel):
     # Omit to put the story in the project's backlog. Work is collected before
     # it is scheduled, so a story does not need a sprint to exist.
@@ -50,6 +68,7 @@ class IssueCreate(BaseModel):
     # The larger piece of work it is part of, if any.
     epic_id: UUID | None = None
     labels: Labels = Field(default_factory=list)
+    checklist: Checklist = Field(default_factory=list)
 
 
 class Issue(IssueCreate):
@@ -96,6 +115,8 @@ class IssueUpdate(BaseModel):
     blocked_by: list[UUID] | None = None
     epic_id: UUID | None = None
     labels: Labels | None = None
+    # The whole list, as it should now stand.
+    checklist: Checklist | None = None
     rank: float | None = None
     # A board column by id. Sets the status to that column's state.
     column: str | None = None

@@ -28,6 +28,7 @@ export const toIssue = (issue) => ({
   // Where it sits in the backlog: its rank once dragged there, else its number.
   order: issue.rank ?? issue.number ?? 0,
   column: issue.column || null,
+  checklist: issue.checklist || [],
 });
 
 /**
