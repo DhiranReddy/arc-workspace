@@ -43,3 +43,29 @@ jobs:
         run: npm run format:check
       - name: Tests
         run: npm test
+
+  end-to-end:
+    name: End to end and accessibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: pip install -e .
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: The real server, in a real browser, checked by axe
+        run: npx playwright test
+      - name: Keep the traces of anything that failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7

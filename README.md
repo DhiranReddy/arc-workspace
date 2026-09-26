@@ -701,12 +701,18 @@ everything across restarts while still using a local model.
 ```bash
 pytest                 # API, capacity maths, burndown, signals, planner, auth
 npm test               # the browser portal, in jsdom
+PYTHON=.venv/bin/python npm run e2e   # the real server in a real browser, and axe
 ruff check .
 npm run format:check
 ```
 
 `.github/workflows/ci.yml` runs all of this on every push and pull request, in
-two jobs: the API and planner on Python, the browser portal on Node.
+three jobs: the API and planner on Python, the browser portal on Node, and end
+to end. That last starts the server in memory and drives it with Chromium --
+signing up, dragging a card, a teammate's change arriving, ranking by
+keyboard -- and runs axe over every view, the story panel and the assistant,
+in light and dark. A serious accessibility problem fails the build. The first
+run needs `npx playwright install chromium`.
 
 The Anthropic call is covered without contacting it: `tests/test_model_calls.py`
 pins the request shape and every way the reply can fail, while the planner and
@@ -716,7 +722,7 @@ The Python suite is order-independent; `conftest.py` resets the store between
 tests. The frontend suite imports the same module graph the browser imports, so
 an import and export that disagree fail at import time rather than in a browser.
 
-`npm` is here only for the frontend tests and prettier. Nothing the server
+`npm` is here only for the tests and prettier. Nothing the server
 serves is built or bundled -- the portal is still plain ES modules.
 
 ## Known limits

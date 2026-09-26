@@ -5,10 +5,13 @@
   "description": "Tooling for the dependency-free browser portal in frontend/.",
   "scripts": {
     "test": "vitest run",
-    "format": "prettier --write 'frontend/**/*.{js,css,html}' README.md",
-    "format:check": "prettier --check 'frontend/**/*.{js,css,html}' README.md"
+    "e2e": "playwright test",
+    "format": "prettier --write 'frontend/**/*.{js,css,html}' 'e2e/*.js' playwright.config.js README.md",
+    "format:check": "prettier --check 'frontend/**/*.{js,css,html}' 'e2e/*.js' playwright.config.js README.md"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
+    "@playwright/test": "^1.63.0",
     "jsdom": "^26.0.0",
     "prettier": "^3.4.0",
     "vitest": "^3.0.0"

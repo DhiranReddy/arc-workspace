@@ -1136,7 +1136,7 @@ const discussion = (issue) => {
     }</div>
     ${summary}
     ${said}
-    <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain… @name tells them" aria-autocomplete="list" aria-controls="mention-list" aria-expanded="${Boolean(picks.length)}">${html(state.commentDraft)}</textarea></label>
+    <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain… @name tells them" aria-autocomplete="list"${picks.length ? ' aria-controls="mention-list"' : ''}>${html(state.commentDraft)}</textarea></label>
     ${
       picks.length
         ? `<ul class="mention-list" id="mention-list" role="listbox" aria-label="People to mention">${picks
@@ -1241,7 +1241,7 @@ export const issuePanel = () => {
     <div class="blockers">
       <span class="field-label">Waiting on</span>
       ${blocking ? `<ul class="blocker-list">${blocking}</ul>` : '<p class="muted-note">Nothing. This can start whenever.</p>'}
-      ${candidates ? `<select id="add-blocker"><option value="">Add a story it waits on…</option>${candidates}</select>` : ''}
+      ${candidates ? `<select id="add-blocker" aria-label="Add a story it waits on"><option value="">Add a story it waits on…</option>${candidates}</select>` : ''}
     </div>
     <div class="drawer-actions">
       <button class="button dark" id="save-issue" data-issue="${issue.id}">Save changes</button>

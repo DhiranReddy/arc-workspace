@@ -1,0 +1,75 @@
+import { expect, test } from '@playwright/test';
+import { open, person, withDemo } from './helpers.js';
+
+test('someone signs up, opens a demo, and finds the sprint', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.getByLabel('Full name').fill('Grace Hopper');
+  await page.getByLabel('Work email').fill(`grace-${Date.now()}@example.com`);
+  await page.getByLabel('Password').fill('correct horse battery');
+  await page.locator('.auth-submit').click();
+  await page.getByRole('button', { name: /open a demo workspace/ }).click();
+  await expect(page.getByRole('heading', { name: 'Sprint 04' })).toBeVisible();
+});
+
+test('a card dragged to Done stays there after a reload', async ({ page, request }) => {
+  const ada = await person(request);
+  const project = await withDemo(request, ada);
+  await open(page, ada, project, 'work');
+
+  const card = page.locator('.issue-card', { hasText: 'Receipt emails' });
+  await card.dragTo(page.locator('[data-drop="done"]'));
+  await expect(page.locator('[data-column="done"]')).toContainText('Receipt emails');
+  await page.reload();
+  await expect(page.locator('[data-column="done"]')).toContainText('Receipt emails');
+});
+
+test('a teammate’s change appears without a reload', async ({ browser, request }) => {
+  const ada = await person(request);
+  const project = await withDemo(request, ada);
+  const page = await (await browser.newContext()).newPage();
+  await open(page, ada, project, 'backlog');
+  await expect(page.locator('#new-backlog-issue')).toBeVisible();
+  await page.waitForTimeout(800); // the page's stream is open
+
+  await request.post(`/projects/${project.id}/issues`, {
+    headers: { Authorization: `Bearer ${ada.access_token}` },
+    data: { title: 'Made somewhere else' },
+  });
+  await expect(page.locator('.backlog-row', { hasText: 'Made somewhere else' })).toBeVisible();
+});
+
+test('the backlog is ranked from the keyboard, and the rank is kept', async ({ page, request }) => {
+  const ada = await person(request);
+  const project = await withDemo(request, ada);
+  for (const title of ['First', 'Second', 'Third'])
+    await request.post(`/projects/${project.id}/issues`, {
+      headers: { Authorization: `Bearer ${ada.access_token}` },
+      data: { title },
+    });
+  await open(page, ada, project, 'backlog');
+
+  await page.locator('[data-open-issue]', { hasText: 'Third' }).focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Alt+ArrowUp');
+  const order = () => page.locator('.backlog-title strong').allTextContents();
+  await expect.poll(order).toEqual(['Third', 'First', 'Second']);
+  await page.reload();
+  await expect.poll(order).toEqual(['Third', 'First', 'Second']);
+});
+
+test('a description is written in Markdown and read formatted', async ({ page, request }) => {
+  const ada = await person(request);
+  const project = await withDemo(request, ada);
+  await request.post(`/projects/${project.id}/issues`, {
+    headers: { Authorization: `Bearer ${ada.access_token}` },
+    data: { title: 'Formatted', description: '**Why**\n\n- one\n- two <script>x</script>' },
+  });
+  await open(page, ada, project, 'backlog');
+  await page.locator('[data-open-issue]', { hasText: 'Formatted' }).click();
+
+  const shown = page.locator('.description-view .md');
+  await expect(shown.locator('strong')).toHaveText('Why');
+  await expect(shown.locator('li')).toHaveCount(2);
+  await expect(shown.locator('script')).toHaveCount(0);
+});

@@ -11,3 +11,7 @@ backups/
 desktop/node_modules/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
+
+# Playwright output
+test-results/
+playwright-report/
