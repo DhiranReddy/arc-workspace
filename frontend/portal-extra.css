@@ -836,7 +836,7 @@
 /* First-run checklist ---------------------------------------------------- */
 
 .setup {
-  padding: var(--s5);
+  padding: var(--s4) var(--s5);
   margin-bottom: var(--s5);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -848,15 +848,25 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s5);
-  margin-bottom: var(--s4);
+  margin-bottom: var(--s3);
 }
-.setup-head h2 {
-  margin-top: 2px;
-  font-variant-numeric: tabular-nums;
+.setup-progress {
+  display: grid;
+  flex: 1;
+  gap: var(--s2);
+}
+.setup-all summary {
+  margin-top: var(--s2);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.setup-all .setup-steps {
+  margin-top: var(--s2);
 }
 .setup-bar {
   flex: 1;
-  max-width: 240px;
+  max-width: 320px;
   height: 6px;
   border-radius: 999px;
   background: var(--surface-3);

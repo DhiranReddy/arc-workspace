@@ -26,8 +26,35 @@ const mark = () => {
   const id = `mark-${(marks += 1)}`;
   return `<svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e1b4b"/><stop offset="1" stop-color="#312e81"/></linearGradient></defs><rect width="1024" height="1024" rx="232" fill="url(#${id})"/><g transform="translate(-124 -124) scale(1.2427)"><rect x="252" y="330" width="130" height="420" rx="40" fill="#818cf8"/><rect x="447" y="430" width="130" height="320" rx="40" fill="#a5b4fc"/><rect x="642" y="530" width="130" height="220" rx="40" fill="#e0e7ff"/><path d="M707 262l26 68 68 26-68 26-26 68-26-68-68-26 68-26z" fill="#fbbf24"/></g></svg>`;
 };
+/**
+ * The left of the sign-in pages: what the product does, and a glimpse of it.
+ * The preview is drawn here rather than shown as a screenshot, so it is sharp
+ * at any size and never out of date with the product's own colours.
+ */
+const authAside = () => {
+  const card = (key, title, who, extra = '') =>
+    `<div class="preview-card${extra}"><span>${key}</span><b>${title}</b><i>${who}</i></div>`;
+  return `<section class="auth-aside">
+    <a class="brand" href="/">${mark()}AI Auto Scrum</a>
+    <div class="auth-pitch">
+      <h1>The sprint that <em>plans itself.</em></h1>
+      <ul class="auth-points">
+        <li>${spark(14)}Stories placed on whoever actually has the hours, leave counted</li>
+        <li>${spark(14)}An assistant that knows your board, your journal and your team</li>
+        <li>${spark(14)}The standup, the retro and your quarterly review, written for you</li>
+      </ul>
+    </div>
+    <div class="auth-preview" aria-hidden="true">
+      <div class="preview-col"><p>To do</p>${card('ATL-12', 'Receipt emails', 'PN')}${card('ATL-14', 'Dispute handling', '·')}</div>
+      <div class="preview-col"><p>In progress</p>${card('ATL-9', 'Payment intents', 'SA', ' risk')}${card('ATL-10', 'Billing migration', 'MC')}</div>
+      <div class="preview-col"><p>Done</p>${card('ATL-7', 'Refund webhooks', 'AO', ' done')}</div>
+      <div class="preview-note">${spark(12)}ATL-9 has been in progress 6 days; stories this size take 2.</div>
+    </div>
+  </section>`;
+};
+
 export const invitationTemplate = () =>
-  `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">${mark()}AI Auto Scrum</a><div class="auth-art"></div><h1>Join the<br /><em>rhythm.</em></h1><p>You have been invited to collaborate on a team workspace. Your capacity and work will become part of the shared sprint signal.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">Team invitation</p><h2>Ready to join?</h2><p class="hint">Accept this invitation to open the project workspace and see the team’s sprint.</p><button class="auth-submit" id="accept-invite" type="button">Join project <span>↗</span></button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></div></section></div>`;
+  `<div class="auth-page">${authAside()}<section class="auth-form-side"><div class="auth-card"><p class="eyebrow">Team invitation</p><h2>Ready to join?</h2><p class="hint">Accept this invitation to open the project workspace and see the team’s sprint.</p><button class="auth-submit" id="accept-invite" type="button">Join project <span>↗</span></button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></div></section></div>`;
 const AUTH = {
   signin: {
     eyebrow: 'Welcome back',
@@ -76,7 +103,7 @@ export const authSubmitLabel = (mode) => (AUTH[mode] || AUTH.signin).submit;
 export const authTemplate = (mode) => {
   const screen = AUTH[mode] || AUTH.signin;
   const [question, target, label] = screen.other;
-  return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">${mark()}AI Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${screen.eyebrow}</p><h2>${screen.title}</h2><p class="hint">${screen.hint}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${screen.fields
+  return `<div class="auth-page">${authAside()}<section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${screen.eyebrow}</p><h2>${screen.title}</h2><p class="hint">${screen.hint}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${screen.fields
     .map((field) => AUTH_FIELDS[field])
     .join(
       '',
@@ -113,6 +140,10 @@ const PATHS = {
   comment: '<path d="M4 5.5h12v7.5H9l-3.5 3v-3H4z"/>',
   bell: '<path d="M6 8.5a4 4 0 0 1 8 0c0 4 1.6 5.2 1.6 5.2H4.4S6 12.5 6 8.5z"/><path d="M8.6 16.2a1.6 1.6 0 0 0 2.8 0"/>',
 };
+
+/** The spark that marks what the AI wrote, the same one as in the mark. */
+export const spark = (size = 13) =>
+  `<svg class="spark" viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true"><path d="M10 1.5l2.1 5.6 5.6 2.1-5.6 2.1L10 17l-2.1-5.7-5.6-2.1 5.6-2.1z" fill="currentColor"/></svg>`;
 
 export const icon = (name, size = 18) =>
   `<svg class="icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ''}</svg>`;
@@ -162,7 +193,7 @@ const verifyBanner = () =>
     ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
     : '';
 export const appTemplate = () =>
-  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#">${mark()}AI Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs${icon('external', 13)}</a></nav>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
+  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><aside class="sidebar"><a class="brand" href="#">${mark()}AI Auto Scrum</a><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
     ['overview', 'Overview'],
     ['work', 'Board'],
     ['standup', 'Standup'],
@@ -184,7 +215,7 @@ export const appTemplate = () =>
     )
     .join(
       '',
-    )}<div class="side-bottom"><p>${pendingInvites().length ? `${pendingInvites().length} invitation${pendingInvites().length > 1 ? 's' : ''} waiting to be accepted.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><main class="content">${verifyBanner()}${viewTemplate()}</main></div></div>`;
+    )}<div class="side-bottom"><p>${pendingInvites().length ? `${pendingInvites().length} invitation${pendingInvites().length > 1 ? 's' : ''} waiting to be accepted.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div></div>`;
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
@@ -195,30 +226,28 @@ export const onboarding = () => {
   if (!setupPending(steps)) return '';
   const done = steps.filter((step) => step.done).length;
   const next = steps.find((step) => !step.done);
-  return `<section class="setup">
-    <div class="setup-head">
-      <div>
-        <p class="eyebrow">Getting started</p>
-        <h2>${done} of ${steps.length} done</h2>
-      </div>
-      <div class="setup-side">
-        <div class="setup-bar"><i style="width:${Math.round((done / steps.length) * 100)}%"></i></div>
-        <button class="link-quiet" id="dismiss-setup">Hide this</button>
-      </div>
-    </div>
-    <ol class="setup-steps">
-      ${steps
-        .map(
-          (
-            step,
-          ) => `<li class="setup-step${step.done ? ' done' : ''}${step === next ? ' next' : ''}">
+  const row = (
+    step,
+  ) => `<li class="setup-step${step.done ? ' done' : ''}${step === next ? ' next' : ''}">
         <span class="setup-tick" aria-hidden="true">${step.done ? '✓' : ''}</span>
         <span class="setup-copy"><b>${html(step.label)}</b><small>${html(step.hint)}</small></span>
         ${step.done ? '' : `<button class="button${step === next ? ' dark' : ''}" data-setup="${step.action}">${html(step.cta)}</button>`}
-      </li>`,
-        )
-        .join('')}
-    </ol>
+      </li>`;
+  // One line and the next step. The whole list filled the first screen, and
+  // pushed what the sprint was actually doing below the fold.
+  return `<section class="setup">
+    <div class="setup-head">
+      <div class="setup-progress">
+        <p class="eyebrow">Getting started · ${done} of ${steps.length}</p>
+        <div class="setup-bar"><i style="width:${Math.round((done / steps.length) * 100)}%"></i></div>
+      </div>
+      <button class="link-quiet" id="dismiss-setup">Hide this</button>
+    </div>
+    <ol class="setup-steps">${row(next)}</ol>
+    <details class="setup-all"><summary>All ${steps.length} steps</summary><ol class="setup-steps">${steps
+      .filter((step) => step !== next)
+      .map(row)
+      .join('')}</ol></details>
   </section>`;
 };
 
@@ -259,7 +288,9 @@ export const overview = () => {
   const action = state.sprints.length
     ? '<button class="button dark" id="log-work">Log work <span>↗</span></button>'
     : '<button class="button dark" id="new-sprint">Create first sprint <span>↗</span></button>';
-  return `${onboarding()}${head('Overview', html(sprint.name), sprintRange(sprint), action)}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${insightPanel()}</div>${teamPanel()}${state.sprints.length ? sprintPanel() : ''}${state.activities.length ? activityPanel() : ''}`;
+  // What the sprint needs first -- the summary and what to look at -- then the
+  // numbers behind it. The summary sat at the foot of the page before.
+  return `${onboarding()}${head('Overview', html(sprint.name), sprintRange(sprint), action)}${insightPanel()}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${state.activities.length ? activityPanel() : '<div></div>'}</div>${teamPanel()}${state.sprints.length ? sprintPanel() : ''}`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
@@ -989,10 +1020,10 @@ export const burndownChart = () => {
 export const insightPanel = () => {
   const narrative = state.narrative;
   if (!state.sprints.length && state.hydrated) {
-    return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>Your workspace is ready.</h2><p>Create your first sprint to begin turning capacity into a shared plan.</p></div>`;
+    return `<div class="panel insight"><p class="eyebrow">Summary</p><h2>Your workspace is ready.</h2><p>Create your first sprint to begin turning capacity into a shared plan.</p></div>`;
   }
   if (!narrative) {
-    return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>Reading the sprint…</h2><div class="skeleton line"></div><div class="skeleton line"></div><div class="skeleton line short"></div></div>`;
+    return `<div class="panel insight ai"><p class="eyebrow">${spark()}Summary</p><h2>Reading the sprint…</h2><div class="skeleton line"></div><div class="skeleton line"></div><div class="skeleton line short"></div></div>`;
   }
   const signals = (narrative.signals || [])
     .map(
@@ -1005,7 +1036,8 @@ export const insightPanel = () => {
         }</span></li>`,
     )
     .join('');
-  return `<div class="panel insight"><span class="star">✦</span><p class="eyebrow">Auto summary</p><h2>${html(narrative.headline)}</h2><p>${html(narrative.narrative)}</p>${
+  const byModel = narrative.generated_by !== 'rules';
+  return `<div class="panel insight${byModel ? ' ai' : ''}"><p class="eyebrow">${byModel ? `${spark()}AI summary` : 'Summary'}</p><h2>${html(narrative.headline)}</h2><p>${html(narrative.narrative)}</p>${
     signals ? `<ul class="signals">${signals}</ul>` : ''
   }<span class="refresh">${
     narrative.generated_by === 'rules'

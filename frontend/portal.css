@@ -6,6 +6,16 @@
    Every colour is a token, which is what makes the dark theme a token swap
    rather than a second stylesheet. */
 
+/* Inter, served with the app rather than from a font service: no outside
+   request, and the desktop app has it offline. Licence in fonts/. */
+@font-face {
+  font-family: 'Inter';
+  src: url('fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light dark;
 
@@ -44,9 +54,25 @@
   --good: #147d57;
   --good-soft: #e8f6f0;
 
+  /* The sidebar: the night indigo of the mark, in both themes. */
+  --nav-bg: #1b1845;
+  --nav-hover: #25215a;
+  --nav-active: #2f2a6e;
+  --nav-border: #2c2866;
+  --nav-text: #eef0ff;
+  --nav-text-2: #b4b8e8;
+  /* The mark's spark. Decoration only -- icons and the active marker. */
+  --nav-accent: #fbbf24;
+
+  /* What the AI wrote or found, marked the same way everywhere so it can be
+     told at a glance from what people wrote. */
+  --ai: #a15c07;
+  --ai-soft: #fff7e6;
+  --ai-spark: #f59e0b;
+
   /* Type ---------------------------------------------------------------- */
   --sans:
-    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, 'Helvetica Neue',
+    Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
     Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
@@ -112,6 +138,14 @@
     --watch-soft: #2a2115;
     --good: #4bbd92;
     --good-soft: #12271f;
+
+    --nav-bg: #121030;
+    --nav-hover: #1c1946;
+    --nav-active: #26225c;
+    --nav-border: #221f52;
+
+    --ai: #fbbf24;
+    --ai-soft: #2a2110;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
     --shadow: 0 1px 3px rgb(0 0 0 / 45%);
@@ -184,8 +218,21 @@ textarea {
 /* Shell ------------------------------------------------------------------ */
 
 .app {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   min-height: 100vh;
   background: var(--bg);
+}
+.main {
+  min-width: 0;
+}
+.topbar-gap {
+  flex: 1;
+}
+/* The mark in the top bar is for phones, where the sidebar becomes a strip.
+   Two classes, so it outranks .brand's display further down. */
+.brand.mobile-brand {
+  display: none;
 }
 
 .topbar {
@@ -264,25 +311,28 @@ textarea {
   background: var(--surface-2);
 }
 
-.layout {
-  display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-  align-items: start;
-}
-
 /* Sidebar ---------------------------------------------------------------- */
 
 .sidebar {
   position: sticky;
-  top: var(--topbar-h);
+  top: 0;
   display: flex;
   flex-direction: column;
   gap: var(--s1);
-  height: calc(100vh - var(--topbar-h));
+  height: 100vh;
   padding: var(--s4) var(--s3);
-  border-right: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--nav-bg);
+  color: var(--nav-text);
   overflow-y: auto;
+}
+.sidebar > .brand {
+  padding: var(--s1) var(--s2) var(--s5);
+  color: var(--nav-text);
+  font-size: var(--text-md);
+}
+.sidebar > .brand .mark {
+  width: 28px;
+  height: 28px;
 }
 
 .workspace-label {
@@ -292,7 +342,7 @@ textarea {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--nav-text-2);
 }
 
 .project-select {
@@ -303,17 +353,17 @@ textarea {
   width: 100%;
   margin-bottom: var(--s4);
   padding: var(--s2) var(--s3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--nav-border);
   border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  background: var(--nav-active);
+  color: var(--nav-text);
   font-size: var(--text-base);
   font-weight: 550;
   text-align: left;
   cursor: pointer;
 }
 .project-select:hover {
-  border-color: var(--border-strong);
+  background: var(--nav-hover);
 }
 .project-select > span {
   overflow: hidden;
@@ -322,7 +372,7 @@ textarea {
 }
 .project-select .icon {
   flex: none;
-  color: var(--text-3);
+  color: var(--nav-text-2);
 }
 
 .side-link {
@@ -335,7 +385,7 @@ textarea {
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--text-2);
+  color: var(--nav-text-2);
   font-size: var(--text-base);
   font-weight: 500;
   text-align: left;
@@ -346,22 +396,22 @@ textarea {
 }
 .side-link .icon {
   flex: none;
-  color: var(--text-3);
+  color: var(--nav-text-2);
 }
 .side-link:hover {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--nav-hover);
+  color: var(--nav-text);
 }
 .side-link:hover .icon {
-  color: var(--text-2);
+  color: var(--nav-text);
 }
 .side-link.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--nav-active);
+  color: var(--nav-text);
   font-weight: 600;
 }
 .side-link.active .icon {
-  color: var(--accent);
+  color: var(--nav-accent);
 }
 /* A bar in the gutter, so the active row reads at a glance down the list. */
 .side-link.active::before {
@@ -373,7 +423,7 @@ textarea {
   bottom: 20%;
   width: 2.5px;
   border-radius: var(--radius-pill);
-  background: var(--accent);
+  background: var(--nav-accent);
 }
 .side-label {
   flex: 1;
@@ -382,27 +432,27 @@ textarea {
 .side-bottom {
   margin-top: auto;
   padding-top: var(--s4);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--nav-border);
 }
 .side-bottom p {
   padding: 0 var(--s2);
   margin-bottom: var(--s2);
-  color: var(--text-3);
+  color: var(--nav-text-2);
   font-size: var(--text-sm);
 }
 .side-bottom button {
   width: 100%;
   padding: var(--s2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--nav-border);
   border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
+  background: transparent;
+  color: var(--nav-text);
   font-size: var(--text-sm);
   font-weight: 550;
   cursor: pointer;
 }
 .side-bottom button:hover {
-  background: var(--surface-2);
+  background: var(--nav-hover);
 }
 
 /* Content ---------------------------------------------------------------- */
@@ -597,25 +647,36 @@ textarea {
 .panel.insight {
   display: flex;
   flex-direction: column;
+  margin-bottom: var(--s5);
   background: var(--surface);
-}
-.panel.insight .star {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-bottom: var(--s3);
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--text-sm);
 }
 .panel.insight h2 {
   margin: var(--s2) 0 var(--s2);
+  font-size: var(--text-xl);
 }
 .panel.insight > p {
+  max-width: 76ch;
   color: var(--text-2);
-  font-size: var(--text-base);
+  font-size: var(--text-md);
+  line-height: 1.6;
+}
+
+/* What the AI wrote: a warm wash, a spark, and its name on it -- the same
+   everywhere, so it is never mistaken for what a person wrote. */
+.ai {
+  border-color: color-mix(in srgb, var(--ai-spark) 32%, var(--border));
+  background: linear-gradient(180deg, var(--ai-soft), var(--surface) 140px);
+}
+.ai > .eyebrow,
+.ai-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ai);
+}
+.spark {
+  flex: none;
+  color: var(--ai-spark);
 }
 .refresh {
   display: flex;
@@ -1143,40 +1204,120 @@ textarea {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  gap: var(--s6);
   padding: var(--s6);
-  background: var(--surface-2);
-  border-right: 1px solid var(--border);
+  background: radial-gradient(120% 80% at 100% 0%, #2f2a6e 0%, transparent 60%), var(--nav-bg);
+  color: var(--nav-text);
   overflow: hidden;
 }
+.auth-aside .brand {
+  color: var(--nav-text);
+}
+.auth-aside .brand .mark {
+  width: 28px;
+  height: 28px;
+}
+.auth-pitch {
+  margin-top: auto;
+}
 .auth-aside h1 {
-  position: relative;
-  max-width: 12ch;
-  font-size: 34px;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  max-width: 14ch;
+  font-size: 40px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--nav-text);
 }
 .auth-aside h1 em {
   font-style: normal;
-  color: var(--accent);
+  color: var(--nav-accent);
 }
-.auth-aside p {
-  position: relative;
-  max-width: 42ch;
-  margin-top: var(--s4);
-  color: var(--text-2);
+.auth-points {
+  display: grid;
+  gap: var(--s3);
+  margin: var(--s5) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--nav-text-2);
   font-size: var(--text-md);
 }
-.auth-art {
-  position: absolute;
-  right: -120px;
-  top: 50%;
-  width: 420px;
-  height: 420px;
-  translate: 0 -50%;
+.auth-points li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s3);
+}
+.auth-points .spark {
+  color: var(--nav-accent);
+  translate: 0 2px;
+}
+/* A glimpse of the board, in the product's own colours. */
+.auth-preview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+  margin-bottom: auto;
+  padding: var(--s4);
+  border: 1px solid var(--nav-border);
+  border-radius: var(--radius-lg);
+  background: rgb(255 255 255 / 4%);
+}
+.preview-col {
+  display: grid;
+  align-content: start;
+  gap: var(--s2);
+}
+.preview-col p {
+  color: var(--nav-text-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.preview-card {
+  display: grid;
+  gap: 2px;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--nav-text);
+  color: #14171f;
+}
+.preview-card span {
+  color: #626875;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.preview-card b {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.preview-card i {
+  justify-self: end;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: radial-gradient(circle at 30% 30%, var(--accent-soft), transparent 68%);
-  pointer-events: none;
+  background: #e0e7ff;
+  color: #312e81;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+}
+.preview-card.risk {
+  box-shadow: inset 3px 0 0 var(--ai-spark);
+}
+.preview-card.done {
+  opacity: 0.6;
+}
+.preview-note {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--nav-text-2);
+  font-size: var(--text-xs);
+}
+.preview-note .spark {
+  color: var(--nav-accent);
 }
 .auth-form-side {
   display: grid;
@@ -1340,11 +1481,30 @@ textarea {
    column. */
 
 @media (max-width: 900px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
+  /* One column: the top bar, then the sidebar as a strip, then the page. The
+     main column steps aside so its two parts can sit either side of the strip. */
+  .app {
+    display: flex;
+    flex-direction: column;
+  }
+  .main {
+    display: contents;
+  }
+  .topbar {
+    order: 1;
+  }
+  .content {
+    order: 3;
+  }
+  .brand.mobile-brand {
+    display: inline-flex;
+  }
+  .sidebar > .brand {
+    display: none;
   }
 
   .sidebar {
+    order: 2;
     position: sticky;
     top: var(--topbar-h);
     z-index: 10;
@@ -1353,9 +1513,6 @@ textarea {
     gap: var(--s1);
     height: auto;
     padding: var(--s2) var(--s3);
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
     overflow-x: auto;
     scrollbar-width: none;
   }

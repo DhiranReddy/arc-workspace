@@ -44,6 +44,9 @@ const PAIRS = [
   ['--risk', ['--surface', '--risk-soft']],
   ['--watch', ['--surface', '--watch-soft']],
   ['--good', ['--surface', '--good-soft']],
+  ['--nav-text', ['--nav-bg', '--nav-hover', '--nav-active']],
+  ['--nav-text-2', ['--nav-bg', '--nav-hover', '--nav-active']],
+  ['--ai', ['--surface', '--ai-soft', '--bg']],
 ];
 
 for (const theme of ['light', 'dark']) {

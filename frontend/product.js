@@ -297,6 +297,7 @@ const MODALS = {
       <div class="account-actions">
         <button type="button" class="button" id="export-data">Download my data</button>
         <button type="button" class="button" id="logout">Sign out</button>
+        <a class="button" href="/docs" target="_blank" rel="noopener">API docs</a>
         <button type="button" class="button" id="logout-everywhere" title="Every browser and device this account is signed in on">Sign out everywhere</button>
       </div>
       <details class="danger-zone">
