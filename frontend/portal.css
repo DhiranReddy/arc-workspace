@@ -212,17 +212,10 @@ textarea {
   color: var(--text);
   text-decoration: none;
 }
-.brand b {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0;
+.brand .mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
 }
 
 .topnav {

@@ -14,8 +14,20 @@ import { html, initials, localDay } from './format.js';
 import { setupPending, setupSteps } from './setup.js';
 
 // Every export here returns an HTML string and touches nothing else.
+
+/**
+ * The product's mark: three board columns burning down, and the spark of the
+ * planning that does it. Drawn here from the same shapes as
+ * frontend/icons/icon.svg; each gets its own gradient id, since a page can
+ * hold several and ids have to be unique.
+ */
+let marks = 0;
+const mark = () => {
+  const id = `mark-${(marks += 1)}`;
+  return `<svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e1b4b"/><stop offset="1" stop-color="#312e81"/></linearGradient></defs><rect width="1024" height="1024" rx="232" fill="url(#${id})"/><g transform="translate(-124 -124) scale(1.2427)"><rect x="252" y="330" width="130" height="420" rx="40" fill="#818cf8"/><rect x="447" y="430" width="130" height="320" rx="40" fill="#a5b4fc"/><rect x="642" y="530" width="130" height="220" rx="40" fill="#e0e7ff"/><path d="M707 262l26 68 68 26-68 26-26 68-26-68-68-26 68-26z" fill="#fbbf24"/></g></svg>`;
+};
 export const invitationTemplate = () =>
-  `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Join the<br /><em>rhythm.</em></h1><p>You have been invited to collaborate on a team workspace. Your capacity and work will become part of the shared sprint signal.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">Team invitation</p><h2>Ready to join?</h2><p class="hint">Accept this invitation to open the project workspace and see the team’s sprint.</p><button class="auth-submit" id="accept-invite" type="button">Join project <span>↗</span></button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></div></section></div>`;
+  `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">${mark()}AI Auto Scrum</a><div class="auth-art"></div><h1>Join the<br /><em>rhythm.</em></h1><p>You have been invited to collaborate on a team workspace. Your capacity and work will become part of the shared sprint signal.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">Team invitation</p><h2>Ready to join?</h2><p class="hint">Accept this invitation to open the project workspace and see the team’s sprint.</p><button class="auth-submit" id="accept-invite" type="button">Join project <span>↗</span></button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></div></section></div>`;
 const AUTH = {
   signin: {
     eyebrow: 'Welcome back',
@@ -64,7 +76,7 @@ export const authSubmitLabel = (mode) => (AUTH[mode] || AUTH.signin).submit;
 export const authTemplate = (mode) => {
   const screen = AUTH[mode] || AUTH.signin;
   const [question, target, label] = screen.other;
-  return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">// <b>AI</b> Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${screen.eyebrow}</p><h2>${screen.title}</h2><p class="hint">${screen.hint}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${screen.fields
+  return `<div class="auth-page"><section class="auth-aside"><a class="brand" href="/">${mark()}AI Auto Scrum</a><div class="auth-art"></div><h1>Plan with<br /><em>clarity.</em></h1><p>One calm place to turn team capacity into a sprint everyone can understand.</p></section><section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${screen.eyebrow}</p><h2>${screen.title}</h2><p class="hint">${screen.hint}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${screen.fields
     .map((field) => AUTH_FIELDS[field])
     .join(
       '',
@@ -150,7 +162,7 @@ const verifyBanner = () =>
     ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
     : '';
 export const appTemplate = () =>
-  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#"><b>A</b>Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs${icon('external', 13)}</a></nav>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
+  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><header class="topbar"><a class="brand" href="#">${mark()}AI Auto Scrum</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><nav class="topnav"><a href="/docs" target="_blank">API docs${icon('external', 13)}</a></nav>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><div class="layout"><aside class="sidebar"><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
     ['overview', 'Overview'],
     ['work', 'Board'],
     ['standup', 'Standup'],

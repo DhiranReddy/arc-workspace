@@ -139,15 +139,19 @@
   <body>
     <main>
       <svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true">
-        <rect width="1024" height="1024" rx="232" fill="#4f46e5" />
-        <path
-          d="M300 772 512 252 724 772M392 602h240"
-          fill="none"
-          stroke="#fff"
-          stroke-width="96"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
+        <defs>
+          <linearGradient id="m" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#1e1b4b" />
+            <stop offset="1" stop-color="#312e81" />
+          </linearGradient>
+        </defs>
+        <rect width="1024" height="1024" rx="232" fill="url(#m)" />
+        <g transform="translate(-124 -124) scale(1.2427)">
+          <rect x="252" y="330" width="130" height="420" rx="40" fill="#818cf8" />
+          <rect x="447" y="430" width="130" height="320" rx="40" fill="#a5b4fc" />
+          <rect x="642" y="530" width="130" height="220" rx="40" fill="#e0e7ff" />
+          <path d="M707 262l26 68 68 26-68 26-26 68-26-68-68-26 68-26z" fill="#fbbf24" />
+        </g>
       </svg>
 
       <section id="opening">
