@@ -1404,9 +1404,9 @@ export const backlog = () => {
   const matching = state.backlog.filter(filtered);
   const rows = matching
     .map(
-      (issue) => `<div class="backlog-row" data-issue="${issue.id}">
+      (issue) => `<div class="backlog-row" data-issue="${issue.id}" draggable="true">
       <span class="pill">${html(issue.type || 'story')}</span>
-      <button class="backlog-title" data-open-issue="${issue.id}">
+      <button class="backlog-title" data-open-issue="${issue.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="Drag, or Alt+↑ / Alt+↓, to rank">
         <strong>${html(issue.title)}</strong>
         ${issue.description ? `<small>${html(issue.description.slice(0, 110))}${issue.description.length > 110 ? '…' : ''}</small>` : ''}
         ${tags(issue)}

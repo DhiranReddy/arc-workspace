@@ -200,7 +200,7 @@ def list_project_backlog(
     the rest.
     """
     require_project_member(project_id, user)
-    backlog = sorted(store.get_backlog(project_id), key=lambda issue: issue.number)
+    backlog = sorted(store.get_backlog(project_id), key=lambda issue: issue.order)
     response.headers["X-Total-Count"] = str(len(backlog))
     return backlog[offset : offset + limit] if limit else backlog[offset:]
 

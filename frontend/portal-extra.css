@@ -2699,3 +2699,17 @@ button.backlog-title:hover strong {
     grid-row: 2;
   }
 }
+
+/* Ranking the backlog: a line where the dragged story will land. */
+.backlog-row[draggable='true'] {
+  cursor: grab;
+}
+.backlog-row.dragging {
+  opacity: 0.45;
+}
+.backlog-row.drop-above {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.backlog-row.drop-below {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}

@@ -19,6 +19,7 @@ import { askForNative, nativeSupported, showNative } from './modules/native.js';
 import {
   appTemplate,
   authSubmitLabel,
+  filtered,
   mentionPicks,
   authTemplate,
   invitationTemplate,
@@ -980,6 +981,76 @@ const bind = () => {
     // re-read after any change keeps everything already on screen.
     state.backlogLimit += BACKLOG_PAGE;
     syncProjectFromApi();
+  });
+  // Ranking: drag a row, or Alt+↑/↓ on it. The new rank sits halfway between
+  // its new neighbours, so only the moved story is written.
+  const rankTo = async (issueId, index) => {
+    const rows = state.backlog.filter(filtered);
+    const issue = rows.find((item) => item.id === issueId);
+    const others = rows.filter((item) => item !== issue);
+    const at = Math.max(0, Math.min(index, others.length));
+    const [before, after] = [others[at - 1], others[at]];
+    if (
+      !issue ||
+      (before === rows[rows.indexOf(issue) - 1] && after === rows[rows.indexOf(issue) + 1])
+    )
+      return;
+    const previous = issue.order;
+    issue.order =
+      before && after
+        ? (before.order + after.order) / 2
+        : before
+          ? before.order + 1
+          : after.order - 1;
+    state.backlog.sort((a, b) => a.order - b.order);
+    persist();
+    render();
+    document.querySelector(`[data-open-issue="${issueId}"]`)?.focus();
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/issues/${issueId}`,
+        { method: 'PATCH', body: JSON.stringify({ rank: issue.order }) },
+        state.token,
+      );
+      commit();
+    } catch (error) {
+      issue.order = previous;
+      state.backlog.sort((a, b) => a.order - b.order);
+      persist();
+      render();
+      notify(error.message || 'Could not move that story.');
+    }
+  };
+  document.querySelectorAll('.backlog-row').forEach((row) => {
+    row.addEventListener('dragstart', (event) => {
+      event.dataTransfer.setData('text/plain', row.dataset.issue);
+      event.dataTransfer.effectAllowed = 'move';
+      row.classList.add('dragging');
+    });
+    row.addEventListener('dragend', () => row.classList.remove('dragging'));
+    row.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      const below = event.offsetY > row.offsetHeight / 2;
+      row.classList.toggle('drop-above', !below);
+      row.classList.toggle('drop-below', below);
+    });
+    row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below'));
+    row.addEventListener('drop', (event) => {
+      event.preventDefault();
+      const below = row.classList.contains('drop-below');
+      row.classList.remove('drop-above', 'drop-below');
+      const moved = event.dataTransfer.getData('text/plain');
+      const others = state.backlog.filter(filtered).filter((item) => item.id !== moved);
+      const index = others.findIndex((item) => item.id === row.dataset.issue);
+      if (index !== -1) rankTo(moved, index + (below ? 1 : 0));
+    });
+    row.querySelector('[data-open-issue]')?.addEventListener('keydown', (event) => {
+      if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+      event.preventDefault();
+      const rows = state.backlog.filter(filtered);
+      const index = rows.findIndex((item) => item.id === row.dataset.issue);
+      rankTo(row.dataset.issue, index + (event.key === 'ArrowUp' ? -1 : 1));
+    });
   });
   document.querySelectorAll('[data-to-sprint]').forEach((button) => {
     button.onclick = async () => {

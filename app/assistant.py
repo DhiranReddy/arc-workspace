@@ -255,7 +255,7 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
             ws.standup_lines[person.member_id] = line
             lines.append(f"- {line}")
 
-    backlog = sorted(store.get_backlog(project.id), key=lambda i: i.number)
+    backlog = sorted(store.get_backlog(project.id), key=lambda i: i.order)
     if backlog:
         lines.append(f"\nBacklog: {len(backlog)} stories. The first ones:")
         lines.extend(

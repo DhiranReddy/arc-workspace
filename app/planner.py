@@ -333,12 +333,14 @@ def _allocate(
                 )
         return None
 
-    # Largest stories first: they are the hardest to fit once capacity is eaten.
+    # The sprint's own stories first, largest first: they are the hardest to fit
+    # once capacity is eaten. Then the backlog in the order the team ranked it,
+    # so what fills the room left is what matters most, not what is biggest.
     ordered = sorted(
-        issues,
+        (issue for issue in issues if issue.sprint_id),
         key=lambda issue: proposals.get(str(issue.id), {}).get("points", issue.story_points or 3),
         reverse=True,
-    )
+    ) + sorted((issue for issue in issues if not issue.sprint_id), key=lambda issue: issue.order)
     for issue in ordered:
         proposal = proposals.get(str(issue.id), {})
         points = proposal.get("points") or issue.story_points or _nearest_point(3)

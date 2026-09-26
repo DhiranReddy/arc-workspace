@@ -25,6 +25,8 @@ export const toIssue = (issue) => ({
   risk: issue.risk || null,
   epicId: issue.epic_id || null,
   labels: issue.labels || [],
+  // Where it sits in the backlog: its rank once dragged there, else its number.
+  order: issue.rank ?? issue.number ?? 0,
 });
 
 /**

@@ -68,6 +68,13 @@ class Issue(IssueCreate):
     completed_on: date | None = None
     # Stamped when work on it starts, which is what says a story has run long.
     started_on: date | None = None
+    # Its place in the backlog, set by dragging it there. Unranked stories keep
+    # the order they arrived in, so a rank sits between two story numbers.
+    rank: float | None = None
+
+    @property
+    def order(self) -> float:
+        return self.rank if self.rank is not None else float(self.number)
 
 
 class IssueUpdate(BaseModel):
@@ -86,6 +93,7 @@ class IssueUpdate(BaseModel):
     blocked_by: list[UUID] | None = None
     epic_id: UUID | None = None
     labels: Labels | None = None
+    rank: float | None = None
     # Settable so imported or backdated work lands on the right burndown day.
     completed_on: date | None = None
     # The version the caller last read. Omit to accept last-write-wins.

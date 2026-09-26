@@ -295,3 +295,33 @@ def test_an_update_with_a_field_it_does_not_know_is_refused_not_ignored() -> Non
     assert typo.status_code == 422
     assert client.patch(f"/projects/{project['id']}", headers=headers,
                         json={'timezone': 'UTC', 'colour': 'blue'}).status_code == 422
+
+
+def test_a_ranked_story_moves_up_the_backlog_and_into_the_plan_first() -> None:
+    from unittest.mock import patch
+
+    client = TestClient(app)
+    headers, project, _ = workspace(client)
+    base = f"/projects/{project['id']}"
+    sprint = sprint_for(client, headers, project)
+    first, second, urgent = (
+        add(client, headers, project, title, points=points)
+        for title, points in (('First', 5), ('Second', 5), ('Urgent', 8))
+    )
+
+    def plan():
+        with patch('app.model.ask', return_value=None):
+            return client.post(
+                f"{base}/sprints/{sprint['id']}/plan?include_backlog=true", headers=headers
+            ).json()
+
+    # 80 hours, 68 of them plannable, at 6 hours a point: in arrival order the
+    # two fives fit and the eight does not.
+    assert [row['title'] for row in plan()['assignments']] == ['First', 'Second']
+
+    client.patch(f"{base}/issues/{urgent['id']}", headers=headers, json={'rank': 0.5})
+
+    backlog = client.get(f'{base}/backlog', headers=headers).json()
+    assert [issue['title'] for issue in backlog] == ['Urgent', 'First', 'Second']
+    assert [row['title'] for row in plan()['assignments']] == ['Urgent']
+    assert {first['id'], second['id']} <= {row['issue_id'] for row in plan()['unplanned']}
