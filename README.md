@@ -91,7 +91,9 @@ itself against who is actually available.
   Whoever a comment concerns is emailed: the story's owner, anyone it
   @mentions (by full name, or a first name nobody else on the team shares), and
   anyone who spoke on the story before, so whoever asked hears the answer --
-  never the person who wrote it. Board cards show how many comments each story has.
+  never the person who wrote it. Board cards show how many comments each story
+  has, and the email links to the story itself (`/stories/{id}`), opening the
+  right project first if another was open.
 - Read the daily standup off the board: what each person finished since the
   last working day, what they have running, and what is in their way.
 - Say a story waits on another. Blocked work is marked on the board, raised as
@@ -527,8 +529,6 @@ runs through MLX on Apple silicon, which a Linux container does not have.
     < backups/ai_auto_scrum-2026-09-26.archive.gz
   ```
 
-The image runs as a non-root user and without `--reload`. `AUTH_SECRET` has no
-default and the app refuses to start without one, so a misconfigured container
 **On the internet**, with HTTPS: point a domain at the server, set `DOMAIN`
 and `PUBLIC_URL` (`https://` plus the domain) in `.env`, and
 
@@ -547,6 +547,8 @@ A small server is enough -- one core and 1 GB of memory runs a team -- on any
 provider that gives you a machine with Docker. Set `PUBLIC_URL`, so links in
 emails are whole, and SMTP, so they are sent.
 
+The image runs as a non-root user and without `--reload`. `AUTH_SECRET` has no
+default and the app refuses to start without one, so a misconfigured container
 fails immediately rather than serving with a known secret.
 
 Running the app on the host with `MONGODB_URL` pointing at any MongoDB keeps
@@ -601,9 +603,6 @@ serves is built or bundled -- the portal is still plain ES modules.
   come from the story it finishes, not from the pull request itself.
 - The CSV import brings in work still to do. Finished stories are counted and
   reported, but left out rather than dated to today.
-- A comment email links to the workspace, not to the story itself; the key in
-  its subject finds the story with ⌘K. Mentions are typed, with no
-  suggestions as you type.
 - Retrieval in the work memory is word overlap, not meaning; embeddings are the
   upgrade when a team's memory outgrows it.
 - Deleting an account takes the person's name out of the activity feed ("A

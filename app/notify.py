@@ -142,6 +142,7 @@ def email_comment(project: Project, issue: Issue, comment: Comment) -> None:
                 story,
                 comment.text,
                 reason,
+                f"/stories/{issue.id}",
             )
 
 

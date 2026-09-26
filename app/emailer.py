@@ -65,14 +65,14 @@ def send_verification(email: str, name: str, verify_path: str) -> None:
 
 
 def send_comment(
-    email: str, name: str, author: str, story: str, text: str, why: str
+    email: str, name: str, author: str, story: str, text: str, why: str, story_path: str
 ) -> None:
     said = text if len(text) <= 600 else text[:600].rstrip() + "…"
     _deliver(
         email,
         f"{author} on {story}",
         f"Hello {name},\n\n{author} {why} on {story}:\n\n{said}\n\n"
-        f"Reply on the story: {_link('/')} -- press ⌘K and type its key.\n\n"
+        f"Reply on the story: {_link(story_path)}\n\n"
         f"Turn these emails off from your account menu.\n",
     )
 

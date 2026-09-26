@@ -202,34 +202,65 @@ const projectPicker = () => {
   document.querySelectorAll('[data-project-id]').forEach(
     (button) =>
       (button.onclick = () => {
-        state.project =
-          state.projects.find((project) => project.id === button.dataset.projectId) ||
-          state.project;
-        state.view = 'overview';
-        state.members = [];
-        state.sprints = [];
-        state.issues = [];
-        state.found = [];
-        state.backlog = [];
-        state.backlogTotal = 0;
-        state.backlogLimit = BACKLOG_PAGE;
-        state.history = null;
-        state.recentlyFinished = [];
-        // One team's memory must not linger on screen in another's workspace.
-        state.memories = [];
-        state.memoryThread = [];
-        state.memoryProposals = null;
-        state.githubSetup = null;
-        state.importPreview = null;
-        state.journal = [];
-        state.review = null;
-        state.reviewMember = '';
-        state.goals = [];
-        state.savedReviews = [];
+        useProject(button.dataset.projectId);
         document.querySelector('#project-picker').remove();
         commit();
       }),
   );
+};
+/** Open another of your projects, leaving nothing of the last one on screen. */
+const useProject = (projectId) => {
+  state.project = state.projects.find((project) => project.id === projectId) || state.project;
+  state.view = 'overview';
+  state.members = [];
+  state.sprints = [];
+  state.issues = [];
+  state.found = [];
+  state.backlog = [];
+  state.backlogTotal = 0;
+  state.backlogLimit = BACKLOG_PAGE;
+  state.history = null;
+  state.recentlyFinished = [];
+  // One team's memory must not linger on screen in another's workspace.
+  state.memories = [];
+  state.memoryThread = [];
+  state.memoryProposals = null;
+  state.githubSetup = null;
+  state.importPreview = null;
+  state.journal = [];
+  state.review = null;
+  state.reviewMember = '';
+  state.goals = [];
+  state.savedReviews = [];
+};
+/**
+ * Open one story by its id, in whichever of your projects it belongs to --
+ * which is all a link in an email or a notification knows.
+ */
+const openStory = async (issueId) => {
+  try {
+    const issue = await apiRequest(`/issues/${issueId}`, {}, state.token);
+    if (issue.project_id !== state.project?.id) {
+      await syncProjectsFromApi();
+      useProject(issue.project_id);
+    }
+    const story = toIssue(issue);
+    state.found = [story];
+    state.openIssue = story.id;
+    state.view = inBacklog(story) ? 'backlog' : 'work';
+    commit();
+  } catch {
+    notify('That story is not one you can open. It may have been deleted.');
+  }
+};
+/** Arrived from a story's link: open it, and take the id out of the address. */
+const openLinkedStory = () => {
+  const issueId = state.storyLink;
+  if (!issueId || !state.token) return false;
+  state.storyLink = '';
+  window.history.replaceState({}, '', '/');
+  openStory(issueId);
+  return true;
 };
 /**
  * Modals, one definition each.
@@ -1883,6 +1914,8 @@ document.addEventListener(
       // Someone who arrived on an invitation link came to join a project, not
       // to create one. Show them the invitation rather than the setup modal.
       if (state.inviteId) return;
+      // Signed in to follow a link to a story: go to it.
+      if (openLinkedStory()) return;
       if (!state.project) modal('project');
       else commit();
     } catch (requestError) {
@@ -2013,5 +2046,6 @@ const confirmEmail = async () => {
 };
 render();
 if (state.verifyToken) confirmEmail();
+openLinkedStory();
 syncProjectsFromApi();
 syncProjectFromApi();

@@ -65,6 +65,7 @@ def frontend():
 
 @app.get("/reset-password", include_in_schema=False)
 @app.get("/verify-email", include_in_schema=False)
+@app.get("/stories/{issue_id}", include_in_schema=False)
 def emailed_link():
     # Where the links in emails land. The page reads the token from the query
     # and does the rest; these paths used to answer 404, so a forgotten

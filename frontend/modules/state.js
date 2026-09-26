@@ -90,6 +90,8 @@ export const state = {
   inviteId: location.pathname.match(/^\/invitations\/([^/]+)\/accept$/)?.[1] || '',
   // From the links in emails: a password reset, and confirming an address.
   resetToken: emailedToken('/reset-password'),
+  // A story a link points at: /stories/<id>. Opened once signed in.
+  storyLink: location.pathname.match(/^\/stories\/([0-9a-f-]{36})$/)?.[1] || '',
   verifyToken: emailedToken('/verify-email'),
 };
 export const colors = ['red', 'gold', 'blue', 'green'];

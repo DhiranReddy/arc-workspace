@@ -481,6 +481,18 @@ def update_project_issue(
     return store.save_issue(issue)
 
 
+@router.get("/issues/{issue_id}", response_model=Issue)
+def get_issue_anywhere(issue_id: UUID, user: dict[str, str] = Depends(current_user)) -> Issue:
+    """One story, found by its id alone -- which is all a link in an email or a
+    notification carries, since it cannot know which project is open. Its
+    project_id says where to take the reader. Not a member: not found."""
+    issue = store.get_issue(issue_id)
+    if not issue:
+        raise HTTPException(status_code=404, detail="Issue not found")
+    require_project_member(issue.project_id, user)
+    return issue
+
+
 def _project_issue(project_id: UUID, issue_id: UUID, user: dict[str, str]) -> Issue:
     require_project_member(project_id, user)
     issue = store.get_issue(issue_id)

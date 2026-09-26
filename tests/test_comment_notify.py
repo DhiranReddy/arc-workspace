@@ -135,3 +135,31 @@ def test_a_mention_is_a_full_name_or_a_first_name_nobody_else_shares() -> None:
     assert mentioned('@Sam Ortiz can you look', team_) == [sam_b.id]
     # An address is not a mention, even when its name part matches someone.
     assert mentioned('write to marcus@priya.dev', team_) == []
+
+
+def test_the_email_links_to_the_story_itself() -> None:
+    client = TestClient(app)
+    *_, grace, _, issue, path, _ = story(client, owner='ada')
+
+    with Mail() as mail:
+        client.post(path, headers=grace, json={'text': 'Which provider version?'})
+
+    assert f"/stories/{issue['id']}" in mail.sent[0][2]
+    page = client.get(f"/stories/{issue['id']}")
+    assert page.status_code == 200 and 'text/html' in page.headers['content-type']
+
+
+def test_a_story_is_found_by_its_id_alone_but_only_by_its_team() -> None:
+    client = TestClient(app)
+    project, ada, *_ , issue, _, _ = story(client)
+    outsider = client.post('/auth/signup', json={
+        'name': 'Eve', 'email': 'eve@elsewhere.com', 'password': 'correct horse battery',
+    }).json()
+    eve = {'Authorization': f"Bearer {outsider['access_token']}"}
+
+    found = client.get(f"/issues/{issue['id']}", headers=ada)
+
+    assert found.status_code == 200
+    assert found.json()['project_id'] == project['id']
+    assert client.get(f"/issues/{issue['id']}", headers=eve).status_code == 404
+    assert client.get(f"/issues/{uuid4()}", headers=ada).status_code == 404

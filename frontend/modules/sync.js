@@ -39,8 +39,17 @@ export const syncProjectFromApi = async () => {
   // A class rather than state plus a re-render: the bar is pure decoration and
   // must not cost a full repaint at the start and end of every sync.
   document.body.classList.add('syncing');
-  const base = `/projects/${state.project.id}`;
+  const projectId = state.project.id;
+  const base = `/projects/${projectId}`;
   const headers = { Authorization: `Bearer ${state.token}` };
+  // Switched to another project while this was out -- from the picker, or by
+  // following a link into another project. Its answers belong to the old one,
+  // and applying them put one team's board under another team's name.
+  let moved = false;
+  const stillHere = () => {
+    moved = moved || state.project?.id !== projectId;
+    return !moved;
+  };
   const get = async (path) => {
     const response = await fetch(`${base}${path}`, { headers });
     return response.ok ? response.json() : null;
@@ -90,6 +99,7 @@ export const syncProjectFromApi = async () => {
         ? get(`/issues?assignee_id=${state.user.id}&completed_since=${weekAgo}`)
         : null,
     ]);
+    if (!stillHere()) return;
     if (members) {
       state.members = members.map((member, index) => ({
         id: member.id,
@@ -141,6 +151,7 @@ export const syncProjectFromApi = async () => {
           get(`${path}/narrative`),
           get(`${path}/standup`),
         ]);
+        if (!stillHere()) return;
         state.issues = (issues || []).map(toIssue);
         state.summary = summary;
         state.narrative = narrative;
@@ -155,6 +166,8 @@ export const syncProjectFromApi = async () => {
     syncInFlight = false;
     state.hydrated = true;
     document.body.classList.remove('syncing');
+    // Read the project that is open now instead.
+    if (moved) syncProjectFromApi();
   }
 };
 export const syncProjectsFromApi = async () => {
