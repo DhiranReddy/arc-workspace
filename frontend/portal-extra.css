@@ -2878,3 +2878,94 @@ button.backlog-title:hover strong {
 .page-actions {
   justify-content: flex-end;
 }
+
+/* Written text: descriptions and comments, as Markdown. */
+.md > * + * {
+  margin-top: var(--s2);
+}
+.md ul,
+.md ol {
+  padding-left: 1.3em;
+}
+.md code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+}
+.md pre {
+  padding: var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  overflow-x: auto;
+}
+.md pre code {
+  padding: 0;
+  background: none;
+}
+.md blockquote {
+  padding-left: var(--s3);
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-2);
+}
+.md a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.md h3,
+.md h4,
+.md h5 {
+  font-size: var(--text-base);
+}
+.description-view {
+  display: grid;
+  gap: var(--s1);
+}
+.description-view .md {
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.description-view .link {
+  margin-left: var(--s2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.md-hint {
+  margin-top: calc(var(--s1) * -1);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+/* A tick box in the story panel is a tick box, not one of its text fields. */
+.drawer label.check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--text);
+  font-weight: 450;
+}
+.drawer input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--accent);
+}

@@ -126,6 +126,23 @@ class IssueUpdate(BaseModel):
     expected_version: int | None = Field(default=None, ge=1)
 
 
+class Attachment(BaseModel):
+    """An image pasted into a story or a comment."""
+
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    uploaded_by: UUID
+    content_type: str
+    # Base64: every record is written as JSON, which carries no raw bytes.
+    data: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AttachmentSaved(BaseModel):
+    id: UUID
+    url: str
+
+
 class EpicCreate(BaseModel):
     """A larger piece of work that several stories deliver between them."""
 

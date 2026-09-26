@@ -117,6 +117,9 @@ test('repointing sends only the points, leaving a concurrent rename alone', asyn
 });
 
 test('several edits at once are sent together', async () => {
+  // A description is shown as read until someone chooses to edit it.
+  expect(document.querySelector('.description-view').textContent).toContain('As written');
+  document.querySelector('#edit-description').click();
   document.querySelector('#issue-description').value = 'Rewritten';
   document.querySelector('#issue-state').value = 'in_progress';
   document.querySelector('#save-issue').click();

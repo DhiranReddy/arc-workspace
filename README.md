@@ -91,6 +91,21 @@ itself against who is actually available.
 - Track stories on a drag-and-drop board, and open any story -- on the board or
   in the backlog -- in a side panel to edit the title, description, points, owner,
   status, epic and labels. The command palette finds both.
+- Write descriptions and comments in **Markdown** -- lists, headings, code,
+  links -- and paste a screenshot straight in: it is uploaded
+  (`POST .../attachments`, PNG, JPEG, GIF or WebP up to 5 MB, judged by its
+  bytes) and written in where the cursor was. Everything is escaped before it
+  is formatted, links go only to web and mail addresses, and images only to
+  this server.
+- Give a story a **checklist** -- its acceptance criteria, ticked off as they
+  are met. Cards show how far it has got, and the story writer's criteria
+  arrive as one.
+- Rank the backlog by dragging it (or Alt+↑/↓), and set the board's own
+  **columns** -- "In review", "QA" -- each counting as to do, in progress or
+  done, with an optional limit shown on its header.
+- **Tidy up** the backlog: likely duplicates, stories that are only a title, and
+  missing estimates, found by counting; the model proposes estimates for a
+  person to accept.
 - Group stories into **epics** (`.../epics`): the backlog lists each with how
   many of its stories and points are done, across the sprint and the backlog,
   and picking one narrows the board and the backlog to it. Deleting an epic
@@ -674,6 +689,9 @@ serves is built or bundled -- the portal is still plain ES modules.
 - Live updates are announced within one process. Pages connected to a second
   worker or server hear nothing from this one; Redis pub/sub or Mongo change
   streams are the upgrade when there is more than one.
+- A pasted image is served to anyone with its address, without signing in: an
+  image in a page cannot send the sign-in token. The address is a random id
+  nobody can guess or list; signed, expiring links are the upgrade.
 - Filtering the backlog by epic or label narrows the stories loaded so far, not
   ones past the page shown. Labels in a CSV import are not read yet.
 - Dragging a card writes immediately and rolls back on failure; there is no

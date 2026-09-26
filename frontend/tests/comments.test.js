@@ -102,9 +102,10 @@ test('the workspace sync never reads comments; opening a story does', async () =
 
   expect(requests()).toContainEqual(['GET', '/projects/p1/issues/i1/comments']);
   const said = [...document.querySelectorAll('.comment')].map(
-    (li) => li.querySelector('.comment-text').textContent,
+    (li) => li.querySelector('.comment-text').innerHTML,
   );
-  expect(said).toEqual(['Which provider version?\nv1 or v2', 'v2.']);
+  // A line break in a comment stays one.
+  expect(said).toEqual(['<p>Which provider version?<br>v1 or v2</p>', '<p>v2.</p>']);
 });
 
 test('posting sends the words, shows them, and clears the box', async () => {

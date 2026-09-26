@@ -25,10 +25,11 @@ _loop: asyncio.AbstractEventLoop | None = None
 
 # Requests that change a project, found by the project in their path.
 CHANGES = re.compile(r"^/(?:projects|integrations/github)/([0-9a-f-]{36})(/.*)?$")
-# Requests under a project that only ask the model something: announcing them
-# would refresh everyone's screen for nothing.
+# Requests under a project that only ask the model something, or only store a
+# pasted image: announcing them would refresh everyone's screen for nothing.
 ASKING = re.compile(
-    r"/(assistant(/stream)?|stories/draft|split|retro|comments/summary|backlog/estimate)$"
+    r"/(assistant(/stream)?|stories/draft|split|retro|comments/summary|backlog/estimate"
+    r"|attachments)$"
 )
 
 

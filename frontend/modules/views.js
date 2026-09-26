@@ -10,7 +10,7 @@ import {
   recentWork,
   state,
 } from './state.js';
-import { html, initials, localDay } from './format.js';
+import { html, initials, localDay, markdown, plainText } from './format.js';
 import { setupPending, setupSteps } from './setup.js';
 
 // Every export here returns an HTML string and touches nothing else.
@@ -850,7 +850,7 @@ const issueCard = (issue) => {
     ${issue.risk ? `<p class="risk-flag" title="${html(issue.risk)}">${icon('standup', 12)}Running long</p>` : ''}
     <div class="issue-type"><span class="issue-key">${html(key || issue.type || 'story')}</span><span class="issue-points">${issue.points} pts</span></div>
     <h3>${html(issue.title)}</h3>
-    ${issue.description ? `<p class="issue-note">${html(issue.description.slice(0, 90))}${issue.description.length > 90 ? '…' : ''}</p>` : ''}
+    ${plainText(issue.description) ? `<p class="issue-note">${html(plainText(issue.description).slice(0, 90))}${plainText(issue.description).length > 90 ? '…' : ''}</p>` : ''}
     ${tags(issue)}
     <div class="issue-foot">
       ${
@@ -976,7 +976,9 @@ const moment = (iso) =>
  */
 const withMentions = (comment) => {
   const escape = (value) => html(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  let text = html(comment.text);
+  // Its Markdown first -- escaped, then formatted -- and mentions picked out of
+  // the text between tags only, never inside an attribute.
+  let text = markdown(comment.text);
   for (const id of comment.mentions || []) {
     const member = state.members.find((item) => item.id === id);
     if (!member) continue;
@@ -985,7 +987,12 @@ const withMentions = (comment) => {
       `@(?:${escape(member.name)}|${escape(member.name.split(' ')[0])})\\b`,
       'gi',
     );
-    text = text.replace(pattern, (found) => `<b class="mention">${found}</b>`);
+    text = text
+      .split(/(<[^>]+>)/)
+      .map((part, index) =>
+        index % 2 ? part : part.replace(pattern, (found) => `<b class="mention">${found}</b>`),
+      )
+      .join('');
   }
   return text;
 };
@@ -1081,7 +1088,7 @@ const discussion = (issue) => {
               ? `<button class="link-danger" data-delete-comment="${comment.id}">Delete</button>`
               : ''
           }</p>
-          <p class="comment-text">${withMentions(comment)}</p>
+          <div class="comment-text md">${withMentions(comment)}</div>
         </div>
       </li>`,
             )
@@ -1172,7 +1179,12 @@ export const issuePanel = () => {
     </div>
     ${issue.risk ? `<p class="risk-note">${icon('standup', 14)}<span><b>Running long.</b> ${html(issue.risk)}</span></p>` : ''}
     <label class="drawer-title">Title<input id="issue-title" value="${html(issue.title)}" /></label>
-    <label>Description<textarea id="issue-description" rows="6" placeholder="What needs to happen, and anything that makes it tricky.">${html(issue.description || '')}</textarea></label>
+    ${
+      // Read as written until someone chooses to edit it.
+      issue.description && state.editingDescription !== issue.id
+        ? `<div class="description-view"><div class="field-label">Description <button type="button" class="link" id="edit-description">Edit</button></div><div class="md">${markdown(issue.description)}</div></div>`
+        : `<label>Description<textarea id="issue-description" rows="6" placeholder="What needs to happen, and anything that makes it tricky.">${html(issue.description || '')}</textarea></label><small class="md-hint">Markdown works, and a pasted image is attached.</small>`
+    }
     ${checklist(issue)}
     <div class="drawer-grid">
       <label>Story points<input id="issue-points" type="number" min="0" value="${issue.points}" /></label>
@@ -1566,7 +1578,7 @@ export const backlog = () => {
       <span class="pill">${html(issue.type || 'story')}</span>
       <button class="backlog-title" data-open-issue="${issue.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="Drag, or Alt+↑ / Alt+↓, to rank">
         <strong>${html(issue.title)}</strong>
-        ${issue.description ? `<small>${html(issue.description.slice(0, 110))}${issue.description.length > 110 ? '…' : ''}</small>` : ''}
+        ${plainText(issue.description) ? `<small>${html(plainText(issue.description).slice(0, 110))}${plainText(issue.description).length > 110 ? '…' : ''}</small>` : ''}
         ${tags(issue)}
       </button>
       <span class="figure">${issue.points || '—'} pts</span>

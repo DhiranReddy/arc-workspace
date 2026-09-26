@@ -62,3 +62,86 @@ export const notify = (message) => {
     paintToasts();
   }, 4000);
 };
+
+/**
+ * A little Markdown, safely. Everything is escaped first and a few marks are
+ * turned back into formatting afterwards, so nothing anyone writes becomes
+ * markup of their choosing. Links go only to web and mail addresses; images
+ * only to this server's attachments, so a comment cannot load a tracker.
+ *
+ * Paragraphs, line breaks, - and 1. lists, # headings, > quotes, ``` blocks,
+ * `code`, **bold**, *italic*, [links](https://…), bare https:// addresses and
+ * pasted images.
+ */
+export const markdown = (text) => {
+  const held = [];
+  const hold = (markup) => `\u0000${held.push(markup) - 1}\u0000`;
+  const inline = (line) =>
+    html(line)
+      .replace(/`([^`]+)`/g, (_, code) => hold(`<code>${code}</code>`))
+      .replace(/!\[([^\]]*)\]\((\/attachments\/[0-9a-f-]{36})\)/g, (_, alt, src) =>
+        hold(`<img src="${src}" alt="${alt}" loading="lazy" />`),
+      )
+      .replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (_, label, href) =>
+        hold(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`),
+      )
+      .replace(
+        /(^|[\s(])(https?:\/\/[^\s<)]+)/g,
+        (_, before, href) =>
+          `${before}${hold(`<a href="${href}" target="_blank" rel="noopener noreferrer">${href}</a>`)}`,
+      )
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<em>$2</em>');
+  const blocks = [];
+  const prose = (part) => {
+    let list = null;
+    let lines = [];
+    const flush = () => {
+      if (lines.length) blocks.push(`<p>${lines.map(inline).join('<br />')}</p>`);
+      if (list) blocks.push(`<${list.tag}>${list.items.join('')}</${list.tag}>`);
+      lines = [];
+      list = null;
+    };
+    for (const line of part.split('\n')) {
+      const bullet = line.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)$/);
+      const heading = line.match(/^(#{1,3})\s+(.*)$/);
+      const quote = line.match(/^>\s?(.*)$/);
+      if (bullet) {
+        const tag = bullet[1] ? 'ol' : 'ul';
+        if (!list || list.tag !== tag) {
+          flush();
+          list = { tag, items: [] };
+        }
+        list.items.push(`<li>${inline(bullet[2])}</li>`);
+      } else if (heading) {
+        flush();
+        blocks.push(`<h${heading[1].length + 2}>${inline(heading[2])}</h${heading[1].length + 2}>`);
+      } else if (quote) {
+        flush();
+        blocks.push(`<blockquote>${inline(quote[1])}</blockquote>`);
+      } else if (!line.trim()) flush();
+      else {
+        if (list) flush();
+        lines.push(line);
+      }
+    }
+    flush();
+  };
+  String(text ?? '')
+    .replace(/\r\n/g, '\n')
+    .split(/```[\w-]*\n?([\s\S]*?)```/)
+    .forEach((part, index) => {
+      if (index % 2) blocks.push(`<pre><code>${html(part.replace(/\n$/, ''))}</code></pre>`);
+      else prose(part);
+    });
+  return blocks.join('').replace(/\u0000(\d+)\u0000/g, (_, index) => held[Number(index)]);
+};
+
+/** Text with its Markdown marks taken out, for a one-line preview. */
+export const plainText = (text) =>
+  String(text ?? '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/```[\w-]*|[*`]|^\s*(?:#{1,3}|>|[-*]|\d+\.)\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();

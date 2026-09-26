@@ -172,6 +172,7 @@ def _delete_project(project: Project) -> None:
         "comments",
         "notifications",
         "epics",
+        "attachments",
     ):
         store.delete_where(collection, project_id=project.id)
     store.delete_where("integrations", id=project.id)

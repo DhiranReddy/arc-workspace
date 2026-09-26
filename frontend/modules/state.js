@@ -67,6 +67,8 @@ export const state = {
   epics: storage('epics', []),
   issueEpic: 'all',
   issueLabel: 'all',
+  // Which story's description is open for editing rather than shown as read.
+  editingDescription: null,
   // The backlog check: { review, estimates, loading, estimating }, or null.
   tidy: null,
   // The board's columns while a lead edits them; null when nobody is.

@@ -8,6 +8,7 @@ from .auth import ACCESS_TOKEN_DAYS
 from .config import settings
 from .models import (
     Activity,
+    Attachment,
     Comment,
     Epic,
     Goal,
@@ -45,6 +46,7 @@ class MemoryStore:
         self.comments: dict[UUID, Comment] = {}
         self.notifications: dict[UUID, Notification] = {}
         self.epics: dict[UUID, Epic] = {}
+        self.attachments: dict[UUID, Attachment] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -283,6 +285,12 @@ class MemoryStore:
     def save_epic(self, epic: Epic) -> Epic:
         return self._put("epics", epic)
 
+    def add_attachment(self, attachment: Attachment) -> Attachment:
+        return self._put("attachments", attachment)
+
+    def get_attachment(self, attachment_id: UUID) -> Attachment | None:
+        return self.attachments.get(attachment_id)
+
     def get_epic(self, epic_id: UUID) -> Epic | None:
         return self.epics.get(epic_id)
 
@@ -403,6 +411,7 @@ class MongoStore(MemoryStore):
         "comments": Comment,
         "notifications": Notification,
         "epics": Epic,
+        "attachments": Attachment,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -423,6 +432,7 @@ class MongoStore(MemoryStore):
         "comments": ["issue_id", "project_id"],
         "notifications": ["user_id", "created_at"],
         "epics": ["project_id"],
+        "attachments": ["project_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -535,6 +545,9 @@ class MongoStore(MemoryStore):
 
     def get_epic(self, epic_id: UUID) -> Epic | None:
         return self._one("epics", Epic, id=str(epic_id))
+
+    def get_attachment(self, attachment_id: UUID) -> Attachment | None:
+        return self._one("attachments", Attachment, id=str(attachment_id))
 
     def get_project_epics(self, project_id: UUID) -> list[Epic]:
         return self._many("epics", Epic, project_id=str(project_id))

@@ -758,6 +758,34 @@ const MODALS = {
   },
 };
 
+/**
+ * An image pasted into a text box: uploaded, then written in as Markdown where
+ * the cursor was. Anything else pasted is left to the browser.
+ */
+const pasteImage = async (event) => {
+  const file = [...(event.clipboardData?.items || [])]
+    .find((item) => item.type.startsWith('image/'))
+    ?.getAsFile();
+  if (!file || !state.project) return;
+  event.preventDefault();
+  const field = event.currentTarget;
+  const at = field.selectionStart ?? field.value.length;
+  notify('Attaching the image…');
+  try {
+    const saved = await apiRequest(
+      `/projects/${state.project.id}/attachments`,
+      { method: 'POST', body: file, headers: { 'Content-Type': file.type } },
+      state.token,
+    );
+    // The page may have been repainted while it uploaded: write into the box as it is now.
+    const target = (field.id && document.getElementById(field.id)) || field;
+    const image = `![image](${saved.url})`;
+    target.value = `${target.value.slice(0, at)}${image}${target.value.slice(at)}`;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+  } catch (error) {
+    notify(error.message || 'Could not attach that image.');
+  }
+};
 const modal = (type, options = {}) => {
   const spec = MODALS[type];
   if (!spec) return;
@@ -779,6 +807,7 @@ const modal = (type, options = {}) => {
   backdrop.querySelector('input, textarea, select')?.focus();
   // Buttons inside a modal that are not its submit: an account menu's sign out.
   spec.bind?.(close);
+  backdrop.querySelector('textarea[name="description"]')?.addEventListener('paste', pasteImage);
 
   document.querySelector('#modal-form').onsubmit = async (event) => {
     event.preventDefault();
@@ -2347,6 +2376,15 @@ const bind = () => {
       document.querySelector('[data-check-new]')?.focus(),
     );
   });
+  document.querySelector('#edit-description')?.addEventListener('click', () => {
+    state.editingDescription = state.openIssue;
+    render();
+    document.querySelector('#issue-description')?.focus();
+  });
+  // A pasted image is uploaded and written into the text where the cursor is.
+  document
+    .querySelectorAll('#issue-description, #comment-text')
+    .forEach((field) => field.addEventListener('paste', pasteImage));
   document.querySelector('#close-issue')?.addEventListener('click', closeIssue);
   document.querySelector('#cancel-issue')?.addEventListener('click', closeIssue);
   document.querySelector('#save-issue')?.addEventListener('click', async (event) => {
@@ -2363,7 +2401,7 @@ const bind = () => {
       const issue = allStories().find((item) => item.id === button.dataset.issue) || {};
       const edited = {
         title: document.querySelector('#issue-title').value.trim(),
-        description: document.querySelector('#issue-description').value,
+        description: document.querySelector('#issue-description')?.value ?? issue.description ?? '',
         story_points: Number(document.querySelector('#issue-points').value) || 0,
         column: document.querySelector('#issue-state').value,
         assignee_id: document.querySelector('#issue-owner').value || null,
