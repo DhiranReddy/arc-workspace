@@ -2,7 +2,8 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, StreamingResponse
 
 from ..config import FRONTEND
 from ..demo import create_demo
@@ -12,6 +13,7 @@ from ..dependencies import (
     require_project_member,
 )
 from ..emailer import send_invitation
+from ..live import watch
 from ..models import (
     Activity,
     Invitation,
@@ -111,6 +113,21 @@ def transfer_ownership(
     name = member.name if member else "A teammate"
     store.record(project_id, user, f"{name} now owns the project")
     return store.save_project(project)
+
+
+@router.get("/projects/{project_id}/events")
+async def project_events(project_id: UUID, user: dict[str, str] = Depends(current_user)):
+    """Server-sent events: "changed" whenever something in the project does.
+
+    Read with fetch rather than EventSource, which cannot send the bearer token,
+    so the token is never put in a URL where logs would keep it.
+    """
+    await run_in_threadpool(require_project_member, project_id, user)
+    return StreamingResponse(
+        watch(project_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/projects/{project_id}/activity", response_model=list[Activity])

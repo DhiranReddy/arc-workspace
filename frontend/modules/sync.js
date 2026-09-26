@@ -36,8 +36,15 @@ export const toIssue = (issue) => ({
  * backlog a page at a time.
  */
 let syncInFlight = false;
+// Asked for again while one was out -- a teammate's change arriving mid-read.
+// Dropped, that change would sit unseen until the next one.
+let wanted = false;
 export const syncProjectFromApi = async () => {
-  if (syncInFlight || !state.token || !state.project?.id) return;
+  if (syncInFlight) {
+    wanted = true;
+    return;
+  }
+  if (!state.token || !state.project?.id) return;
   syncInFlight = true;
   // A class rather than state plus a re-render: the bar is pure decoration and
   // must not cost a full repaint at the start and end of every sync.
@@ -169,8 +176,11 @@ export const syncProjectFromApi = async () => {
     syncInFlight = false;
     state.hydrated = true;
     document.body.classList.remove('syncing');
-    // Read the project that is open now instead.
-    if (moved) syncProjectFromApi();
+    // Read the project that is open now instead, or again if asked meanwhile.
+    if (moved || wanted) {
+      wanted = false;
+      syncProjectFromApi();
+    }
   }
 };
 /**

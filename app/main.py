@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND, settings
+from .live import AnnounceChanges
 from .routers.account import router as account_router
 from .routers.assistant import router as assistant_router
 from .routers.auth import router as auth_router
@@ -56,6 +57,8 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
+# Pages watching a project hear when it changes, and re-read it.
+app.add_middleware(AnnounceChanges)
 app.include_router(auth_router)
 app.include_router(account_router)
 app.include_router(projects_router)

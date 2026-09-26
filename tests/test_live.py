@@ -1,0 +1,89 @@
+"""Pages watching a project hear when it changes -- and only then.
+
+A teammate's change reached nobody else until they changed something
+themselves. The stream says "changed" and nothing more, so what each page then
+reads is still only what it may see.
+"""
+
+import threading
+import time
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app import live
+from app.main import app
+from tests.test_review import team
+
+
+def heard(client, headers, base, meanwhile, seconds=1.5) -> list[str]:
+    """What a watcher receives while `meanwhile` runs on another connection.
+
+    The test client does not stream: it runs a response to its end before
+    returning any of it. So the change is set off first, on a delay, to land
+    while the stream is open.
+    """
+    events = []
+    with patch.object(live, 'STREAM_SECONDS', seconds):
+        worker = threading.Thread(target=lambda: (time.sleep(0.4), meanwhile()))
+        worker.start()
+        with client.stream('GET', f'{base}/events', headers=headers) as stream:
+            assert stream.headers['content-type'].startswith('text/event-stream')
+            events = [line for line in stream.iter_lines() if line.startswith('data:')]
+        worker.join()
+    return events
+
+
+def test_a_change_made_by_a_teammate_reaches_a_watching_page() -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    base = f"/projects/{project['id']}"
+    other = TestClient(app)
+
+    def add_story():
+        other.post(f'{base}/issues', headers=grace, json={'title': 'New'})
+
+    events = heard(client, ada, base, add_story)
+
+    assert events == ['data: changed']
+
+
+def test_reading_asking_the_model_or_a_refused_change_announce_nothing() -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    base = f"/projects/{project['id']}"
+    other = TestClient(app)
+
+    def quiet():
+        other.get(f'{base}/backlog', headers=grace)
+        with patch('app.model.ask', return_value='Nothing to report.'):
+            other.post(f'{base}/assistant', headers=grace, json={'question': 'Anything?'})
+        other.post(f'{base}/issues', headers=grace, json={'title': ''})  # 422
+
+    assert heard(client, ada, base, quiet) == []
+
+
+def test_a_change_in_another_project_is_not_this_ones_news() -> None:
+    client = TestClient(app)
+    project, ada, _, _ = team(client)
+    mine = f"/projects/{project['id']}"
+    elsewhere = client.post('/projects', headers=ada, json={'name': 'B', 'key': 'BEE'}).json()
+    other = TestClient(app)
+
+    events = heard(
+        client, ada, mine,
+        lambda: other.post(f"/projects/{elsewhere['id']}/issues", headers=ada, json={'title': 'x'}),
+    )
+
+    assert events == []
+
+
+def test_only_the_team_may_watch() -> None:
+    client = TestClient(app)
+    project, *_ = team(client)
+    outsider = client.post('/auth/signup', json={
+        'name': 'Eve', 'email': 'eve@elsewhere.com', 'password': 'correct horse battery',
+    }).json()
+    eve = {'Authorization': f"Bearer {outsider['access_token']}"}
+
+    assert client.get(f"/projects/{project['id']}/events", headers=eve).status_code == 404

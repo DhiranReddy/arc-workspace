@@ -773,6 +773,7 @@ const bind = () => {
       else commit();
     };
   document.querySelector('#account')?.addEventListener('click', () => modal('account'));
+  if (state.user) listenForChanges();
   document.querySelector('#ask-open')?.addEventListener('click', () => {
     state.askOpen = !state.askOpen;
     render();
@@ -2467,6 +2468,51 @@ const applyProposal = async (turn, at) => {
   } catch (error) {
     notify(error.message || 'Could not apply that.');
   }
+};
+/**
+ * Hear when the open project changes -- a teammate moving a card, adding a
+ * story, commenting -- and re-read it. One connection per project, read with
+ * fetch so the token stays in a header; the server closes each after half a
+ * minute and it is opened again at once.
+ */
+let listening = '';
+let rereading;
+const listenForChanges = () => {
+  const projectId = state.project?.id;
+  if (!projectId || !state.token || listening === projectId) return;
+  listening = projectId;
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const changed = () => {
+    // A burst of changes is one re-read.
+    clearTimeout(rereading);
+    rereading = setTimeout(() => {
+      syncProjectFromApi();
+      setTimeout(checkNews, 300);
+    }, 400);
+  };
+  (async () => {
+    while (listening === projectId && state.token && state.project?.id === projectId) {
+      try {
+        const response = await fetch(`/projects/${projectId}/events`, {
+          headers: { Authorization: `Bearer ${state.token}` },
+        });
+        if (!response.ok || !response.body) {
+          await pause(15_000);
+          continue;
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (decoder.decode(value, { stream: true }).includes('data: changed')) changed();
+        }
+      } catch {
+        await pause(5_000); // Offline or restarting: try again shortly.
+      }
+    }
+    if (listening === projectId) listening = '';
+  })();
 };
 /** Mark some notifications read -- or, with none named, all of them. */
 const readNews = async (ids) => {
