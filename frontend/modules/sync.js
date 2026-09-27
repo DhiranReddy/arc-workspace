@@ -142,7 +142,7 @@ export const syncProjectFromApi = async () => {
     state.invites = invites || [];
     state.activities = activities || state.activities;
     state.memories = memories || state.memories;
-    state.epics = epics || state.epics;
+    state.epics = (epics || state.epics).filter((epic) => !state.pendingDeletes.has(epic.id));
     // When it was read, so the clock can count on from there without asking again.
     state.timer = timer ? { ...timer, readAt: Date.now() } : null;
     state.journal = journal || state.journal;
@@ -158,7 +158,9 @@ export const syncProjectFromApi = async () => {
       }));
       state.holidays = holidays || [];
       state.forecast = forecast;
-      state.backlog = (backlog?.rows || []).map(toIssue);
+      state.backlog = (backlog?.rows || [])
+        .map(toIssue)
+        .filter((issue) => !state.pendingDeletes.has(issue.id));
       state.backlogTotal = backlog?.total || 0;
       state.history = history;
       state.recentlyFinished = (finished || []).map(toIssue);
@@ -176,7 +178,9 @@ export const syncProjectFromApi = async () => {
           get(`${path}/standup`),
         ]);
         if (!stillHere()) return;
-        state.issues = (issues || []).map(toIssue);
+        state.issues = (issues || [])
+          .map(toIssue)
+          .filter((issue) => !state.pendingDeletes.has(issue.id));
         state.summary = summary;
         state.narrative = narrative;
         state.standup = standup;

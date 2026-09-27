@@ -774,8 +774,9 @@ serves is built or bundled -- the portal is still plain ES modules.
   nobody can guess or list; signed, expiring links are the upgrade.
 - Filtering the backlog by epic or label narrows the stories loaded so far, not
   ones past the page shown. Labels in a CSV import are not read yet.
-- Dragging a card writes immediately and rolls back on failure; there is no
-  undo beyond dragging it back.
+- Undo covers moving a card, moving a story into a sprint, and deleting a
+  story or an epic -- for seven seconds, from the toast. Edits in a story's
+  panel are not undone that way.
 - The board shows the active sprint only. Older sprints are read-only history.
 - Story points come from the board. `WorkLog.story_points` is still accepted
   but no longer counts toward completion, which is what let the headline

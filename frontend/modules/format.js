@@ -48,20 +48,41 @@ export const paintToasts = () => {
     document.body.append(host);
   }
   host.innerHTML = toasts
-    .map((toast) => `<div class="toast">${html(toast.message)}</div>`)
+    .map(
+      (toast) =>
+        `<div class="toast">${html(toast.message)}${toast.undo ? `<button type="button" class="toast-undo" data-undo="${toast.id}">Undo</button>` : ''}</div>`,
+    )
     .join('');
 };
 
-export const notify = (message) => {
-  const toast = { id: uid('toast'), message };
+const dismiss = (toast) => {
+  const index = toasts.indexOf(toast);
+  if (index > -1) toasts.splice(index, 1);
+  paintToasts();
+};
+
+/** How long a toast offering Undo stays: long enough to notice and reach it. */
+export const UNDO_MS = 7000;
+
+/**
+ * Say something briefly. With `undo`, the toast offers to take the change back
+ * for a few seconds; pressing it runs `undo` and the toast goes.
+ */
+export const notify = (message, undo = null) => {
+  const toast = { id: uid('toast'), message, undo };
   toasts.push(toast);
   paintToasts();
-  setTimeout(() => {
-    const index = toasts.indexOf(toast);
-    if (index > -1) toasts.splice(index, 1);
-    paintToasts();
-  }, 4000);
+  setTimeout(() => dismiss(toast), undo ? UNDO_MS : 4000);
 };
+
+// One listener for every toast's Undo: the toasts are repainted, not rebound.
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-undo]');
+  const toast = button && toasts.find((item) => item.id === button.dataset.undo);
+  if (!toast) return;
+  dismiss(toast);
+  toast.undo();
+});
 
 /**
  * A little Markdown, safely. Everything is escaped first and a few marks are

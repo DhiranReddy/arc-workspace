@@ -3946,3 +3946,22 @@ button.backlog-title:hover strong {
   font-size: var(--text-sm);
   font-weight: 600;
 }
+
+/* A toast that can take its change back. */
+.toast-undo {
+  margin-left: var(--s3);
+  padding: 2px var(--s2);
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.toast-undo:hover {
+  background: var(--nav-active);
+}
+.toast {
+  pointer-events: auto;
+}

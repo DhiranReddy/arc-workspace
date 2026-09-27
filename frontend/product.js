@@ -1,4 +1,4 @@
-import { html, localDay, notify, paintToasts, uid } from './modules/format.js';
+import { html, localDay, notify, paintToasts, uid, UNDO_MS } from './modules/format.js';
 import {
   BACKLOG_PAGE,
   activeSprint,
@@ -805,6 +805,47 @@ const MODALS = {
 };
 
 /**
+ * Deleting, with a few seconds to take it back. The thing is hidden at once and
+ * only deleted on the server once Undo has had its chance -- or as the page
+ * closes, so a delete is never quietly lost with the tab.
+ */
+const leaving = new Map();
+const deleteLater = (id, path, message) => {
+  state.pendingDeletes.add(id);
+  const gone = (item) => item.id !== id;
+  [state.backlog, state.issues, state.epics] = [
+    state.backlog.filter(gone),
+    state.issues.filter(gone),
+    state.epics.filter(gone),
+  ];
+  render();
+  const send = async () => {
+    leaving.delete(id);
+    try {
+      await apiRequest(path, { method: 'DELETE' }, state.token);
+    } catch (error) {
+      notify(error.message || 'Could not delete that.');
+    }
+    state.pendingDeletes.delete(id);
+    commit();
+  };
+  const timer = setTimeout(send, UNDO_MS);
+  leaving.set(id, () =>
+    fetch(path, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${state.token}` },
+      keepalive: true,
+    }),
+  );
+  notify(message, () => {
+    clearTimeout(timer);
+    leaving.delete(id);
+    state.pendingDeletes.delete(id);
+    commit();
+  });
+};
+window.addEventListener('pagehide', () => leaving.forEach((send) => send()));
+/**
  * An image pasted into a text box: uploaded, then written in as Markdown where
  * the cursor was. Anything else pasted is left to the browser.
  */
@@ -1296,26 +1337,26 @@ const bind = () => {
           state.token,
         );
         commit();
-        notify(`Moved into ${sprint.name}.`);
+        notify(`Moved into ${sprint.name}.`, async () => {
+          await apiRequest(
+            `/projects/${state.project.id}/issues/${button.dataset.toSprint}`,
+            { method: 'PATCH', body: JSON.stringify({ sprint_id: null }) },
+            state.token,
+          ).catch((error) => notify(error.message || 'Could not move it back.'));
+          commit();
+        });
       } catch (error) {
         notify(error.message || 'Could not move that story.');
       }
     };
   });
   document.querySelectorAll('[data-drop-issue]').forEach((button) => {
-    button.onclick = async () => {
-      try {
-        await apiRequest(
-          `/projects/${state.project.id}/issues/${button.dataset.dropIssue}`,
-          { method: 'DELETE' },
-          state.token,
-        );
-        commit();
-        notify('Story deleted.');
-      } catch (error) {
-        notify(error.message || 'Could not delete that story.');
-      }
-    };
+    button.onclick = () =>
+      deleteLater(
+        button.dataset.dropIssue,
+        `/projects/${state.project.id}/issues/${button.dataset.dropIssue}`,
+        'Story deleted.',
+      );
   });
   document.querySelectorAll('[data-remove-member]').forEach((button) => {
     button.onclick = async () => {
@@ -2039,29 +2080,22 @@ const bind = () => {
     }
   });
   document.querySelectorAll('[data-delete-epic]').forEach((button) => {
-    button.onclick = async () => {
+    button.onclick = () => {
       const epic = state.epics.find((item) => item.id === button.dataset.deleteEpic);
-      if (!window.confirm(`Delete the epic ${epic?.name || ''}? Its stories stay, in no epic.`))
-        return;
-      try {
-        await apiRequest(
-          `/projects/${state.project.id}/epics/${button.dataset.deleteEpic}`,
-          { method: 'DELETE' },
-          state.token,
-        );
-        if (state.issueEpic === button.dataset.deleteEpic) state.issueEpic = 'all';
-        commit();
-        notify('Epic deleted.');
-      } catch (error) {
-        notify(error.message || 'Could not delete that epic.');
-      }
+      if (state.issueEpic === button.dataset.deleteEpic) state.issueEpic = 'all';
+      deleteLater(
+        button.dataset.deleteEpic,
+        `/projects/${state.project.id}/epics/${button.dataset.deleteEpic}`,
+        `${epic?.name || 'Epic'} deleted. Its stories stay, in no epic.`,
+      );
     };
   });
-  const moveIssue = async (issueId, columnId) => {
+  const moveIssue = async (issueId, columnId, { undoing = false } = {}) => {
     const issue = state.issues.find((item) => item.id === issueId);
     const column = boardColumns().find((item) => item.id === columnId);
     if (!issue || !column || columnOf(issue).id === column.id) return;
     const previous = [issue.status, issue.column];
+    const from = columnOf(issue).id;
     // Optimistic: the card moves now, not after the round trip.
     [issue.status, issue.column] = [column.status, column.id];
     persist();
@@ -2073,6 +2107,9 @@ const bind = () => {
         state.token,
       );
       commit();
+      // Moving it back is the undo, and says nothing more of its own.
+      if (!undoing)
+        notify(`Moved to ${column.name}.`, () => moveIssue(issueId, from, { undoing: true }));
     } catch (error) {
       [issue.status, issue.column] = previous;
       persist();
