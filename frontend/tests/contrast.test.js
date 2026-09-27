@@ -36,16 +36,19 @@ const contrast = (a, b) => {
 
 // Which text token has to be readable on which surfaces.
 const PAIRS = [
-  ['--text', ['--bg', '--surface', '--surface-2', '--surface-3']],
-  ['--text-2', ['--bg', '--surface', '--surface-2', '--surface-3']],
+  ['--text', ['--bg', '--surface', '--surface-2', '--surface-3', '--surface-4']],
+  ['--text-2', ['--bg', '--surface', '--surface-2', '--surface-3', '--surface-4']],
   ['--text-3', ['--bg', '--surface', '--surface-2', '--surface-3']],
   ['--accent', ['--surface', '--accent-soft']],
   ['--accent-text', ['--accent']],
   ['--risk', ['--surface', '--risk-soft']],
   ['--watch', ['--surface', '--watch-soft']],
   ['--good', ['--surface', '--good-soft']],
-  ['--nav-text', ['--nav-bg', '--nav-hover', '--nav-active']],
-  ['--nav-text-2', ['--nav-bg', '--nav-hover', '--nav-active']],
+  ['--nav-text', ['--nav-bg', '--nav-hover']],
+  ['--nav-text-2', ['--nav-bg', '--nav-hover']],
+  ['--nav-active-text', ['--nav-active']],
+  ['--mint-text', ['--mint-soft']],
+  ['--accent-2', ['--surface', '--surface-2']],
   ['--ai', ['--surface', '--ai-soft', '--bg']],
   ['--ink-text', ['--ink']],
   ['--hero-text', ['--hero-bg', '--hero-bg-2']],

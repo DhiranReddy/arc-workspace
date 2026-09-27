@@ -12,6 +12,7 @@ import {
 } from './state.js';
 import { html, initials, localDay, markdown, plainText } from './format.js';
 import { setupPending, setupSteps } from './setup.js';
+import { SYMBOLS, TOPS } from './symbols.js';
 
 // Every export here returns an HTML string and touches nothing else.
 
@@ -144,37 +145,32 @@ export const authTemplate = (mode) => {
   }${providerButtons(mode)}<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></div></section></div>`;
 };
 /**
- * Stroke icons, drawn inline.
- *
- * The sidebar used unicode glyphs (◈ ☰ ◷ ▤ ✦), which arrive at whatever weight
- * and size a font decides and never line up with each other. These are one set,
- * one stroke width, sized by font-size and coloured by currentColor.
+ * Icons: Material Symbols outlines, the set the design draws with, inlined as
+ * SVG so they are sharp at any size and coloured by currentColor. The app's
+ * own names map onto the design's; any symbol can also be named directly.
  */
-const PATHS = {
-  overview: '<path d="M3 9.5 10 4l7 5.5V16a1 1 0 0 1-1 1h-3v-4H7v4H4a1 1 0 0 1-1-1z"/>',
-  work: '<rect x="3" y="4" width="4.5" height="12" rx="1.2"/><rect x="8.75" y="4" width="4.5" height="8" rx="1.2"/><rect x="14.5" y="4" width="2.5" height="12" rx="1.2"/>',
-  standup: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4.2l2.8 1.8"/>',
-  backlog: '<path d="M4 5.5h12M4 10h12M4 14.5h7"/>',
-  plan: '<path d="M10 3.2 11.8 8l4.8 1.8-4.8 1.8L10 16.4 8.2 11.6 3.4 9.8 8.2 8z"/>',
-  memory: '<path d="M10 3.2 16.2 10 10 16.8 3.8 10z"/>',
-  analytics: '<path d="M4 15.5V9m4 6.5V5m4 10.5v-4.5m4 4.5V7.5"/>',
-  sprints: '<rect x="3.5" y="4.5" width="13" height="11" rx="2"/><path d="M3.5 8.5h13"/>',
-  calendar:
-    '<rect x="3.5" y="4.5" width="13" height="12" rx="2"/><path d="M3.5 8.5h13M7 3v3M13 3v3"/>',
-  team: '<circle cx="7.5" cy="8" r="2.6"/><path d="M3 16a4.6 4.6 0 0 1 9 0"/><path d="M13.2 6.2a2.4 2.4 0 0 1 0 4.4M14 16a4.4 4.4 0 0 0-1.4-3.2"/>',
-  search: '<circle cx="9" cy="9" r="5.2"/><path d="m13 13 3.4 3.4"/>',
-  plus: '<path d="M10 4.5v11M4.5 10h11"/>',
-  arrow: '<path d="M4.5 10h11M11 5.5l4.5 4.5L11 14.5"/>',
-  external: '<path d="M7 4.5h8.5V13M15.5 4.5 7.5 12.5"/><path d="M12 15.5H4.5V8"/>',
-  chevron: '<path d="m6 8.5 4 4 4-4"/>',
-  comment: '<path d="M4 5.5h12v7.5H9l-3.5 3v-3H4z"/>',
-  check: '<rect x="3.5" y="3.5" width="13" height="13" rx="3"/><path d="m7 10.2 2 2 4-4.4"/>',
-  pull: '<circle cx="6" cy="5" r="1.8"/><circle cx="6" cy="15" r="1.8"/><circle cx="14" cy="15" r="1.8"/><path d="M6 6.8v6.4M14 13.2V8.5a2 2 0 0 0-2-2H9.5m1.5-1.8L9.2 6.5 11 8.3"/>',
-  bell: '<path d="M6 8.5a4 4 0 0 1 8 0c0 4 1.6 5.2 1.6 5.2H4.4S6 12.5 6 8.5z"/><path d="M8.6 16.2a1.6 1.6 0 0 0 2.8 0"/>',
-  settings:
-    '<circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M4.9 15.1l1.4-1.4M13.7 6.3l1.4-1.4"/>',
-  logout:
-    '<path d="M8 4H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/><path d="M12 6.5 15.5 10 12 13.5M15.5 10H8"/>',
+const ALIASES = {
+  overview: 'grid_view',
+  work: 'directions_run',
+  backlog: 'view_list',
+  journal: 'edit_note',
+  standup: 'forum',
+  reviews: 'groups_2',
+  plan: 'rocket_launch',
+  analytics: 'insights',
+  sprints: 'history',
+  memory: 'psychology',
+  calendar: 'calendar_month',
+  team: 'group',
+  settings: 'tune',
+  plus: 'add',
+  arrow: 'arrow_forward',
+  external: 'north_east',
+  chevron: 'expand_more',
+  comment: 'chat_bubble',
+  check: 'task_alt',
+  pull: 'call_merge',
+  bell: 'notifications',
 };
 
 /** The spark that marks what the AI wrote, the same one as in the mark. */
@@ -182,7 +178,7 @@ export const spark = (size = 13) =>
   `<svg class="spark" viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true"><path d="M10 1.5l2.1 5.6 5.6 2.1-5.6 2.1L10 17l-2.1-5.7-5.6-2.1 5.6-2.1z" fill="currentColor"/></svg>`;
 
 export const icon = (name, size = 18) =>
-  `<svg class="icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ''}</svg>`;
+  `<svg class="icon" viewBox="0 ${TOPS[ALIASES[name] || name] ?? -960} 960 960" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${SYMBOLS[ALIASES[name] || name] || ''}"/></svg>`;
 
 const ago = (iso) => {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
@@ -285,45 +281,49 @@ const verifyBanner = () =>
   state.user?.confirmation_pending
     ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
     : '';
-/** The sidebar's sections, in the order a day uses them. */
+/**
+ * The sidebar's sections, in the order a day uses them. The journal, the
+ * reviews and the team's memory are one view with three tabs, each its own
+ * entry here: [key, label, view, tab].
+ */
 const NAV = [
   [
     'Menu',
     [
-      ['overview', 'Dashboard'],
-      ['work', 'Board'],
-      ['backlog', 'Backlog'],
-      ['standup', 'Standup'],
-      ['plan', 'Plan sprint'],
+      ['overview', 'Dashboard', 'overview'],
+      ['work', 'Active Sprint', 'work'],
+      ['backlog', 'Backlog', 'backlog'],
+      ['journal', 'Work Journal', 'memory', 'journal'],
+      ['standup', 'Standup', 'standup'],
+      ['reviews', '1-on-1 Reviews', 'memory', 'reviews'],
+      ['plan', 'Plan Sprint', 'plan'],
     ],
   ],
   [
     'Insights',
     [
-      ['analytics', 'Analytics'],
-      ['sprints', 'Sprints'],
-      ['memory', 'Memory'],
+      ['analytics', 'Analytics', 'analytics'],
+      ['sprints', 'Sprint History', 'sprints'],
+      ['memory', 'Work Memory Engine', 'memory', 'knowledge'],
     ],
   ],
   [
     'Team',
     [
-      ['calendar', 'Calendar'],
-      ['team', 'Team'],
+      ['calendar', 'Team Calendar', 'calendar'],
+      ['team', 'Members & Capacity', 'team'],
     ],
   ],
+  ['General', [['settings', 'Settings', 'settings']]],
 ];
 
-/** A count beside a view's name: your open stories on the board, the backlog's size. */
-const navCount = (id) => {
-  const count =
-    id === 'work'
-      ? state.issues.filter((issue) => issue.assignee === state.user?.id && issue.status !== 'done')
-          .length
-      : id === 'backlog'
-        ? Math.max(state.backlogTotal || 0, state.backlog.length)
-        : 0;
-  return count ? `<b class="nav-count">${count > 99 ? '99+' : count}</b>` : '';
+const navLink = ([key, label, view, tab]) => {
+  const here = state.view === view && (!tab || (state.memoryTab || 'journal') === tab);
+  return `<button class="side-link${here ? ' active' : ''}" data-view="${view}"${tab ? ` data-memory-tab="${tab}"` : ''}${here ? ' aria-current="page"' : ''}>${icon(key, 20)}<span class="side-label">${label}</span>${
+    key === 'journal' && unwrittenDays().length
+      ? '<i class="nav-dot" title="Your journal is missing recent days"></i>'
+      : ''
+  }</button>`;
 };
 
 /**
@@ -335,24 +335,33 @@ const appCard = () =>
   state.appCardClosed ||
   window.matchMedia?.('(display-mode: standalone)').matches
     ? ''
-    : `<div class="app-card"><button type="button" class="app-card-close" id="app-card-close" aria-label="Hide this">✕</button><span class="app-card-mark">${mark()}</span><strong>Get the app</strong><p>Its own window, and notifications that reach you.</p><button type="button" class="app-card-button" id="get-app">${state.installPrompt ? 'Install' : 'Download'}</button></div>`;
+    : `<div class="app-card">${icon('download', 20)}<span><b>Get the desktop app</b><small>Its own window, and notifications</small></span><button type="button" class="app-card-button" id="get-app">${state.installPrompt ? 'Install' : 'Get'}</button><button type="button" class="app-card-close" id="app-card-close" aria-label="Hide this">${icon('close', 16)}</button></div>`;
 
-export const appTemplate = () =>
-  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><aside class="sidebar"><a class="brand" href="#">${mark()}AI Auto Scrum</a><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${NAV.map(
+/** Whether changes from teammates are arriving: the stream is open. */
+const liveCard = () =>
+  `<div class="live-card"><i class="live-dot" aria-hidden="true"></i><span><b class="live-on">Live updates on</b><b class="live-off">Connecting…</b><small>Teammates’ changes arrive as they happen</small></span>${icon('bolt', 20)}</div>`;
+
+/** Your role on this project, as the top bar shows it under your name. */
+const roleName = () =>
+  state.project?.owner_id === state.user?.id
+    ? 'Project owner'
+    : state.members.find((member) => member.id === state.user?.id)?.role === 'Lead'
+      ? 'Lead'
+      : 'Team member';
+
+export const appTemplate = () => {
+  const sprint = state.sprints.length ? activeSprint() : null;
+  return `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><aside class="sidebar"><a class="brand" href="#">${mark()}<span class="brand-name">AI Auto Scrum<small>Intelligent suite</small></span></a><button class="project-select" id="project-switch" aria-label="Switch project"><i class="project-glyph">${icon('layers', 18)}</i><span class="project-name"><b>${html(state.project?.name || 'Set up project')}</b><small><i class="dot"></i>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No sprint yet'}</small></span>${icon('unfold_more', 20)}</button><nav class="side-nav" aria-label="Pages">${NAV.map(
     ([section, links]) =>
-      `<p class="side-section">${section}</p>${links
-        .map(
-          ([id, label]) =>
-            `<button class="side-link ${state.view === id ? 'active' : ''}" data-view="${id}"${state.view === id ? ' aria-current="page"' : ''}>${icon(id)}<span class="side-label">${label}</span>${navCount(id)}${
-              id === 'memory' && unwrittenDays().length
-                ? '<i class="nav-dot" title="Your journal is missing recent days"></i>'
-                : ''
-            }</button>`,
-        )
-        .join('')}`,
+      `<p class="side-section">${section}</p>${links.map(navLink).join('')}${
+        section === 'General'
+          ? `<button class="side-link" id="side-logout">${icon('logout', 20)}<span class="side-label">Log out</span></button>`
+          : ''
+      }`,
   ).join(
     '',
-  )}<p class="side-section">General</p><button class="side-link" id="side-settings">${icon('settings')}<span class="side-label">Settings</span></button><button class="side-link" id="side-logout">${icon('logout')}<span class="side-label">Log out</span></button><div class="side-bottom">${appCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 16)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask AI" title="Ask AI">${spark(18)}</button>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span class="user-who"><b>${html(state.user.name)}</b><small>${html(state.user.email || '')}</small></span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
+  )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask AI" title="Ask AI">${icon('chat_bubble', 20)}</button><button class="user-chip" id="account" aria-label="Account menu"><span class="user-who"><b>${html(state.user.name)}</b><small>${roleName()}</small></span><i class="avatar">${initials(state.user.name)}</i>${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
+};
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
@@ -388,10 +397,10 @@ export const onboarding = () => {
   </section>`;
 };
 
-export const head = (label, title, copy, action = '') =>
+export const head = (label, title, copy, action = '', { eyebrow = '', tag = '' } = {}) =>
   // A title and a line under it, and the page's actions together at its right.
   // The longer title the page used to carry is its tooltip now, not a second heading.
-  `<div class="page-head"><div><h1 title="${title}">${label}</h1><p class="subhead">${copy}</p></div>${action && !action.startsWith('<div class="page-actions">') ? `<div class="page-actions">${action}</div>` : action}</div>`;
+  `<div class="page-head"><div class="page-title">${eyebrow ? `<p class="page-eyebrow">${eyebrow}</p>` : ''}<div class="title-row"><h1 title="${title}">${label}</h1>${tag ? `<span class="title-tag">${tag}</span>` : ''}</div><p class="subhead">${copy}</p></div>${action && !action.startsWith('<div class="page-actions">') ? `<div class="page-actions">${action}</div>` : action}</div>`;
 /** Working days (Monday to Friday) from `from` to `to`, both counted. */
 const workingDaysBetween = (from, to) => {
   let count = 0;
@@ -400,8 +409,30 @@ const workingDaysBetween = (from, to) => {
   return count;
 };
 
-const arrow = (view, label) =>
-  `<button type="button" class="card-arrow" data-view="${view}" aria-label="${label}">${icon('arrow', 16)}</button>`;
+/**
+ * A KPI card: a small uppercase title and a round arrow to where it can be
+ * acted on, a large figure, and a line under it led by a mint chip. The first
+ * card on a page is the deep green one.
+ */
+export const statCard = ({
+  title,
+  value,
+  unit = '',
+  sub = '',
+  chip = '',
+  chipTone = '',
+  note = '',
+  hero = false,
+  view = '',
+  small = false,
+  extra = '',
+}) =>
+  `<article class="stat-card${hero ? ' hero' : ''}${small ? ' small' : ''}"><div class="stat-card-head"><h2>${title}</h2>${view ? `<button type="button" class="card-arrow" data-view="${view}" aria-label="Open ${html(title.toLowerCase())}">${icon('north_east', 18)}</button>` : `<i class="card-arrow" aria-hidden="true">${icon('north_east', 18)}</i>`}</div><p class="stat-value"><strong>${value}</strong>${unit ? `<span class="unit">${unit}</span>` : ''}</p>${sub ? `<p class="stat-sub">${sub}</p>` : ''}<p class="stat-foot">${chip ? `<b class="delta${chipTone ? ` ${chipTone}` : ''}">${chip}</b>` : ''}${note ? `<span>${note}</span>` : ''}</p>${extra}</article>`;
+
+const sprintPoints = (status) =>
+  state.issues
+    .filter((issue) => issue.status === status)
+    .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
 
 /**
  * The four figures a sprint is judged by, the first set in deep green. Each
@@ -421,15 +452,8 @@ const statCards = (sprint) => {
             elapsed[elapsed.length - 1].actual_remaining,
         )
       : 0;
+  const finished = state.issues.filter((issue) => issue.status === 'done').length;
   const moving = state.issues.filter((issue) => issue.status === 'in_progress');
-  const waiting = state.issues.filter(
-    (issue) =>
-      issue.status !== 'done' &&
-      (issue.risk ||
-        (issue.blockedBy || []).some(
-          (id) => state.issues.find((other) => other.id === id)?.status !== 'done',
-        )),
-  );
   const today = localDay();
   const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
   // From replaying the team's own days: shown only when there was enough history.
@@ -444,50 +468,60 @@ const statCards = (sprint) => {
   const chanceWhy = chance
     ? `The team's ${chance.days_sampled} working days so far, replayed 2,000 times over the ${chance.days_left} left.${chance.likely_by ? ` Half the replays finish by ${shortDay(chance.likely_by)}` : ''}${chance.safe_by ? `, 85 in 100 by ${shortDay(chance.safe_by)}.` : '.'}`
     : '';
-  const card = (title, value, note, view, extra = '') =>
-    `<article class="stat-card${extra}"><div class="stat-card-head"><h2>${title}</h2>${arrow(view, `Open ${title.toLowerCase()}`)}</div><strong>${value}</strong><p>${note}</p></article>`;
+  const remaining = Math.max(0, (sprint.commitment || 0) - done);
   return `<div class="stat-cards">${[
-    // One short line each, led by a small boxed figure, as the design has.
-    card(
-      'Points done',
-      done,
-      week
-        ? `<b class="delta">${week} ▴</b> Finished this week`
-        : `<b class="delta">${share}%</b> Of the commitment`,
-      'work',
-      ' hero',
-    ),
-    card(
-      'In progress',
-      moving.length,
-      `<b class="delta">${moving.reduce((sum, issue) => sum + Number(issue.points || 0), 0)}</b> Points being worked on`,
-      'work',
-    ),
-    card(
-      'Needs a look',
-      waiting.length,
-      waiting.length ? 'Running long, or waiting' : 'Nothing stuck',
-      'work',
-    ),
-    card(
-      'Days left',
-      left,
-      chance
-        ? `<b class="delta chance" title="${html(chanceWhy)}">${chance.probability}%</b> Likely on time`
-        : sprint.end
-          ? `Ends ${shortDay(sprint.end)}`
-          : 'No sprint running',
-      'sprints',
-    ),
+    statCard({
+      title: 'Sprint commitment',
+      value: sprint.commitment || 0,
+      unit: 'pts',
+      chip: `${icon('arrow_upward', 14)}${share}%`,
+      note: 'delivered so far',
+      view: 'work',
+      hero: true,
+    }),
+    statCard({
+      title: 'Points completed',
+      value: done,
+      unit: 'pts',
+      chip: week
+        ? `${icon('trending_up', 14)}${week} this week`
+        : `${icon('trending_up', 14)}${finished} ${finished === 1 ? 'story' : 'stories'}`,
+      note: week ? 'Finished this week' : 'finished',
+      view: 'work',
+    }),
+    statCard({
+      title: 'Remaining work',
+      value: remaining,
+      unit: 'pts',
+      chip: `${icon('pending', 14)}${moving.length} ${moving.length === 1 ? 'story' : 'stories'}`,
+      chipTone: 'soft',
+      note: 'in progress',
+      view: 'work',
+    }),
+    chance
+      ? statCard({
+          title: 'Sprint health',
+          value: chance.probability,
+          unit: '%',
+          note: `<em class="verified" title="${html(chanceWhy)}">${icon('verified', 16)}Monte Carlo: likely on time</em>`,
+          view: 'analytics',
+        })
+      : statCard({
+          title: 'Days left',
+          value: left,
+          unit: left === 1 ? 'day' : 'days',
+          note: sprint.end ? `Ends ${shortDay(sprint.end)}` : 'No sprint running',
+          view: 'sprints',
+        }),
   ].join('')}</div>`;
 };
 
 /**
- * Points finished each working day of the sprint: solid for the days gone,
- * today darkest, and hatched for the days still to come, at the pace the
- * commitment needs.
+ * Points finished each working day of the sprint, as the design's capsules:
+ * solid for the days gone, today dotted in mint, and hatched for the days
+ * still to come, at the pace the commitment needs.
  */
-const sprintDays = () => {
+const sprintDays = (sprint) => {
   const series = state.summary?.burndown || [];
   if (series.length < 2)
     return '<p class="chart-empty">Each day’s finished points appear once the sprint has working days.</p>';
@@ -503,75 +537,63 @@ const sprintDays = () => {
     return { day: point.day, finished, today: point.day === today };
   });
   const peak = Math.max(needed, ...days.map((day) => day.finished || 0), 1);
+  const best = days.reduce(
+    (top, day) => ((day.finished || 0) > (top?.finished || 0) ? day : top),
+    null,
+  );
   return `<div class="day-bars" role="img" aria-label="Points finished each day">${days
     .map(({ day, finished, today: isToday }) => {
-      const height = Math.max(12, Math.round(((finished ?? needed) / peak) * 100));
+      const height = Math.max(10, Math.round(((finished ?? needed) / peak) * 100));
       const name = new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' });
-      return `<div class="day${finished === null ? ' ahead' : ''}${isToday ? ' today' : ''}" title="${html(day)}: ${finished === null ? 'still to come' : `${finished} points finished`}">${isToday && finished !== null ? `<span class="day-value">${finished} pts</span>` : ''}<i style="height:${height}%"></i><small>${name}</small></div>`;
+      const badge =
+        best && best.day === day && sprint.commitment
+          ? `<span class="day-value">${Math.round((finished / sprint.commitment) * 100)}%</span>`
+          : '';
+      return `<div class="day${finished === null ? ' ahead' : ''}${isToday ? ' today' : ''}${badge ? ' peak' : ''}" title="${html(day)}: ${finished === null ? 'still to come' : `${finished} points finished`}">${badge}<span class="capsule"><i style="height:${height}%"></i></span><small>${name}</small></div>`;
     })
     .join('')}</div>`;
 };
 
-/** What comes next: the sprint ending, someone away soon, or today's standup. */
-const nextUp = (sprint) => {
-  const today = localDay();
-  const soon = localDay(new Date(Date.now() + 5 * 86400000));
-  const away = (state.holidays || [])
-    .filter((leave) => leave.end_date >= today && leave.start_date <= soon)
-    .sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
-  const who = away && state.members.find((member) => member.id === away.member_id);
-  const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
-  const date = (day) =>
-    new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-    });
-  const [title, detail, button] =
-    sprint.end && left <= 2 && left > 0
-      ? [
-          `${html(sprint.name)} ends ${left === 1 ? 'today' : 'tomorrow'}`,
-          'Time to look back, and plan the next one.',
-          '<button class="button dark next-button" data-view="sprints">Review the sprint</button>',
-        ]
-      : away
-        ? [
-            `${html(who?.name || 'The whole team')} is away`,
-            `${date(away.start_date)} – ${date(away.end_date)}${away.reason ? ` · ${html(away.reason)}` : ''}`,
-            '<button class="button dark next-button" data-view="calendar">Open the calendar</button>',
-          ]
-        : [
-            'Today’s standup',
-            state.project?.standup_post_time
-              ? `Posted to Slack at ${html(state.project.standup_post_time)}`
-              : 'What everyone finished, is doing, and is stuck on',
-            '<button class="button dark next-button" data-view="standup">Open the standup</button>',
-          ];
-  return `<section class="panel next-up"><h2>Next up</h2><p class="next-title">${title}</p><p class="next-detail">${detail}</p>${button}</section>`;
-};
+const EPIC_GLYPHS = ['database', 'sync_alt', 'balance', 'hub', 'bolt', 'science'];
 
-/** Each epic, and when it is likely done. */
+/** Each epic: how much of it is delivered, and when it is likely done. */
 const epicCard = () => {
-  const epics = state.epics.slice(0, 6);
-  return `<section class="panel epic-card"><div class="panel-head"><h2>Epics</h2><button type="button" class="button small" data-view="backlog">${icon('plus', 14)}New</button></div>${
+  const epics = state.epics.slice(0, 4);
+  const faces = (epic) =>
+    [
+      ...new Set(
+        allStories()
+          .filter((issue) => issue.epicId === epic.id && issue.assignee)
+          .map((issue) => issue.assignee),
+      ),
+    ]
+      .slice(0, 3)
+      .map((id) => state.members.find((member) => member.id === id))
+      .filter(Boolean)
+      .map(
+        (member) =>
+          `<i class="avatar" title="${html(member.name)}" style="--hue:${(state.members.indexOf(member) * 83) % 360}">${initials(member.name)}</i>`,
+      )
+      .join('');
+  return `<section class="card epic-card"><div class="card-head"><div><h2>Active epics &amp; milestone delivery</h2><p>How far each larger piece of work has got</p></div><button type="button" class="pill-button" data-view="backlog">View all epics${icon('chevron_right', 16)}</button></div>${
     epics.length
       ? `<ul class="epic-lines">${epics
-          .map(
-            (epic) =>
-              `<li><i class="epic-icon" style="--hue:${(state.epics.indexOf(epic) * 67) % 360}"></i><div><b>${html(epic.name)}</b><small>${
-                epic.finish_if_typical
-                  ? `Likely done ${new Date(`${epic.finish_if_typical}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
-                  : html(epic.forecast_note || '')
-              }</small></div></li>`,
-          )
+          .map((epic, index) => {
+            const share = epic.points ? Math.round((epic.done_points / epic.points) * 100) : 0;
+            const when = epic.finish_if_typical
+              ? `<em class="target">Likely done ${html(shortDate(epic.finish_if_typical))}</em>`
+              : `<em>${share >= 100 ? 'Delivered' : 'In progress'}</em>`;
+            return `<li><i class="tile tone-${index % 3}">${icon(EPIC_GLYPHS[index % EPIC_GLYPHS.length], 20)}</i><div class="epic-about"><p><b>${html(epic.name)}</b><span class="tag">${epic.stories} ${epic.stories === 1 ? 'story' : 'stories'}</span></p><small>${epic.done_points || 0} / ${epic.points || 0} pts delivered<span class="sep">•</span>${when}</small></div><div class="epic-progress"><b>${share}%</b><span class="bar"><i style="width:${Math.min(100, share)}%"></i></span></div><span class="faces">${faces(epic)}</span></li>`;
+          })
           .join('')}</ul>`
       : '<p class="muted-note">Group stories into epics on the backlog, and see when each is likely done.</p>'
   }</section>`;
 };
 
-/** Who is on what: each person's story in hand, and how it stands. */
-const teamWork = () => {
+/** Each person's committed points against what they have time for this sprint. */
+const teamWork = (sprint) => {
   const rows = state.members.map((member) => {
+    const stats = memberStats(member);
     const theirs = state.issues.filter((issue) => issue.assignee === member.id);
     const story =
       theirs.find((issue) => issue.status === 'in_progress') ||
@@ -586,30 +608,36 @@ const teamWork = () => {
           : story.status === 'in_progress'
             ? ['In progress', 'moving']
             : ['Up next', 'waiting'];
-    return `<li><i class="avatar" style="--hue:${(state.members.indexOf(member) * 83) % 360}">${initials(member.name)}</i><div><b>${html(member.name)}</b><small>${story ? `Working on <strong>${html(story.title)}</strong>` : 'Nothing on the board yet'}</small></div><span class="work-state ${tone}">${label}</span></li>`;
+    const use = Math.round(stats.utilization || 0);
+    return `<li title="${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}"><div class="who"><i class="avatar" style="--hue:${(state.members.indexOf(member) * 83) % 360}">${initials(member.name)}</i><div><b>${html(member.name)}</b><small class="work-state ${tone}">${label}</small></div></div><p class="load"><span>${stats.points} pts committed</span><b class="${use > 100 ? 'over' : use >= 85 ? 'full' : ''}">${use}% cap</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span><p class="sr-only">${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}</p></li>`;
   });
-  return `<section class="panel team-work"><div class="panel-head"><h2>Who is on what</h2>${isLead() ? `<button type="button" class="button small" id="invite-team">${icon('plus', 14)}Add member</button>` : ''}</div><ul class="work-lines">${rows.join('') || '<li class="muted-note">Invite teammates to see who is on what.</li>'}</ul></section>`;
+  const over = state.members.filter((member) => memberStats(member).utilization > 100).length;
+  return `<section class="card team-work"><div class="card-head"><div><h2>Team allocation &amp; headroom</h2><p>${html(sprint.name || 'The sprint')}: points committed against each person’s hours</p></div>${
+    state.members.length
+      ? `<span class="tag ${over ? 'risk' : 'mint'}"><i class="dot"></i>${over ? `${over} over capacity` : 'Everyone within capacity'}</span>`
+      : ''
+  }${isLead() && !state.members.length ? `<button type="button" class="button small" id="invite-team">${icon('person_add', 16)}Add member</button>` : ''}</div><ul class="work-lines">${rows.join('') || '<li class="muted-note">Invite teammates to see who is on what.</li>'}</ul></section>`;
 };
 
 /** How much of the sprint is done, moving and still to start, as a half circle. */
 const sprintGauge = () => {
-  const points = (status) =>
-    state.issues
-      .filter((issue) => issue.status === status)
-      .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
-  const [done, moving, todo] = [points('done'), points('in_progress'), points('todo')];
+  const [done, moving, todo] = [
+    sprintPoints('done'),
+    sprintPoints('in_progress'),
+    sprintPoints('todo'),
+  ];
   const total = done + moving + todo;
   const share = total ? Math.round((done / total) * 100) : 0;
   // A half circle of length π·r, drawn as three strokes laid end to end, with
   // the figure sitting inside it, under the arc.
-  const r = 88;
+  const r = 100;
   const length = Math.PI * r;
-  const path = `M 22 112 A ${r} ${r} 0 0 1 198 112`;
+  const path = `M 20 120 A ${r} ${r} 0 0 1 220 120`;
   const arc = (from, part, kind) =>
     part
-      ? `<path class="${kind}" d="${path}" pathLength="${length}" stroke-dasharray="${(part / total) * length} ${length}" stroke-dashoffset="${-(from / total) * length}" />`
+      ? `<path class="${kind}" d="${path}" pathLength="${length}" stroke-dasharray="${Math.max(0, (part / total) * length - 4)} ${length}" stroke-dashoffset="${-(from / total) * length}" />`
       : '';
-  return `<section class="panel gauge-card"><h2>Sprint progress</h2><div class="gauge"><svg viewBox="0 0 220 128" role="img" aria-label="${share}% of the sprint's points done"><defs><pattern id="gauge-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="6" /></pattern></defs><path class="track" d="${path}" />${total ? arc(0, done, 'done') + arc(done, moving, 'moving') + arc(done + moving, todo, 'todo') : ''}</svg><p><strong>${share}%</strong><span>Points done</span></p></div><p class="gauge-key"><span><i class="done"></i>Done</span><span><i class="moving"></i>In progress</span><span><i class="todo"></i>To do</span></p></section>`;
+  return `<section class="card gauge-card"><div class="card-head"><h2>Sprint goal progress</h2><button type="button" class="icon-button" data-view="analytics" aria-label="Open analytics">${icon('more_horiz', 20)}</button></div><div class="gauge"><svg viewBox="0 0 240 132" role="img" aria-label="${share}% of the sprint's points done"><path class="track" d="${path}" />${total ? arc(0, done, 'done') + arc(done, moving, 'moving') + arc(done + moving, todo, 'todo') : ''}</svg><p><strong>${share}%</strong><span>Sprint completed</span></p></div><p class="gauge-key"><span class="strong"><i class="done"></i>Completed (${done}p)</span><span><i class="moving"></i>In progress (${moving}p)</span><span class="quiet"><i class="todo"></i>To do (${todo}p)</span></p></section>`;
 };
 
 const clock = (seconds) =>
@@ -629,43 +657,47 @@ const timerCard = () => {
   const mine = state.issues.filter(
     (issue) => issue.status !== 'done' && (issue.assignee === state.user?.id || !issue.assignee),
   );
-  return `<section class="timer-card"><div class="timer-head"><h2>Time tracker</h2><button type="button" class="timer-manual" id="log-work">Log by hand</button></div>${
+  const key = timer?.label?.match(/^[A-Z][A-Z0-9]*-\d+/)?.[0];
+  return `<section class="timer-card"><div class="timer-head"><p><i class="live-dot${timer?.running ? ' on' : ''}"></i>Sprint pulse &amp; timer</p>${key ? `<span class="timer-key">${html(key)}</span>` : ''}</div>${
     timer
-      ? `<p class="timer-story">${html(timer.label)}</p><p class="timer-clock" id="timer-clock">${clock(timerSeconds(timer))}</p><div class="timer-buttons"><button type="button" class="timer-button" id="timer-toggle" aria-label="${timer.running ? 'Pause' : 'Resume'}">${timer.running ? '❚❚' : '▶'}</button><button type="button" class="timer-button stop" id="timer-stop" aria-label="Stop and log the time">■</button></div>`
+      ? `<p class="timer-kicker">Currently active session</p><p class="timer-story">${html((timer.label || '').replace(/^[A-Z][A-Z0-9]*-\d+\s*/, ''))}</p><p class="timer-clock" id="timer-clock">${clock(timerSeconds(timer))}</p><div class="timer-buttons"><button type="button" class="timer-button" id="timer-toggle" aria-label="${timer.running ? 'Pause' : 'Resume'}">${icon(timer.running ? 'pause' : 'play_arrow', 22)}</button><button type="button" class="timer-button stop" id="timer-stop" aria-label="Stop and log the time">${icon('stop', 20)}</button><button type="button" class="timer-log" id="log-work">${icon('add_task', 18)}Log by hand</button></div>`
       : mine.length
-        ? `<p class="timer-clock idle">00:00:00</p><div class="timer-start"><select id="timer-story" aria-label="Story to time">${mine
+        ? `<p class="timer-kicker">Nothing being timed</p><p class="timer-clock idle">00:00:00</p><div class="timer-start"><select id="timer-story" aria-label="Story to time">${mine
             .map((issue) => `<option value="${issue.id}">${html(issue.title)}</option>`)
             .join(
               '',
-            )}</select><button type="button" class="timer-button" id="timer-start" aria-label="Start the timer">▶</button></div>`
-        : '<p class="timer-story">Nothing of yours in the sprint to time.</p>'
+            )}</select><button type="button" class="timer-button" id="timer-start" aria-label="Start the timer">${icon('play_arrow', 22)}</button></div><button type="button" class="timer-log" id="log-work">${icon('add_task', 18)}Log by hand</button>`
+        : `<p class="timer-story">Nothing of yours in the sprint to time.</p><button type="button" class="timer-log" id="log-work">${icon('add_task', 18)}Log by hand</button>`
   }</section>`;
 };
 
 export const overview = () => {
   const sprint = activeSprint();
   const action = state.sprints.length
-    ? `<button class="button dark" id="new-issue">${icon('plus', 16)}Add story</button><button class="button outline" id="write-update">${spark(14)}Stakeholder update</button>`
-    : `<button class="button dark" id="new-sprint">${icon('plus', 16)}Create first sprint</button>`;
-  const about = [sprint.name, sprint.goal].filter(Boolean).map(html).join(' · ');
-  // The sprint's figures and the dashboard first, as the day starts; the
-  // written read on it and the activity underneath, for whoever wants more.
-  return `${onboarding()}${head('Dashboard', html(sprint.name), sprint.start ? `${about}. Plan, prioritise and finish it together.` : sprintRange(sprint), action)}${updatePanel()}${digestPanel()}${statCards(sprint)}<div class="dashboard">
-    <div class="dash-left">
-      <div class="dash-row dash-top">
-        <section class="panel days-card"><div class="panel-head"><h2>Sprint days</h2><span class="subhead">Points finished each day</span></div>${sprintDays()}</section>
-        ${nextUp(sprint)}
-      </div>
-      <div class="dash-row dash-bottom">
-        ${teamWork()}
-        ${sprintGauge()}
-      </div>
-    </div>
-    <div class="dash-right">
+    ? `<button class="button" id="new-issue">${icon('add', 18)}Create issue</button><button class="button dark" data-view="plan">${icon('auto_awesome', 18)}Plan sprint (auto-balance)</button>`
+    : `<button class="button dark" id="new-sprint">${icon('add', 18)}Create first sprint</button>`;
+  const running = sprint.start && !sprint.closed_at;
+  // The sprint's figures and the dashboard first, as the day starts.
+  return `${onboarding()}${head(
+    sprint.start ? `${html(sprint.name)} Overview` : 'Dashboard',
+    html(sprint.name),
+    sprint.start
+      ? `${sprint.goal ? `${html(sprint.goal)}. ` : ''}Velocity, balance and burndown for the sprint, together.`
+      : sprintRange(sprint),
+    action,
+    { tag: running ? 'Active run' : '' },
+  )}${updatePanel()}${digestPanel()}${statCards(sprint)}<div class="dash-grid">
+    <div class="stack">
+      <section class="card days-card"><div class="card-head"><div><h2>Sprint velocity &amp; daily burn</h2><p>Points finished each day against the pace needed</p></div><p class="legend"><span><i class="done"></i>Burned (${sprintPoints('done')} pts)</span><span><i class="todo"></i>Remaining (${sprintPoints('todo') + sprintPoints('in_progress')} pts)</span></p></div>${sprintDays(sprint)}</section>
       ${epicCard()}
+      ${teamWork(sprint)}
+    </div>
+    <div class="stack">
+      ${sprintGauge()}
+      ${insightPanel()}
       ${timerCard()}
     </div>
-  </div>${insightPanel()}${state.activities.length ? activityPanel() : ''}`;
+  </div>`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
@@ -1010,73 +1042,6 @@ export const team = () => {
       </div>`;
     })
     .join('');
-  const current = state.project?.timezone || 'UTC';
-  // The saved zone is always offered. Browsers spell some zones the old way
-  // ("Asia/Calcutta"), and a saved "Asia/Kolkata" missing from the list left
-  // nothing selected -- so saving any other setting moved the team to UTC.
-  const zones = [
-    ...new Set([current, 'UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])]),
-  ].sort();
-  const settings = isLead()
-    ? `<section class="panel project-settings">
-      <div class="panel-head"><div><h2>Project settings</h2><p>“Today” for the standup, the burndown, reviews and when a story was finished is the date in this timezone.</p></div></div>
-      <form id="project-settings" class="board-tools">
-        <label>Timezone<select id="project-timezone">${zones
-          .map((zone) => `<option${zone === current ? ' selected' : ''}>${html(zone)}</option>`)
-          .join('')}</select></label>
-        <label>Post standup to Slack at<input type="time" id="standup-time" value="${html(state.project?.standup_post_time || '')}" /></label>
-        <label>Remind about journals at<input type="time" id="reminder-time" value="${html(state.project?.journal_reminder_time || '')}" /></label>
-        <button class="button dark" type="submit">Save settings</button>
-      </form>
-      <p class="muted-note">Weekdays only, in the timezone above. Leave a time empty to turn it off. Reminders go to whoever has written nothing that day and is not away.</p>
-      <div class="board-tools slack-tools">
-        ${
-          state.integrations?.github_connected
-            ? '<span class="pill">GitHub connected</span><button class="link-danger" id="github-disconnect" type="button">Disconnect</button>'
-            : '<button class="button" id="github-connect" type="button">Connect GitHub</button>'
-        }
-        ${
-          state.githubSetup
-            ? `<div class="github-setup"><p><b>Add this webhook to your repository</b>, for pull request events only. The secret is shown once.</p><code>${html(location.origin)}${html(state.githubSetup.webhook_path)}</code><code>${html(state.githubSetup.secret)}</code><p class="muted-note">A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12, in its title, body or branch) marks that story done.</p><button class="button" id="github-done" type="button">Done</button></div>`
-            : ''
-        }
-      </div>
-      <div class="board-tools slack-tools">
-        ${
-          state.integrations?.slack_connected
-            ? `<span class="pill">Slack connected</span><button class="button" id="slack-post" type="button">Post today’s standup now</button><button class="link-danger" id="slack-disconnect" type="button">Disconnect</button>`
-            : `<label>Slack webhook<input type="url" id="slack-webhook" placeholder="https://hooks.slack.com/services/…" /></label><button class="button" id="slack-connect" type="button">Connect Slack</button>`
-        }
-      </div>
-      <div class="board-tools slack-tools">
-        ${
-          state.integrations?.sentry_connected
-            ? `<span class="pill">Sentry connected</span><code class="webhook-address">${html(location.origin)}/integrations/sentry/${html(state.project.id)}</code><button class="link-danger" id="sentry-disconnect" type="button">Disconnect</button>`
-            : `<label>Sentry client secret<input type="password" id="sentry-secret" autocomplete="off" placeholder="From your Sentry integration" /></label><button class="button" id="sentry-connect" type="button">Connect Sentry</button>`
-        }
-      </div>
-      <div class="board-tools slack-tools">
-        ${
-          state.integrations?.slack_command_connected
-            ? `<span class="pill">/standup connected</span><code class="webhook-address">${html(location.origin)}/integrations/slack/${html(state.project.id)}/command</code><button class="link-danger" id="slack-command-disconnect" type="button">Disconnect</button>`
-            : `<label>Slack signing secret<input type="password" id="slack-signing-secret" autocomplete="off" placeholder="For the /standup command" /></label><button class="button" id="slack-command-connect" type="button">Turn on /standup</button>`
-        }
-      </div>
-      <p class="muted-note">With /standup on, people answer the standup in Slack and it lands in their journal. In your Slack app, make a /standup slash command whose request URL is the address shown once it is on.</p>
-      <p class="muted-note">New GitHub issues and Sentry errors arrive in the backlog's triage list, drafted as stories, for someone to take in or dismiss. For Sentry, make an internal integration with an issue webhook to the address shown once connected.</p>
-      ${
-        isOwner() && state.members.length > 1
-          ? `<div class="board-tools transfer-tools">
-        <label>Hand the project to<select id="transfer-to">${state.members
-          .filter((member) => member.id !== state.project.owner_id)
-          .map((member) => `<option value="${member.id}">${html(member.name)}</option>`)
-          .join('')}</select></label>
-        <button class="button" id="transfer-project" type="button">Hand over ownership</button>
-      </div>`
-          : ''
-      }
-    </section>`
-    : '';
   const waiting = pendingInvites();
   // Leads only, because only a lead can read or cancel them -- and only when
   // somebody is actually waiting. An empty panel here is a screen of nothing on
@@ -1101,8 +1066,177 @@ export const team = () => {
       <div class="panel-head"><div><h2>${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</h2><p>${waiting.length} pending ${waiting.length === 1 ? 'invitation' : 'invitations'}</p></div><button class="button outline" id="book-leave-team">+ Book leave</button></div>
       <div class="team-list">${rows || '<div class="chart-empty">Invite teammates to plan against their capacity.</div>'}</div>
     </div>
-    ${invited}
-    ${settings}`;
+    ${invited}`;
+};
+
+/** One integration: what it does, whether it is on, and how to turn it on or off. */
+const integrationRow = (glyph, name, on, onLabel, about, controls) =>
+  `<div class="integration"><div class="integration-head"><i class="tile">${icon(glyph, 20)}</i><div><p class="integration-name"><b>${name}</b>${on ? `<span class="tag mint"><i class="dot"></i>${onLabel}</span>` : '<span class="tag">Not connected</span>'}</p><p class="muted-note">${about}</p></div></div><div class="integration-controls">${controls}</div></div>`;
+
+/**
+ * The project's settings and its connections to Slack, GitHub and Sentry, for
+ * its leads; and everyone's own account and sign-in.
+ */
+export const settings = () => {
+  const lead = isLead();
+  const on = state.integrations || {};
+  const live = [
+    on.slack_connected && 'Slack',
+    on.github_connected && 'GitHub',
+    on.sentry_connected && 'Sentry',
+    on.slack_command_connected && '/standup',
+  ].filter(Boolean);
+  const current = state.project?.timezone || 'UTC';
+  // The saved zone is always offered. Browsers spell some zones the old way
+  // ("Asia/Calcutta"), and a saved "Asia/Kolkata" missing from the list left
+  // nothing selected -- so saving any other setting moved the team to UTC.
+  const zones = [
+    ...new Set([current, 'UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])]),
+  ].sort();
+  const writer = state.narrative?.generated_by;
+  const model = writer && writer !== 'rules' ? writer : '';
+  const cards = `<div class="stat-cards">${[
+    statCard({
+      title: 'Your sign-in',
+      value: state.user?.two_factor ? '2FA on' : '2FA off',
+      chip: state.user?.two_factor ? `${icon('verified_user', 14)}Two-step sign-in` : '',
+      note: state.user?.two_factor ? 'Codes asked at sign-in' : 'Turn it on below',
+      hero: true,
+    }),
+    statCard({
+      title: 'AI model',
+      value: model ? html(model) : 'Rules',
+      chip: model ? 'Connected' : '',
+      note: model ? 'Writes summaries and plans' : 'No model configured',
+      small: true,
+    }),
+    statCard({
+      title: 'Integrations',
+      value: live.length,
+      unit: 'live',
+      note: live.length ? live.join(' · ') : 'Slack, GitHub, Sentry',
+    }),
+    statCard({
+      title: 'Timezone',
+      value: html(current.split('/').pop().replace(/_/g, ' ')),
+      note: state.project?.standup_post_time
+        ? `Standup posts at ${html(state.project.standup_post_time)}`
+        : 'Where “today” is for the team',
+      small: true,
+    }),
+  ].join('')}</div>`;
+
+  const defaults = lead
+    ? `<section class="card" id="settings-general">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('tune', 20)}</i><div><h2>Team &amp; project defaults</h2><p>When “today” is, and when the standup and reminders go out.</p></div></div></div>
+      <form id="project-settings" class="settings-form">
+        <label>Primary timezone<select id="project-timezone">${zones
+          .map((zone) => `<option${zone === current ? ' selected' : ''}>${html(zone)}</option>`)
+          .join(
+            '',
+          )}</select><small>The date in this timezone is “today” for the standup, the burndown and reviews.</small></label>
+        <label>Post standup to Slack at<input type="time" id="standup-time" value="${html(state.project?.standup_post_time || '')}" /><small>Weekdays, in the timezone above. Empty turns it off.</small></label>
+        <label>Remind about journals at<input type="time" id="reminder-time" value="${html(state.project?.journal_reminder_time || '')}" /><small>To whoever has written nothing that day and is not away.</small></label>
+        <div class="settings-save"><button class="button dark" type="submit">Save settings</button></div>
+      </form>
+    </section>
+    <section class="card" id="settings-integrations">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('hub', 20)}</i><div><h2>Integrations &amp; webhooks</h2><p>Slack, GitHub and Sentry, into the standup, the board and the backlog.</p></div></div></div>
+      <div class="integrations">
+        ${integrationRow(
+          'forum',
+          'Slack standup',
+          on.slack_connected,
+          'Connected',
+          'Posts the standup to a channel each morning.',
+          on.slack_connected
+            ? '<button class="button" id="slack-post" type="button">Post today’s standup now</button><button class="link-danger" id="slack-disconnect" type="button">Disconnect</button>'
+            : '<input type="url" id="slack-webhook" aria-label="Slack webhook" placeholder="https://hooks.slack.com/services/…" /><button class="button" id="slack-connect" type="button">Connect Slack</button>',
+        )}
+        ${integrationRow(
+          'call_merge',
+          'GitHub repository',
+          on.github_connected,
+          'Webhook verified',
+          `A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12) marks it done; new issues arrive in triage.`,
+          (on.github_connected
+            ? '<button class="link-danger" id="github-disconnect" type="button">Disconnect</button>'
+            : '<button class="button" id="github-connect" type="button">Connect GitHub</button>') +
+            (state.githubSetup
+              ? `<div class="github-setup"><p><b>Add this webhook to your repository</b>, for pull request and issue events. The secret is shown once.</p><code>${html(location.origin)}${html(state.githubSetup.webhook_path)}</code><code>${html(state.githubSetup.secret)}</code><p class="muted-note">A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12, in its title, body or branch) marks that story done.</p><button class="button" id="github-done" type="button">Done</button></div>`
+              : ''),
+        )}
+        ${integrationRow(
+          'bug_report',
+          'Sentry error triage',
+          on.sentry_connected,
+          'Client secret verified',
+          'New production errors arrive in the backlog’s triage list, drafted as stories.',
+          on.sentry_connected
+            ? `<code class="webhook-address">${html(location.origin)}/integrations/sentry/${html(state.project.id)}</code><button class="link-danger" id="sentry-disconnect" type="button">Disconnect</button>`
+            : '<input type="password" id="sentry-secret" autocomplete="off" aria-label="Sentry client secret" placeholder="Sentry client secret" /><button class="button" id="sentry-connect" type="button">Connect Sentry</button>',
+        )}
+        ${integrationRow(
+          'terminal',
+          'Slack /standup command',
+          on.slack_command_connected,
+          'On',
+          'People answer the standup in Slack and it lands in their journal.',
+          on.slack_command_connected
+            ? `<code class="webhook-address">${html(location.origin)}/integrations/slack/${html(state.project.id)}/command</code><button class="link-danger" id="slack-command-disconnect" type="button">Disconnect</button>`
+            : '<input type="password" id="slack-signing-secret" autocomplete="off" aria-label="Slack signing secret" placeholder="Slack signing secret" /><button class="button" id="slack-command-connect" type="button">Turn on /standup</button>',
+        )}
+      </div>
+    </section>`
+    : `<section class="card"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('lock', 20)}</i><div><h2>Project settings</h2><p>The project’s leads set its timezone, standup and integrations.</p></div></div></div></section>`;
+
+  const ownerTools =
+    isOwner() && state.members.length > 1
+      ? `<div class="danger-row"><label>Hand the project to<select id="transfer-to">${state.members
+          .filter((member) => member.id !== state.project.owner_id)
+          .map((member) => `<option value="${member.id}">${html(member.name)}</option>`)
+          .join(
+            '',
+          )}</select></label><button class="button" id="transfer-project" type="button">Transfer ownership</button></div>`
+      : '';
+
+  const side = `<section class="card">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('smart_toy', 20)}</i><h2>AI model engine</h2></div>${model ? '<span class="tag mint">Connected</span>' : '<span class="tag">Rules only</span>'}</div>
+      <div class="choice${model ? ' chosen' : ''}"><i class="radio"></i><div><b>${model ? html(model) : 'A language model'}</b><p>${model ? 'Writes the summaries, reviews, estimates and plans, from your data.' : 'Set a model on the server to have summaries, reviews and plans written.'}</p></div></div>
+      <div class="choice${model ? '' : ' chosen'}"><i class="radio"></i><div><b>Heuristics and rules only</b><p>Everything counted from the board and the journal, with no model calls.</p></div></div>
+    </section>
+    <section class="card" id="settings-security">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('shield', 20)}</i><h2>Two-step sign-in</h2></div>${state.user?.two_factor ? '<span class="tag mint">Enforced</span>' : '<span class="tag">Off</span>'}</div>
+      <p class="muted-note">${state.user?.two_factor ? 'Signing in asks for a code from your authenticator app. Recovery codes sign you in if the phone is lost.' : 'Turn it on and signing in also asks for a code from an app on your phone.'}</p>
+      <div class="inset-row"><div><b>Email, digests and your data</b><small>Notifications, the summary email, export</small></div><button class="button small" type="button" id="open-account">Open</button></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('devices', 20)}</i><h2>Sessions</h2></div></div>
+      <div class="inset-row"><i class="tile plain">${icon('laptop_mac', 20)}</i><div><b>This device</b><small>${html(state.user?.email || '')} · current session</small></div><span class="tag mint">Now</span></div>
+      <button class="button wide" type="button" id="logout-everywhere-side">${icon('power_settings_new', 18)}Sign out all other devices</button>
+    </section>
+    <section class="card danger-card">
+      <div class="card-head"><div class="card-title"><i class="danger-icon">${icon('warning', 20)}</i><h2>Danger zone</h2></div></div>
+      <p class="muted-note">Deleting your account erases your journal, goals, reviews and leave. A project you own with other people in it has to be handed over first.</p>
+      ${ownerTools}
+      <button class="button danger" type="button" id="open-delete-account">Delete my account</button>
+    </section>`;
+
+  return `${head(
+    'Settings &amp; Integrations',
+    'Settings',
+    'The project’s timezone and rituals, its connections to Slack, GitHub and Sentry, and your own sign-in.',
+    `<button class="button" type="button" id="export-my-data">${icon('download', 18)}Export my data</button>${lead ? `<button class="button dark" type="submit" form="project-settings">${icon('save', 18)}Save all changes</button>` : ''}`,
+    { eyebrow: 'Configuration &amp; platform · Project admin' },
+  )}
+  ${cards}
+  <div class="split-grid">
+    <div class="stack">
+      ${lead ? `<div class="segmented" role="group" aria-label="Sections"><button type="button" class="active" data-scroll="settings-general">General &amp; team</button><button type="button" data-scroll="settings-integrations">Integrations &amp; webhooks</button><button type="button" data-scroll="settings-security">Security &amp; sessions</button></div>` : ''}
+      ${defaults}
+    </div>
+    <div class="stack">${side}</div>
+  </div>`;
 };
 
 const STATES = [
@@ -1181,28 +1315,35 @@ const issueCard = (issue) => {
     .map((id) => state.issues.find((item) => item.id === id))
     .filter((blocker) => blocker && blocker.status !== 'done');
   // The key a pull request names, so the board and GitHub talk about the same
-  // story. Stories made before numbering have none, and simply show none.
+  // story. Stories made before numbering have none, and show their type.
   const key = issue.number ? `${state.project?.key || ''}-${issue.number}` : '';
-  return `<article class="issue-card${waiting.length ? ' blocked' : ''}${issue.risk ? ' at-risk' : ''}${issue.status === 'done' ? ' done' : ''}" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
-    ${waiting.length ? `<p class="blocked-flag" title="${html(waiting.map((b) => b.title).join(', '))}">Waiting on ${html(waiting[0].title)}${waiting.length > 1 ? ` +${waiting.length - 1}` : ''}</p>` : ''}
-    ${issue.risk ? `<p class="risk-flag" title="${html(issue.risk)}">${icon('standup', 12)}Running long</p>` : ''}
-    <div class="issue-type"><span class="issue-key">${html(key || issue.type || 'story')}</span><span class="issue-points">${issue.points} pts</span></div>
+  const epic = state.epics.find((item) => item.id === issue.epicId);
+  const pr = issue.pullRequests?.[0];
+  const checks = issue.checklist || [];
+  const ticked = checks.filter((item) => item.done).length;
+  const done = issue.status === 'done';
+  return `<article class="issue-card${waiting.length ? ' blocked' : ''}${issue.risk ? ' at-risk' : ''}${done ? ' done' : ''}" draggable="true" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
+    <div class="issue-type"><span class="issue-key">${html(key || issue.type || 'story')}</span><span class="issue-points">${done ? icon('check', 14) : ''}${issue.points} pts</span></div>
     <h3>${html(issue.title)}</h3>
-    ${plainText(issue.description) ? `<p class="issue-note">${html(plainText(issue.description).slice(0, 90))}${plainText(issue.description).length > 90 ? '…' : ''}</p>` : ''}
-    ${tags(issue)}
+    ${epic || issue.labels?.length ? `<div class="issue-tags">${epic ? epicChip(epic) : ''}${(issue.labels || []).map((label) => `<span class="label-chip">${html(label)}</span>`).join('')}</div>` : ''}
+    ${waiting.length ? `<p class="blocked-flag" title="${html(waiting.map((b) => b.title).join(', '))}">${icon('warning', 16)}<span>Waiting on ${html(waiting[0].title)}${waiting.length > 1 ? ` +${waiting.length - 1}` : ''}</span></p>` : ''}
+    ${issue.risk ? `<p class="risk-flag" title="${html(issue.risk)}">${icon('schedule', 16)}<span>Running long</span></p>` : ''}
+    ${pr ? `<p class="issue-pull ${html(pr.state)}" title="Pull request #${pr.number}, ${html(pr.state)}">${icon('commit', 16)}<span class="pr-title">${html(pr.title || 'Pull request')}</span><b>PR #${pr.number}</b>${issue.pullRequests.length > 1 ? `<small>+${issue.pullRequests.length - 1}</small>` : ''}</p>` : ''}
+    ${checks.length ? `<div class="issue-checks${ticked === checks.length ? ' complete' : ''}" title="Checklist"><p>${icon('check_circle', 15)}<span>Tasks (${ticked}/${checks.length})</span><b>${Math.round((ticked / checks.length) * 100)}%</b></p><span class="bar"><i style="width:${Math.round((ticked / checks.length) * 100)}%"></i></span></div>` : ''}
     <div class="issue-foot">
       ${
         owner
-          ? `<i class="avatar" title="${html(owner.name)}">${initials(owner.name)}</i><small>${html(owner.name.split(' ')[0])}</small>`
+          ? `<i class="avatar" title="${html(owner.name)}" style="--hue:${(state.members.indexOf(owner) * 83) % 360}">${initials(owner.name)}</i><small>${html(owner.name.split(' ')[0])}${owner.name.split(' ')[1] ? ` ${html(owner.name.split(' ')[1][0])}.` : ''}</small>`
           : '<i class="avatar none" title="Unassigned">–</i><small class="muted">Unassigned</small>'
       }
       ${issue.type && issue.type !== 'story' ? `<span class="issue-tag ${html(issue.type)}">${html(issue.type)}</span>` : ''}
-      ${issue.pullRequests?.length ? `<span class="issue-pull ${html(issue.pullRequests[0].state)}" title="Pull request #${issue.pullRequests[0].number}, ${html(issue.pullRequests[0].state)}">${icon('pull', 13)}${issue.pullRequests.length > 1 ? issue.pullRequests.length : ''}</span>` : ''}
-      ${issue.checklist?.length ? `<span class="issue-checks${issue.checklist.every((item) => item.done) ? ' complete' : ''}" title="Checklist">${icon('check', 13)}${issue.checklist.filter((item) => item.done).length}/${issue.checklist.length}</span>` : ''}
-      ${issue.commentCount ? `<span class="issue-comments" title="${issue.commentCount} ${issue.commentCount === 1 ? 'comment' : 'comments'}">${icon('comment', 13)}${issue.commentCount}</span>` : ''}
+      ${issue.commentCount ? `<span class="issue-comments" title="${issue.commentCount} ${issue.commentCount === 1 ? 'comment' : 'comments'}">${icon('comment', 14)}${issue.commentCount}</span>` : ''}
+      <span class="issue-open">${icon('north_east', 16)}</span>
     </div>
   </article>`;
 };
+
+const BOARD_DOTS = { todo: 'todo', in_progress: 'moving', done: 'done' };
 
 export const work = () => {
   const sprint = activeSprint();
@@ -1225,63 +1366,114 @@ export const work = () => {
       ...(state.issueLabel === 'all' ? [] : [state.issueLabel]),
     ]),
   ].sort();
-  const committed = inSprint.reduce((sum, issue) => sum + Number(issue.points), 0);
-  const done = inSprint
-    .filter((issue) => issue.status === 'done')
-    .reduce((sum, issue) => sum + Number(issue.points), 0);
+  const sum = (list) => list.reduce((total, issue) => total + Number(issue.points || 0), 0);
+  const committed = sum(inSprint);
+  const done = sum(inSprint.filter((issue) => issue.status === 'done'));
+  const moving = inSprint.filter((issue) => issue.status === 'in_progress');
+  const stuck = inSprint.filter(
+    (issue) =>
+      issue.status !== 'done' &&
+      (issue.blockedBy || []).some(
+        (id) => state.issues.find((other) => other.id === id)?.status !== 'done',
+      ),
+  );
   const coverage = sprint.commitment ? Math.round((committed / sprint.commitment) * 100) : 0;
+  const today = localDay();
+  const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
 
   const shown = boardColumns();
   const columns = shown
-    .map((column) => {
+    .map((column, index) => {
       const cards = visible.filter((issue) => columnOf(issue).id === column.id);
-      const points = cards.reduce((sum, issue) => sum + Number(issue.points), 0);
+      const points = sum(cards);
       // Against everything in it, not what the filters leave showing.
       const held = inSprint.filter((issue) => columnOf(issue).id === column.id).length;
       const over = column.limit && held > column.limit;
-      return `<section class="board-column${over ? ' over-limit' : ''}" data-column="${html(column.id)}">
-      <div class="board-column-head"><h2>${html(column.name)}</h2><span${over ? ` title="Over its limit of ${column.limit}"` : ''}>${column.limit ? `${held} / ${column.limit}` : cards.length} · ${points} pts</span></div>
+      return `<section class="board-column ${BOARD_DOTS[column.status] || ''}${over ? ' over-limit' : ''}" data-column="${html(column.id)}">
+      <div class="board-column-head"><h2><i class="dot"></i>${html(column.name)}<b class="count">${cards.length}</b></h2><span${over ? ` title="Over its limit of ${column.limit}"` : ''}>${column.limit ? `WIP ${column.limit}` : `${points} pts`}</span></div>
       <div class="board-drop" data-drop="${html(column.id)}">
         ${cards.map(issueCard).join('') || '<p class="empty-column">Drop work here.</p>'}
       </div>
+      ${index === 0 && state.sprints.length ? `<button type="button" class="new-story-inline" data-new-story>${icon('add', 18)}New story</button>` : ''}
     </section>`;
     })
     .join('');
 
+  const people = state.members
+    .map((member, index) => ({
+      member,
+      index,
+      points: sum(inSprint.filter((issue) => issue.assignee === member.id)),
+    }))
+    .filter((row) => row.points);
+  const total = Math.max(
+    1,
+    people.reduce((all, row) => all + row.points, 0),
+  );
+  const SHADES = ['var(--accent)', 'var(--accent-2)', 'var(--mint-2)', 'var(--mint)'];
+  const metric = (glyph, tone, label, value, unit) =>
+    `<div class="metric"><i class="metric-icon ${tone}">${icon(glyph, 20)}</i><div><span>${label}</span><p><b>${value}</b><small>${unit}</small></p></div></div>`;
+  const pick = (id, label, glyph, options, current) =>
+    `<label class="filter-pill">${icon(glyph, 18)}<span class="sr-only">${label}</span><select id="${id}" aria-label="${label}">${options
+      .map(
+        ([value, name]) =>
+          `<option value="${html(value)}"${current === value ? ' selected' : ''}>${html(name)}</option>`,
+      )
+      .join('')}</select></label>`;
+
+  const filters = `${
+    state.epics.length
+      ? pick(
+          'issue-epic',
+          'Epic',
+          'category',
+          [
+            ['all', 'Epic: All'],
+            ['none', 'No epic'],
+            ...state.epics.map((epic) => [epic.id, epic.name]),
+          ],
+          state.issueEpic,
+        )
+      : ''
+  }${pick(
+    'issue-assignee',
+    'Assignee',
+    'groups',
+    [
+      ['all', 'Assignee'],
+      ['none', 'Unassigned'],
+      ...state.members.map((member) => [member.id, member.name]),
+    ],
+    state.issueAssignee,
+  )}`;
+
   return `${head(
-    'Board',
+    'Active Sprint Board',
     'Sprint work',
     state.sprints.length
-      ? `Everything committed to ${html(sprint.name)}.`
+      ? `${html(sprint.name)} • ${sprint.end ? `Ends in ${left} ${left === 1 ? 'day' : 'days'} (${html(shortDate(sprint.end))})` : 'No end date'} • ${committed} total points`
       : 'Create a sprint, then add the work it commits to.',
-    '<button class="button dark" id="new-issue">+ Add story</button>',
+    `${filters}${state.sprints.length ? `<button class="button ai-outline" id="rebalance" type="button" title="Put owned, unfinished work back in the pot and share it out around current leave">${icon('autorenew', 18)}Auto-rebalance (AI)</button>` : ''}<button class="button dark" id="new-issue">${icon('add', 18)}Add story</button>`,
+    { tag: state.sprints.length ? html(sprint.name) : '' },
   )}
-    <div class="planning-signal">
-      <div><span class="eyebrow">Planning signal</span><strong>${committed} / ${sprint.commitment} pts scoped</strong><p>${coverage > 100 ? `Overcommitted by ${committed - sprint.commitment} points.` : `${sprint.commitment - committed} points of sprint room remain.`}</p></div>
-      <div class="planning-meter"><i style="width:${Math.min(100, coverage)}%"></i></div>
-      <span class="planning-status ${coverage > 100 ? 'warning' : ''}">${done} pts done</span>
+    <div class="board-summary">
+      <div class="card metrics">
+        ${metric('dataset', 'soft', 'Total work', committed, 'pts')}
+        ${metric('task_alt', 'deep', 'Completed', done, `pts (${committed ? Math.round((done / committed) * 100) : 0}%)`)}
+        ${metric('trending_up', 'mid', 'In flight', sum(moving), `pts (${moving.length} ${moving.length === 1 ? 'issue' : 'issues'})`)}
+        ${metric('error', 'risk', 'Blocked', sum(stuck), `pts (${stuck.length} ${stuck.length === 1 ? 'story' : 'stories'})`)}
+      </div>
+      <div class="card allocation">
+        <div class="allocation-head"><p>${icon('speed', 20)}<b>Team capacity allocation</b></p><span class="tag ${coverage > 100 ? 'risk' : 'mint'}">${coverage > 100 ? `Over by ${committed - sprint.commitment} pts` : `${committed} / ${sprint.commitment} pts scoped`}</span></div>
+        <div class="segments">${people.map((row, index) => `<i style="width:${(row.points / total) * 100}%;background:${SHADES[index % SHADES.length]}" title="${html(row.member.name)}: ${row.points} pts"></i>`).join('')}</div>
+        <p class="segment-key">${people.map((row, index) => `<span><i style="background:${SHADES[index % SHADES.length]}"></i>${html(row.member.name.split(' ')[0])} (${row.points}p)</span>`).join('') || '<span>Nobody has work on their name yet.</span>'}</p>
+      </div>
     </div>
     <div class="board-tools">
-      <label>Find work<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Title or description…" /></label>
-      <label>Assignee<select id="issue-assignee"><option value="all">Everyone</option><option value="none"${state.issueAssignee === 'none' ? ' selected' : ''}>Unassigned</option>${state.members
-        .map(
-          (member) =>
-            `<option value="${member.id}"${state.issueAssignee === member.id ? ' selected' : ''}>${html(member.name)}</option>`,
-        )
-        .join('')}</select></label>
-      ${
-        state.epics.length
-          ? `<label>Epic<select id="issue-epic"><option value="all">All</option><option value="none"${state.issueEpic === 'none' ? ' selected' : ''}>No epic</option>${state.epics
-              .map(
-                (epic) =>
-                  `<option value="${epic.id}"${state.issueEpic === epic.id ? ' selected' : ''}>${html(epic.name)}</option>`,
-              )
-              .join('')}</select></label>`
-          : ''
-      }
+      <label class="search-pill">${icon('search', 18)}<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Find work by title or description…" aria-label="Find work" /></label>
       ${
         labels.length
-          ? `<label>Label<select id="issue-label"><option value="all">All</option>${labels
+          ? `<label class="filter-pill">${icon('sell', 18)}<span class="sr-only">Label</span><select id="issue-label" aria-label="Label"><option value="all">Label: Any</option>${labels
               .map(
                 (label) =>
                   `<option${state.issueLabel === label ? ' selected' : ''}>${html(label)}</option>`,
@@ -1289,12 +1481,20 @@ export const work = () => {
               .join('')}</select></label>`
           : ''
       }
-      <span>${visible.length} of ${inSprint.length} issues</span>
-      ${isLead() && !state.columnsDraft ? '<button type="button" class="button" id="edit-columns">Edit columns</button>' : ''}
+      <span class="tools-count">${visible.length} of ${inSprint.length} issues</span>
+      ${isLead() && !state.columnsDraft ? `<button type="button" class="button small" id="edit-columns">${icon('view_kanban', 16)}Edit columns</button>` : ''}
     </div>
     ${columnEditor()}
     <div class="board" style="--columns:${shown.length}">${columns}</div>
+    ${boardBanner()}
     ${issuePanel()}`;
+};
+
+/** The sprint's written read, as a banner under the board, until closed. */
+const boardBanner = () => {
+  const narrative = state.narrative;
+  if (!narrative || state.bannerClosed) return '';
+  return `<section class="intel-banner"><i class="tile">${icon('psychology', 24)}</i><div><p class="intel-title"><b>Sprint intelligence</b><span class="tag">${html(narrative.headline)}</span></p><p>${html(narrative.narrative)}</p></div><button type="button" class="button" data-view="overview">Review recommendations</button><button type="button" class="intel-close" id="banner-close" aria-label="Close">${icon('close', 20)}</button></section>`;
 };
 
 /** The open story, as a side panel. Nothing else on the board moves. */
@@ -1584,9 +1784,19 @@ export const issuePanel = () => {
 
 export const viewTemplate = () =>
   (
-    ({ overview, work, standup, backlog, plan, memory, analytics, sprints, calendar, team })[
-      state.view
-    ] || overview
+    ({
+      overview,
+      work,
+      standup,
+      backlog,
+      plan,
+      memory,
+      analytics,
+      sprints,
+      calendar,
+      team,
+      settings,
+    })[state.view] || overview
   )();
 
 /**
@@ -1679,31 +1889,45 @@ const digestPanel = () => {
 
 export const insightPanel = () => {
   const narrative = state.narrative;
+  const top = (tag) =>
+    `<div class="card-head"><div class="card-title"><i class="tile mint">${icon('psychology', 18)}</i><h2>AI planner signals</h2></div>${tag}</div>`;
+  const update = state.sprints.length
+    ? `<button type="button" class="pill-button" id="write-update">${spark(12)}Stakeholder update</button>`
+    : '';
   if (!state.sprints.length && state.hydrated) {
-    return `<div class="panel insight"><p class="eyebrow">Summary</p><h2>Your workspace is ready.</h2><p>Create your first sprint to begin turning capacity into a shared plan.</p></div>`;
+    return `<section class="card panel insight">${top('')}<div class="insight-box"><b class="insight-headline">Your workspace is ready.</b><p>Create your first sprint to begin turning capacity into a shared plan.</p></div></section>`;
   }
   if (!narrative) {
-    return `<div class="panel insight ai"><p class="eyebrow">${spark()}Summary</p><h2>Reading the sprint…</h2><div class="skeleton line"></div><div class="skeleton line"></div><div class="skeleton line short"></div></div>`;
+    return `<section class="card panel insight ai">${top(update || '<span class="tag">Reading…</span>')}<div class="insight-box"><div class="skeleton line"></div><div class="skeleton line"></div><div class="skeleton line short"></div></div></section>`;
   }
-  const signals = (narrative.signals || [])
-    .map(
-      (signal) =>
-        `<li class="signal ${signal.level}"><b aria-hidden="true"></b><span class="sr-only">${signal.level}: </span><span>${html(signal.message)}${
-          // The one signal with a fix the product can propose in a click.
-          signal.code === 'over_assigned'
-            ? ' <button type="button" data-rebalance>Rebalance the sprint</button>'
-            : ''
-        }</span></li>`,
-    )
-    .join('');
+  const SIGNAL_ICON = { risk: 'warning', watch: 'error', good: 'check_circle', info: 'info' };
+  const signalRows = (list) =>
+    list
+      .map(
+        (signal) =>
+          `<li class="signal ${signal.level}">${icon(SIGNAL_ICON[signal.level] || 'info', 20)}<span class="sr-only">${signal.level}: </span><span>${html(signal.message)}${
+            // The one signal with a fix the product can propose in a click.
+            signal.code === 'over_assigned'
+              ? ' <button type="button" data-rebalance>Rebalance the sprint</button>'
+              : ''
+          }</span></li>`,
+      )
+      .join('');
+  // Three in view, and the rest a click away.
+  const all = narrative.signals || [];
+  const signals =
+    signalRows(all.slice(0, 3)) +
+    (all.length > 3
+      ? `</ul><details class="signals-more"><summary>${all.length - 3} more ${all.length === 4 ? 'signal' : 'signals'}</summary><ul class="signals">${signalRows(all.slice(3))}`
+      : '');
   const byModel = narrative.generated_by !== 'rules';
-  return `<div class="panel insight${byModel ? ' ai' : ''}"><p class="eyebrow">${byModel ? `${spark()}AI summary` : 'Summary'}</p><h2>${html(narrative.headline)}</h2><p>${html(narrative.narrative)}</p>${
-    signals ? `<ul class="signals">${signals}</ul>` : ''
-  }<span class="refresh">${
+  return `<section class="card panel insight${byModel ? ' ai' : ''}">${top(update || '<span class="tag">Realtime</span>')}<div class="insight-box"><p class="insight-by">${spark(14)}${byModel ? `${html(narrative.generated_by)} synthesis` : 'From your data'}</p><b class="insight-headline">${html(narrative.headline)}</b><p>${html(narrative.narrative)}</p></div>${
+    signals ? `<ul class="signals">${signals}</ul>${all.length > 3 ? '</details>' : ''}` : ''
+  }<p class="refresh">${
     narrative.generated_by === 'rules'
       ? 'Written from your data'
       : `Written by ${html(narrative.generated_by)}`
-  } · <button type="button" id="refresh-narrative">refresh ↻</button></span></div>`;
+  } · <button type="button" id="refresh-narrative">Refresh</button></p></section>`;
 };
 
 /**
@@ -1970,26 +2194,35 @@ const updatePanel = () => {
   </section>`;
 };
 
-/** What came in from GitHub or Sentry, drafted as stories, waiting for a person. */
+/**
+ * What came in from GitHub or Sentry, drafted as stories, waiting for a person;
+ * and the backlog check, a click away.
+ */
 const triagePanel = () => {
   const waiting = state.triage || [];
-  if (!waiting.length) return '';
-  const SOURCE = { github: 'GitHub issue', sentry: 'Sentry error' };
-  return `<section class="panel triage ai">
-    <div class="panel-head"><div><p class="eyebrow">${spark()}Needs triage</p><h2>${waiting.length} ${waiting.length === 1 ? 'report' : 'reports'} from outside the team</h2></div></div>
-    <ul class="triage-list">${waiting
-      .map(
-        (item) => `<li>
-        <span class="triage-source ${html(item.source)}">${SOURCE[item.source] || html(item.source)}</span>
+  const SOURCE = { github: 'GitHub issue', sentry: 'Sentry alert' };
+  const TYPE = { bug: 'risk', story: 'mint', task: '' };
+  return `<section class="card triage-card${waiting.length ? ' triage' : ''}">
+    <div class="card-head"><div class="card-title"><i class="tile mint">${icon('bolt', 20)}</i><div><h2>AI triage signals</h2>${waiting.length ? `<p>${waiting.length} ${waiting.length === 1 ? 'report' : 'reports'} from outside the team</p>` : ''}</div></div>${waiting.length ? `<span class="tag mint">${waiting.length} pending</span>` : ''}</div>
+    ${
+      waiting.length
+        ? `<ul class="triage-list">${waiting
+            .map(
+              (item) => `<li>
+        <p class="triage-top"><span class="triage-source ${html(item.source)}"><i class="dot"></i>${SOURCE[item.source] || html(item.source)}</span>${item.draft?.story_points ? `<span class="triage-points">${icon('psychology', 14)}AI: ${item.draft.story_points} pts</span>` : ''}</p>
         ${
           item.draft
-            ? `<b>${html(item.draft.title)}</b><p>${html(plainText(item.draft.description).slice(0, 220))}</p><small>${item.draft.story_points ? `${item.draft.story_points} pts · ` : ''}${html(item.draft.issue_type)}${item.draft.acceptance.length ? ` · ${item.draft.acceptance.length} to check` : ''}${item.url ? ` · <a href="${html(item.url)}" target="_blank" rel="noopener noreferrer">the original</a>` : ''}</small>`
+            ? `<b>${html(item.draft.title)}</b><p class="triage-body">${html(plainText(item.draft.description).slice(0, 160))}</p>`
             : `<b>${html(item.title)}</b><p class="muted-note">Drafting a story from it…</p>`
         }
-        <div class="triage-actions"><button type="button" class="button dark small" data-triage-accept="${item.id}">Take into backlog</button><button type="button" class="button small" data-triage-dismiss="${item.id}">Dismiss</button></div>
+        <div class="triage-actions">${item.draft ? `<span class="tag ${TYPE[item.draft.issue_type] ?? ''}">${html(item.draft.issue_type)}</span>` : ''}${item.url ? `<a href="${html(item.url)}" target="_blank" rel="noopener noreferrer">The original</a>` : ''}<button type="button" class="triage-dismiss" data-triage-dismiss="${item.id}">Dismiss</button><button type="button" class="button dark small" data-triage-accept="${item.id}">Accept</button></div>
       </li>`,
-      )
-      .join('')}</ul>
+            )
+            .join('')}</ul>`
+        : '<p class="triage-empty">Nothing waiting. New GitHub issues and Sentry errors arrive here, drafted as stories, once connected in Settings.</p>'
+    }
+    ${state.backlog.length && !state.tidy ? `<button type="button" class="button wide ai-outline" id="tidy-backlog">${spark(14)}Check the backlog for duplicates and gaps</button>` : ''}
+    <p class="triage-foot">Reports are drafted as they arrive; nothing enters the backlog until accepted.</p>
   </section>`;
 };
 
@@ -2020,47 +2253,73 @@ const notesPanel = () => {
 
 /** Epics, with how far each has got. Picking one narrows the board and the backlog to it. */
 const epicsPanel = () => {
-  const rows = state.epics
-    .map((epic) => {
+  const tiles = state.epics
+    .map((epic, index) => {
       const share = epic.points ? Math.round((epic.done_points / epic.points) * 100) : 0;
       const active = state.issueEpic === epic.id;
-      return `<li class="epic-row${active ? ' active' : ''}">
-        <button class="epic-pick" data-filter-epic="${epic.id}" aria-pressed="${active}">${epicChip(epic)}<small>${epic.done_stories} of ${epic.stories} ${epic.stories === 1 ? 'story' : 'stories'} done · ${epic.done_points} of ${epic.points} pts</small></button>
-        <div class="planning-meter" role="img" aria-label="${share}% of its points done"><i style="width:${share}%"></i></div>
-        <button class="link-danger" data-delete-epic="${epic.id}">Delete</button>
+      const open = epic.stories - epic.done_stories;
+      return `<li class="epic-tile${active ? ' active' : ''}">
+        <button class="epic-pick" data-filter-epic="${epic.id}" aria-pressed="${active}">
+          <span class="epic-tile-top"><span class="tag plain">EPIC-${index + 1}</span><b class="${share ? '' : 'none'}">${share}%</b></span>
+          ${epicChip(epic)}
+          <small>${open} ${open === 1 ? 'story' : 'stories'} remaining</small>
+          <span class="bar" role="img" aria-label="${share}% of its points done"><i style="width:${share}%"></i></span>
+          <span class="epic-tile-foot"><span>${epic.done_points} / ${epic.points} pts delivered</span>${epic.finish_if_typical ? `<span class="tag${index ? '' : ' mint'}">${html(shortDate(epic.finish_if_typical))}</span>` : ''}</span>
+        </button>
+        <button class="epic-delete" data-delete-epic="${epic.id}" aria-label="Delete ${html(epic.name)}">${icon('close', 16)}</button>
       </li>`;
     })
     .join('');
-  return `<section class="panel epics">
-    <div class="panel-head"><div><h2>Epics</h2><p>${rows ? 'Larger pieces of work, counted across the sprint and the backlog. Pick one to see only its stories.' : 'Group stories into larger pieces of work, and see how far each has got.'}</p></div></div>
-    ${rows ? `<ul class="epic-list">${rows}</ul>` : ''}
-    ${epicTimeline()}
-    <form class="epic-form" id="epic-form"><input name="name" maxlength="80" placeholder="New epic, e.g. Payments" aria-label="New epic name" required /><button class="button" type="submit">+ Add epic</button></form>
+  const timeline = epicTimeline();
+  return `<section class="card epics">
+    <div class="card-head"><div class="card-title"><i class="tile">${icon('flag', 20)}</i><div><h2>Active epics roadmap &amp; timelines</h2><p>${tiles ? 'Pick one to see only its stories' : 'Group stories into larger pieces of work, and see how far each has got'}</p></div></div>${state.issueEpic !== 'all' ? '<button type="button" class="pill-button" data-clear-filters>Show every epic</button>' : ''}</div>
+    ${tiles ? `<ul class="epic-tiles">${tiles}</ul>` : ''}
+    ${timeline ? `<details class="timeline-more"><summary>${icon('date_range', 16)}Timeline</summary>${timeline}</details>` : ''}
+    <form class="epic-form" id="epic-form"><input name="name" maxlength="80" placeholder="New epic, e.g. Payments" aria-label="New epic name" required /><button class="button small" type="submit">${icon('add', 16)}Add epic</button></form>
   </section>`;
 };
 
 export const backlog = () => {
   const sprint = activeSprint();
   const points = state.backlog.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
-  const action = state.sprints.length
-    ? `<button class="button outline" id="plan-from-backlog">${spark(14)}Plan into ${html(sprint.name)}</button>`
-    : '';
-  const narrowed = state.issueEpic !== 'all' || state.issueLabel !== 'all';
-  const matching = state.backlog.filter(filtered);
+  const query = state.issueQuery.toLowerCase();
+  const narrowed = state.issueEpic !== 'all' || state.issueLabel !== 'all' || Boolean(query);
+  const matching = state.backlog.filter(
+    (issue) =>
+      filtered(issue) &&
+      (!query ||
+        issue.title.toLowerCase().includes(query) ||
+        (issue.description || '').toLowerCase().includes(query)),
+  );
+  const total = Math.max(state.backlogTotal || 0, state.backlog.length);
+  const shown = state.backlog.length;
+  const estimated = state.backlog.filter((issue) => Number(issue.points) > 0).length;
+  const coverage = shown ? Math.round((estimated / shown) * 100) : 0;
+  const forecast = state.forecast;
+  const triage = state.triage || [];
+  const labels = [
+    ...new Set([
+      ...state.backlog.flatMap((issue) => issue.labels || []),
+      ...(state.issueLabel === 'all' ? [] : [state.issueLabel]),
+    ]),
+  ].sort();
+  const TYPE = { bug: 'risk', story: 'mint', task: '' };
   const rows = matching
-    .map(
-      (issue) => `<div class="backlog-row" data-issue="${issue.id}" draggable="true">
-      <span class="pill">${html(issue.type || 'story')}</span>
-      <button class="backlog-title" id="open-${issue.id}" data-open-issue="${issue.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="Drag, or Alt+↑ / Alt+↓, to rank">
-        <strong>${html(issue.title)}</strong>
-        ${plainText(issue.description) ? `<small>${html(plainText(issue.description).slice(0, 110))}${plainText(issue.description).length > 110 ? '…' : ''}</small>` : ''}
-        ${tags(issue)}
-      </button>
-      <span class="figure">${issue.points || '—'} pts</span>
-      <button class="button outline" data-to-sprint="${issue.id}"${state.sprints.length ? '' : ' disabled'}>To sprint</button>
-      <button class="link-danger" data-drop-issue="${issue.id}">Delete</button>
-    </div>`,
-    )
+    .map((issue) => {
+      const owner = state.members.find((member) => member.id === issue.assignee);
+      const epic = state.epics.find((item) => item.id === issue.epicId);
+      const key = issue.number ? `${state.project?.key || ''}-${issue.number}` : '—';
+      return `<div class="backlog-row" data-issue="${issue.id}" draggable="true">
+      <span class="rank">${icon('drag_indicator', 18)}<b>#${state.backlog.indexOf(issue) + 1}</b></span>
+      <span class="key">${html(key)}</span>
+      <button class="backlog-title" id="open-${issue.id}" data-open-issue="${issue.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="Drag, or Alt+↑ / Alt+↓, to rank"><strong>${html(issue.title)}</strong></button>
+      <span class="backlog-epic">${epic ? epicChip(epic) : ''}</span>
+      <span class="estimate${issue.points ? (Number(issue.points) >= 5 ? ' big' : '') : ' none'}">${issue.points || '—'}</span>
+      <span class="backlog-type"><span class="tag ${TYPE[issue.type] ?? ''}">${html(issue.type || 'story')}</span></span>
+      <span class="backlog-owner">${owner ? `<i class="avatar" style="--hue:${(state.members.indexOf(owner) * 83) % 360}">${initials(owner.name)}</i>${html(owner.name.split(' ')[0])} ${html((owner.name.split(' ')[1] || '').slice(0, 1))}${owner.name.split(' ')[1] ? '.' : ''}` : `${icon('person', 18)}<em>Unassigned</em>`}</span>
+      <span class="backlog-actions"><button class="icon-button" data-to-sprint="${issue.id}"${state.sprints.length ? '' : ' disabled'} title="Move to ${html(sprint.name || 'the sprint')}" aria-label="Move ${html(issue.title)} to the sprint">${icon('rocket_launch', 18)}</button><button class="icon-button danger" data-drop-issue="${issue.id}" title="Delete" aria-label="Delete ${html(issue.title)}">${icon('delete', 18)}</button></span>
+    </div>`;
+    })
     .join('');
 
   const preview = state.importPreview
@@ -2079,37 +2338,104 @@ export const backlog = () => {
       <div class="plan-actions">${state.importPreview.rows.length ? '<button class="button dark" id="import-accept">Import them</button>' : ''}<button class="button" id="import-cancel">Cancel</button></div>
     </section>`
     : '';
-  const total = Math.max(state.backlogTotal || 0, state.backlog.length);
-  const shown = state.backlog.length;
-  // Only the loaded page is summed, so the points are left off until it is all here.
-  const summary =
-    shown < total
-      ? `${total} stories. Showing the first ${shown}.`
-      : `${total} ${total === 1 ? 'story' : 'stories'}, ${points} points collected.`;
   const more =
     shown < total
-      ? `<div class="plan-actions"><button class="button" id="backlog-more">Show ${Math.min(BACKLOG_PAGE, total - shown)} more</button><span class="spacer">${total - shown} not shown</span></div>`
+      ? `<button class="button small" id="backlog-more">Show ${Math.min(BACKLOG_PAGE, total - shown)} more</button>`
       : '';
-  // Two actions in view, as every page has; the rest wait in More.
-  const extras = `<details class="more-menu"><summary class="button outline">More ${icon('chevron', 14)}</summary><div class="more-list"><button type="button" id="stories-from-notes">${spark(13)}Stories from meeting notes</button>${state.backlog.length && !state.tidy ? `<button type="button" id="tidy-backlog">${spark(13)}Tidy up the backlog</button>` : ''}${isLead() ? `<button type="button" id="import-csv">${icon('arrow', 14)}Import a CSV</button>` : ''}</div></details>`;
-  return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button dark" id="new-backlog-issue">${icon('plus', 16)}Add story</button>${action}${extras}`)}
+  const stats = `<div class="stat-cards">${[
+    statCard({
+      title: 'Total backlog work',
+      value: total,
+      unit: total === 1 ? 'story' : 'stories',
+      sub:
+        shown < total
+          ? `${total} stories. Showing the first ${shown}.`
+          : `${total} ${total === 1 ? 'story' : 'stories'}, ${points} points collected.`,
+      hero: true,
+    }),
+    statCard({
+      title: 'Estimated stories',
+      value: `${coverage}%`,
+      unit: 'coverage',
+      sub:
+        shown - estimated
+          ? `Only ${shown - estimated} unestimated ${shown - estimated === 1 ? 'story' : 'stories'} left`
+          : 'Every story has an estimate',
+      extra: `<p class="card-meter"><span class="bar"><i style="width:${coverage}%"></i></span><b>${estimated}/${shown}</b></p>`,
+    }),
+    statCard({
+      title: 'Forecasted completion',
+      value: forecast?.sprints_if_typical ?? '—',
+      unit: forecast?.sprints_if_typical
+        ? forecast.sprints_if_typical === 1
+          ? 'sprint'
+          : 'sprints'
+        : '',
+      sub: forecast?.finish_if_typical
+        ? `Around ${html(shortDate(forecast.finish_if_typical))}, at the usual pace`
+        : 'Needs finished sprints to say',
+      chip: forecast?.average_velocity
+        ? `${icon('speed', 14)}Velocity: ${forecast.average_velocity} pts / sprint`
+        : '',
+      chipTone: 'soft',
+      view: 'analytics',
+    }),
+    statCard({
+      title: 'AI triage queue',
+      value: triage.length,
+      unit: 'incoming',
+      sub: 'Sentry telemetry &amp; GitHub webhooks',
+      chip: triage.length ? '<i class="dot"></i>Action required' : '',
+      view: 'settings',
+    }),
+  ].join('')}</div>`;
+  return `${head(
+    'Backlog &amp; Epics',
+    'Work waiting to be scheduled',
+    'Ranked story pool, drafted stories, and when each epic is likely delivered.',
+    `${isLead() ? `<button class="button" type="button" id="import-csv">${icon('upload_file', 18)}Import Jira/Trello CSV</button>` : ''}<button class="button ai-outline" type="button" id="stories-from-notes">${icon('auto_awesome', 18)}Draft from notes (AI)</button><button class="button dark" id="new-backlog-issue">${icon('add', 18)}Add story</button>`,
+  )}
+    ${stats}
     ${preview}
-    ${triagePanel()}
     ${notesPanel()}
     ${tidyPanel()}
-    ${epicsPanel()}
-    ${
-      narrowed
-        ? `<div class="board-tools"><span class="filter-note">${matching.length} of ${shown} loaded stories match${state.issueEpic === 'none' ? ' · no epic' : ''}${state.issueEpic !== 'all' && state.issueEpic !== 'none' ? ` · ${html(state.epics.find((epic) => epic.id === state.issueEpic)?.name || '')}` : ''}${state.issueLabel !== 'all' ? ` · ${html(state.issueLabel)}` : ''}</span><button class="button" id="clear-filters">Show everything</button></div>`
-        : ''
-    }
-    ${
-      rows
-        ? `<div class="backlog-list">${rows}</div>${more}`
-        : narrowed && state.backlog.length
-          ? '<div class="chart-empty">None of the loaded stories match.</div>'
-          : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
-    }
+    <div class="split-grid backlog-top">${epicsPanel()}${triagePanel()}</div>
+    <section class="card backlog-table">
+      <div class="board-tools">
+        <label class="search-pill">${icon('search', 18)}<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Filter stories by keyword…" aria-label="Filter stories" /></label>
+        ${
+          state.epics.length
+            ? `<label class="filter-pill"><span class="sr-only">Epic</span><select id="issue-epic" aria-label="Epic"><option value="all">Epic: All epics</option><option value="none"${state.issueEpic === 'none' ? ' selected' : ''}>No epic</option>${state.epics
+                .map(
+                  (epic) =>
+                    `<option value="${epic.id}"${state.issueEpic === epic.id ? ' selected' : ''}>${html(epic.name)}</option>`,
+                )
+                .join('')}</select></label>`
+            : ''
+        }
+        ${
+          labels.length
+            ? `<label class="filter-pill"><span class="sr-only">Label</span><select id="issue-label" aria-label="Label"><option value="all">Label: Any</option>${labels
+                .map(
+                  (label) =>
+                    `<option${state.issueLabel === label ? ' selected' : ''}>${html(label)}</option>`,
+                )
+                .join('')}</select></label>`
+            : ''
+        }
+        <span class="filter-pill static">${icon('swap_vert', 18)}Rank / priority</span>
+        <span class="tools-count">${state.sprints.length ? `<span class="tag">${html(sprint.name)}: ${sprint.commitment} pts committed</span>` : ''}</span>
+        ${state.sprints.length ? `<button class="button ai-outline" id="plan-from-backlog">${icon('playlist_add', 18)}Commit to sprint</button>` : ''}
+      </div>
+      ${
+        rows
+          ? `<div class="backlog-list"><div class="backlog-head" aria-hidden="true"><span>Rank</span><span>Key</span><span>Story title</span><span>Epic</span><span>Estimate</span><span>Type</span><span>Assignee</span><span>Actions</span></div>${rows}</div>`
+          : narrowed && state.backlog.length
+            ? '<div class="chart-empty">None of the loaded stories match.</div>'
+            : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
+      }
+      <div class="backlog-foot"><p>Showing ${matching.length} of ${total} ${total === 1 ? 'story' : 'stories'}${narrowed ? ` <button class="link" id="clear-filters">Show everything</button>` : ''}${state.sprints.length ? ` <span class="sep">•</span> <b>Next sprint planning capacity: ${html(sprint.name)} has ${sprint.commitment} pts committed</b>` : ''}</p>${more}</div>
+    </section>
     ${issuePanel()}`;
 };
 
@@ -2263,6 +2589,40 @@ export const journalSuggestions = (
   );
 };
 
+/** Capsules of how much was written each of the last seven days. */
+const journalRhythm = (today) => {
+  const [year, month, day] = today.split('-').map(Number);
+  const days = Array.from({ length: 7 }, (_, back) =>
+    localDay(new Date(year, month - 1, day - 6 + back)),
+  );
+  const count = (iso) => state.journal.filter((entry) => entry.day === iso).length;
+  const peak = Math.max(1, ...days.map(count));
+  const best = days.reduce((top, iso) => (count(iso) > count(top) ? iso : top), days[0]);
+  return `<div class="day-bars journal-bars" role="img" aria-label="Entries written each of the last seven days">${days
+    .map((iso) => {
+      const n = count(iso);
+      const weekday = new Date(`${iso}T00:00:00`).getDay();
+      const future = iso > today;
+      const quiet = !n && (weekday === 0 || weekday === 6);
+      return `<div class="day${iso === today ? ' today' : ''}${!n && !quiet ? ' ahead' : ''}${quiet ? ' quiet' : ''}${n && iso === best && !future ? ' peak' : ''}" title="${html(iso)}: ${n} ${n === 1 ? 'entry' : 'entries'}">${n && iso === best ? `<span class="day-value">${n} ${n === 1 ? 'entry' : 'entries'}</span>` : ''}<span class="capsule"><i style="height:${n ? Math.max(12, Math.round((n / peak) * 100)) : 30}%"></i></span><small>${new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' })}</small></div>`;
+    })
+    .join('')}</div>`;
+};
+
+/** Working days in a row, back from today, with something written. */
+const journalStreak = (today) => {
+  const written = new Set(state.journal.map((entry) => entry.day));
+  const [year, month, day] = today.split('-').map(Number);
+  let streak = 0;
+  for (let back = written.has(today) ? 0 : 1; back < 90; back += 1) {
+    const date = new Date(year, month - 1, day - back);
+    if (date.getDay() === 0 || date.getDay() === 6) continue;
+    if (!written.has(localDay(date))) break;
+    streak += 1;
+  }
+  return streak;
+};
+
 const journal = (tabs) => {
   const today = localDay();
   const missing = unwrittenDays();
@@ -2273,59 +2633,152 @@ const journal = (tabs) => {
     if (last?.day === entry.day) last.entries.push(entry);
     else days.push({ day: entry.day, entries: [entry] });
   }
+  const written = new Set(state.journal.map((entry) => entry.day));
+  const [year, month, day] = today.split('-').map(Number);
+  const working = [];
+  for (let back = 0; working.length < 21 && back < 40; back += 1) {
+    const date = new Date(year, month - 1, day - back);
+    if (date.getDay() % 6) working.push(localDay(date));
+  }
+  const coveredDays = working.filter((iso) => written.has(iso)).length;
+  const mine = recentWork().filter(
+    (issue) => issue.assignee === state.user?.id && issue.status === 'done',
+  );
+  const minePoints = mine.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+  const shared = state.journal.filter((entry) => entry.shared !== false).length;
+  const sprintMine = state.issues.filter((issue) => issue.assignee === state.user?.id);
+  const pts = (status) =>
+    sprintMine
+      .filter((issue) => issue.status === status)
+      .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+  const [done, moving, todo] = [pts('done'), pts('in_progress'), pts('todo')];
+  const total = done + moving + todo;
+  const share = total ? Math.round((done / total) * 100) : 0;
+  const r = 100;
+  const length = Math.PI * r;
+  const path = `M 20 120 A ${r} ${r} 0 0 1 220 120`;
+  const arc = (from, part, kind) =>
+    part
+      ? `<path class="${kind}" d="${path}" pathLength="${length}" stroke-dasharray="${Math.max(0, (part / total) * length - 4)} ${length}" stroke-dashoffset="${-(from / total) * length}" />`
+      : '';
+  const talking = state.journal.slice(0, 3);
+  const stamp = (entry) =>
+    entry.created_at
+      ? new Date(entry.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : '';
   return `${head(
-    'Work memory',
+    'Work Journal',
     'What you got done',
-    'A line for each thing you did. Your reviews are written from it and stay between you and the project lead; lines you share also appear in the team’s standup.',
+    'Log what you did each day. Your 1-on-1 reviews are written from it; lines you share also appear in the team’s standup.',
+    `<button class="button dark" type="button" id="journal-focus">${icon('add', 18)}Add work entry</button><button class="button" type="button" id="journal-copy">${icon('content_copy', 18)}Copy for 1-on-1</button>`,
   )}
   ${tabs}
+  <div class="stat-cards">${[
+    statCard({
+      title: 'Journal streak',
+      value: journalStreak(today),
+      unit: journalStreak(today) === 1 ? 'day' : 'days',
+      chip: `${icon('arrow_upward', 14)}${coveredDays} / ${working.length} working days (${Math.round((coveredDays / Math.max(1, working.length)) * 100)}%)`,
+      hero: true,
+    }),
+    statCard({
+      title: 'Stories delivered',
+      value: mine.length,
+      note: `${icon('arrow_upward', 14)}${minePoints} story points finished`,
+      view: 'work',
+    }),
+    statCard({
+      title: 'Days to write up',
+      value: missing.length,
+      note: missing.length
+        ? `<i class="dot mint"></i>Oldest: ${html(shortDay(missing[0]))}`
+        : '<i class="dot mint"></i>Up to date',
+    }),
+    statCard({
+      title: 'Shared to standup',
+      value: `${state.journal.length ? Math.round((shared / state.journal.length) * 100) : 0}%`,
+      note: `${icon('auto_awesome', 14)}${shared} of ${state.journal.length} lines, last 30 days`,
+      view: 'standup',
+    }),
+  ].join('')}</div>
   ${
     missing.length
-      ? `<div class="journal-nudge"><p>Nothing written for ${html(
+      ? `<div class="journal-nudge"><p>${icon('edit_note', 20)}Nothing written for ${html(
           missing.map(shortDay).join(missing.length === 2 ? ' or ' : ', '),
         )} yet.</p>${missing
           .map(
-            (day) =>
-              `<button type="button" class="button" data-journal-day="${day}">Write up ${html(shortDay(day))}</button>`,
+            (iso) =>
+              `<button type="button" class="button small" data-journal-day="${iso}">Write up ${html(shortDay(iso))}</button>`,
           )
           .join('')}</div>`
       : ''
   }
-  ${
-    suggestions.length
-      ? `<section class="panel journal-suggestions"><p class="standup-label">Finished on the board, not in your journal yet</p><ul>${suggestions
-          .map(
-            (issue) =>
-              `<li><span>${html(issue.title)}<small>${html(shortDay(issue.completedOn))}</small></span><button type="button" class="button" data-suggest-add="${issue.id}">Add</button><button type="button" class="link-danger" data-suggest-dismiss="${issue.id}">Dismiss</button></li>`,
-          )
-          .join('')}</ul></section>`
-      : ''
-  }
-  <section class="panel journal-panel">
-    <form id="journal-form" class="journal-form">
-      <label class="journal-day-field">Day<input type="date" id="journal-day" value="${state.journalDay || today}" max="${today}" required /></label>
-      <textarea id="journal-text" rows="5" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR&#10;Paired with Ada on the search index"></textarea>
-      <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Show these in the team’s standup</label>
-      <div class="plan-actions"><button class="button dark" type="submit">Add to journal</button><span class="spacer">Each line becomes its own entry.</span></div>
-    </form>
-  </section>
-  ${
-    days.length
-      ? `<div class="journal-days">${days
-          .map(
-            ({ day, entries }) => `<section class="journal-day">
-          <h3>${html(dayLabel(day))}<small>${entries.length} ${entries.length === 1 ? 'thing' : 'things'}</small></h3>
-          <ul>${entries
-            .map(
-              (entry) =>
-                `<li><span>${html(entry.text)}${entry.shared === false ? ' <small class="pill">private</small>' : ''}</span><button class="link-danger" data-unlog="${entry.id}" aria-label="Remove: ${html(entry.text)}">Remove</button></li>`,
-            )
-            .join('')}</ul>
-        </section>`,
-          )
-          .join('')}</div>`
-      : '<div class="chart-empty">Nothing in the last 30 days. Add today’s work above: at review time it is the difference between remembering five things and remembering all of them.</div>'
-  }`;
+  <div class="split-grid">
+    <div class="stack">
+      <section class="card"><div class="card-head"><div><h2>Journal rhythm</h2><p>Entries written each of the last seven days</p></div><span class="tag">This week</span></div>${journalRhythm(today)}</section>
+      <section class="card journal-panel">
+        <div class="card-head"><div class="card-title"><i class="tile soft">${icon('edit_note', 20)}</i><h2>Quick work entry</h2></div><span class="tag">Markdown supported</span></div>
+        <form id="journal-form" class="journal-form">
+          <textarea id="journal-text" rows="4" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR"></textarea>
+          <div class="journal-row">
+            <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Share to team standup <small>(untick for 1-on-1 only)</small></label>
+            <label class="journal-day-field"><span class="sr-only">Day</span><input type="date" id="journal-day" value="${state.journalDay || today}" max="${today}" required /></label>
+            <button class="button dark small" type="submit">${icon('send', 16)}Post entry</button>
+          </div>
+        </form>
+      </section>
+      ${
+        suggestions.length
+          ? `<section class="card journal-suggestions"><div class="card-head"><div class="card-title"><i class="live-dot on"></i><h2>Finished on the board, not in your journal</h2></div><span class="tag mint">${suggestions.length} pending review</span></div><ul class="suggestion-tiles">${suggestions
+              .map(
+                (issue) =>
+                  `<li><p class="suggestion-top"><b>${issue.number ? `${html(state.project?.key || '')}-${issue.number}` : 'Story'}${issue.pullRequests?.[0] ? ` • Merged PR #${issue.pullRequests[0].number}` : ' • Done'}</b><span class="tag">${issue.points} pts</span></p><strong>${html(issue.title)}</strong><p class="suggestion-foot"><small>Finished ${html(shortDay(issue.completedOn))}</small><button type="button" class="link-danger" data-suggest-dismiss="${issue.id}">Dismiss</button><button type="button" class="button dark small" data-suggest-add="${issue.id}">+ Add to journal</button></p></li>`,
+              )
+              .join('')}</ul></section>`
+          : ''
+      }
+      <section class="card journal-stream">
+        <div class="card-head"><div class="card-title"><h2>Recent journal stream</h2><span class="tag">Last 30 days</span></div><p>Today • ${html(dayLabel(today))}</p></div>
+        ${
+          days.length
+            ? `<div class="journal-days">${days
+                .map(
+                  (
+                    { day: iso, entries },
+                    index,
+                  ) => `${index === 5 ? `<details class="older-days"><summary>${days.length - 5} earlier ${days.length - 5 === 1 ? 'day' : 'days'}</summary>` : ''}<section class="journal-day">
+              <h3>${html(dayLabel(iso))}<small>${entries.length} ${entries.length === 1 ? 'thing' : 'things'}</small></h3>
+              <ul>${entries
+                .map(
+                  (entry) =>
+                    `<li>${icon('check', 18)}<div class="entry"><span>${html(entry.text)}</span></div><em class="tag${entry.shared === false ? ' watch' : ' mint'}">${entry.shared === false ? 'Kept private' : 'Standup shared'}</em><small class="entry-time">${stamp(entry)}</small><button class="icon-button danger" data-unlog="${entry.id}" aria-label="Remove: ${html(entry.text)}">${icon('delete', 18)}</button></li>`,
+                )
+                .join('')}</ul>
+            </section>`,
+                )
+                .join('')}${days.length > 5 ? '</details>' : ''}</div>`
+            : '<div class="chart-empty">Nothing in the last 30 days. At review time it is the difference between remembering five things and remembering all of them.</div>'
+        }
+      </section>
+    </div>
+    <div class="stack">
+      <section class="card brief-card">
+        <div class="card-head"><div><h2>1-on-1 review brief</h2><p>From your journal and your stories this sprint</p></div><button type="button" class="icon-button" data-view="memory" data-memory-tab="reviews" aria-label="Open reviews">${icon('refresh', 20)}</button></div>
+        <div class="gauge"><svg viewBox="0 0 240 132" role="img" aria-label="${share}% of your sprint points done"><path class="track" d="${path}" />${total ? arc(0, done, 'done') + arc(done, moving, 'moving') + arc(done + moving, todo, 'todo') : ''}</svg><p><strong>${share}%</strong><span>Sprint alignment</span></p></div>
+        <p class="gauge-key"><span class="strong"><i class="done"></i>Delivered (${done})</span><span><i class="moving"></i>In progress (${moving})</span><span class="quiet"><i class="todo"></i>To do (${todo})</span></p>
+        <p class="brief-label">Key talking points</p>
+        ${talking.length ? `<ul class="talking-points">${talking.map((entry) => `<li>${icon('verified', 18)}<p><b>${html(shortDay(entry.day))}:</b> ${html(entry.text)}</p></li>`).join('')}</ul>` : '<p class="muted-note">Your latest journal lines appear here, ready for the conversation.</p>'}
+        <div class="brief-actions"><button type="button" class="button dark" data-view="memory" data-memory-tab="reviews">Write my review</button><button type="button" class="button" id="journal-copy-brief">Copy markdown</button></div>
+      </section>
+      <section class="timer-card standup-sync">
+        <div class="timer-head"><p>Daily standup sync</p>${state.integrations?.slack_connected ? '<span class="timer-key">Slack</span>' : ''}</div>
+        <p class="timer-kicker">Next auto-broadcast</p>
+        <p class="sync-time">${state.project?.standup_post_time ? html(state.project.standup_post_time) : '—'}</p>
+        <p class="timer-kicker">${state.project?.standup_post_time ? 'Your shared lines go out with the team’s standup.' : 'Set a time in Settings to post the standup to Slack.'}</p>
+        <button type="button" class="timer-log wide" data-view="standup">${icon('forum', 18)}Preview the standup</button>
+      </section>
+    </div>
+  </div>`;
 };
 
 /** The whole team's period: totals, sprints, remarks, and everyone's counts. */
@@ -2547,19 +3000,9 @@ const reviews = (tabs) => {
   }`;
 };
 
-const MEMORY_TABS = [
-  ['journal', 'My journal'],
-  ['reviews', 'Reviews'],
-  ['knowledge', 'Team knowledge'],
-];
-
-export const memory = () => {
-  const tabs = `<div class="memory-tabs" role="tablist">${MEMORY_TABS.map(
-    ([id, label]) =>
-      `<button type="button" role="tab" class="memory-tab${state.memoryTab === id ? ' active' : ''}" data-memory-tab="${id}" aria-selected="${state.memoryTab === id}">${label}</button>`,
-  ).join('')}</div>`;
-  return ({ journal, reviews, knowledge }[state.memoryTab] || journal)(tabs);
-};
+// The journal, the reviews and the team's memory are one view whose tabs are
+// the sidebar's three entries for it.
+export const memory = () => (({ journal, reviews, knowledge })[state.memoryTab] || journal)('');
 
 /**
  * The team's work memory: ask it, feed it notes, see what it holds.

@@ -28,7 +28,14 @@ test('every view, action and story is reachable', () => {
   const all = commands(actions);
   const labels = all.map((command) => command.label);
 
-  expect(labels).toEqual(expect.arrayContaining(['Board', 'Plan sprint', 'Calendar', 'Team']));
+  expect(labels).toEqual(
+    expect.arrayContaining([
+      'Active sprint board',
+      'Plan sprint',
+      'Team calendar',
+      'Members & capacity',
+    ]),
+  );
   expect(labels).toEqual(expect.arrayContaining(['Add a story', 'Book leave', 'Sign out']));
   expect(labels).toEqual(expect.arrayContaining(['Rate limit the public API']));
 });
@@ -46,7 +53,7 @@ test('an unassigned story says so rather than showing nothing', () => {
 test('matching looks at the label, the group and the hint', () => {
   const all = commands(actions);
 
-  expect(filterCommands(all, 'calend').map((c) => c.label)).toEqual(['Calendar']);
+  expect(filterCommands(all, 'calend').map((c) => c.label)).toEqual(['Team calendar']);
   expect(filterCommands(all, 'rate limit').map((c) => c.label)).toEqual([
     'Rate limit the public API',
   ]);

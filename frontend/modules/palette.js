@@ -10,15 +10,16 @@ import { allStories, inBacklog, state } from './state.js';
 
 const VIEWS = [
   ['overview', 'Dashboard'],
-  ['work', 'Board'],
+  ['work', 'Active sprint board'],
   ['standup', 'Standup'],
   ['backlog', 'Backlog'],
   ['plan', 'Plan sprint'],
   ['memory', 'Work memory'],
   ['analytics', 'Analytics'],
-  ['sprints', 'Sprints'],
-  ['calendar', 'Calendar'],
-  ['team', 'Team'],
+  ['sprints', 'Sprint history'],
+  ['calendar', 'Team calendar'],
+  ['team', 'Members & capacity'],
+  ['settings', 'Settings & integrations'],
 ];
 
 /** Commands available right now. Actions run when chosen. */

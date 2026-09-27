@@ -60,7 +60,7 @@ test('ticking saves the list and leaves unsaved edits in place', async () => {
   await import('../product.js');
   await settle();
 
-  expect(document.querySelector('[data-issue="i1"] .issue-checks').textContent).toBe('1/2');
+  expect(document.querySelector('[data-issue="i1"] .issue-checks').textContent).toContain('(1/2)');
   document.querySelector('[data-issue="i1"]').click();
   await settle();
   document.querySelector('#issue-title').value = 'Refunds, renamed';

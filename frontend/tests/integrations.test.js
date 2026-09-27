@@ -94,7 +94,7 @@ test('a cancelled import writes nothing', async () => {
 });
 
 test('the GitHub secret is shown once, with the webhook address', async () => {
-  document.querySelector('[data-view="team"]').click();
+  document.querySelector('[data-view="settings"]').click();
   await settle();
   document.querySelector('#github-connect').click();
   await settle();

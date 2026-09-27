@@ -628,18 +628,21 @@ into an empty shell, so `index.html` holds only a `noscript` message.
 size is a custom property, which is what makes the dark theme a token swap
 rather than a second stylesheet. Add colours as tokens, not as literals.
 
-The look is layered: a grey outside, a white frame holding the app, soft grey
-panels inside it -- the sidebar, the top bar, the page -- and flat white cards
-on those. Type is Plus Jakarta Sans (SIL Open Font License, in
-`frontend/fonts/`) at a medium weight, with nothing in capitals; buttons are
-deep green pills or dark outlines, and tags small tinted chips. `theme.css`,
-loaded last, carries that design over the components in `portal.css` and
-`portal-extra.css`. The deep green "hero" panels -- the headline figure, the
-time tracker, sign-in -- have their own tokens (`--hero-*`), the same in both
-themes. The dashboard is the sprint's four figures, points finished each day
-(hatched for the days to come), what is next, each epic's likely finish, who is
-on what, the sprint as a gauge, and a time tracker that logs to the sprint when
-it stops.
+The look follows the designs in `ai-auto-scrum-designs/`: a white sidebar and a
+translucent top bar around a cool mist canvas, pure white cards with generous
+radii, deep evergreen for the one thing that matters on a card and mint for
+progress, pill buttons, and small uppercase labels over large bold figures.
+Type is Plus Jakarta Sans (SIL Open Font License, in `frontend/fonts/`). Icons
+are Material Symbols outlines (Apache License 2.0), inlined as SVG from
+`modules/symbols.js`, which holds only the ones the app draws. `theme.css`,
+loaded last, carries the design over the components in `portal.css` and
+`portal-extra.css`; the deep green "hero" cards have their own tokens
+(`--hero-*`). Most pages open with four figures, the first in deep green, over
+a wide column and a narrower one: the dashboard's daily burn, epics and team
+allocation beside the sprint gauge, the AI's read and the time tracker; the
+board's summary strip and columns; the backlog's epic roadmap, triage and
+ranked table; the journal's rhythm, quick entry and 1-on-1 brief; settings and
+integrations.
 
 Modals are declared one per entry in `MODALS` — fields plus an async submit —
 and every one writes through the API. Drag-and-drop is native HTML5, the

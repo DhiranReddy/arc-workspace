@@ -67,7 +67,9 @@ test('a story shows the pull requests that name it', async () => {
 
   const marker = document.querySelector('[data-issue="i1"] .issue-pull');
   expect(marker.classList).toContain('open');
-  expect(marker.textContent).toBe('2');
+  // The first pull request by number, and how many more there are.
+  expect(marker.textContent).toContain('PR #8');
+  expect(marker.textContent).toContain('+1');
 
   document.querySelector('[data-issue="i1"]').click();
   await settle();

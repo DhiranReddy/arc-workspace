@@ -69,7 +69,7 @@ beforeAll(async () => {
       timezone: 'Asia/Kolkata',
     }),
   );
-  localStorage.setItem('aas_view', JSON.stringify('team'));
+  localStorage.setItem('aas_view', JSON.stringify('settings'));
   mockApi();
   await import('../product.js');
   await settle();
@@ -123,6 +123,8 @@ test('a lead connects Slack with a webhook', async () => {
 });
 
 test('leave can be for everyone, and a half day is one day', async () => {
+  document.querySelector('[data-view="team"]').click();
+  await settle();
   document.querySelector('#book-leave-team').click();
   await settle();
   const form = document.querySelector('#modal-form');

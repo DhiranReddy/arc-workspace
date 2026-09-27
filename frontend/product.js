@@ -376,6 +376,22 @@ const people = (selected) =>
     )
     .join('');
 
+/** Everything personal to you, as a JSON file. */
+const exportMyData = async () => {
+  try {
+    const data = await apiRequest('/auth/me/export', {}, state.token);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+    );
+    link.download = `ai-auto-scrum-${localDay()}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) {
+    notify(error.message || 'Could not export your data.');
+  }
+};
+
 const MODALS = {
   account: {
     eyebrow: 'Your account',
@@ -507,20 +523,7 @@ const MODALS = {
         close();
         signOut({ everywhere: true });
       };
-      document.querySelector('#export-data').onclick = async () => {
-        try {
-          const data = await apiRequest('/auth/me/export', {}, state.token);
-          const link = document.createElement('a');
-          link.href = URL.createObjectURL(
-            new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
-          );
-          link.download = `ai-auto-scrum-${localDay()}.json`;
-          link.click();
-          URL.revokeObjectURL(link.href);
-        } catch (error) {
-          notify(error.message || 'Could not export your data.');
-        }
-      };
+      document.querySelector('#export-data').onclick = exportMyData;
       document.querySelector('#delete-account').onclick = async () => {
         const password = document.querySelector('#delete-password').value;
         const error = document.querySelector('#modal-error');
@@ -1118,6 +1121,11 @@ const bind = () => {
   document.querySelector('#invite-team')?.addEventListener('click', () => modal('invite'));
   document.querySelector('#add-holiday')?.addEventListener('click', () => modal('holiday'));
   document.querySelector('#new-issue')?.addEventListener('click', () => modal('issue'));
+  document.querySelector('[data-new-story]')?.addEventListener('click', () => modal('issue'));
+  document.querySelector('#banner-close')?.addEventListener('click', () => {
+    state.bannerClosed = true;
+    render();
+  });
   // Re-planning repeats the kind of plan on screen, so a plan drawn from the
   // backlog does not lose its backlog stories on the second run.
   document
@@ -1786,6 +1794,9 @@ const bind = () => {
     (button) =>
       (button.onclick = () => {
         state.memoryTab = button.dataset.memoryTab;
+        // The sidebar's journal, reviews and memory entries are this view's tabs.
+        state.view = 'memory';
+        persist();
         render();
         if (state.memoryTab === 'reviews') loadPerson(currentMember());
       }),
@@ -1796,6 +1807,33 @@ const bind = () => {
   document.querySelector('#journal-shared')?.addEventListener('change', (event) => {
     state.journalShared = event.target.checked;
   });
+  document.querySelector('#journal-focus')?.addEventListener('click', () => {
+    const box = document.querySelector('#journal-text');
+    box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    box?.focus();
+  });
+  // The last 30 days of the journal as Markdown, for one-to-one notes.
+  document.querySelectorAll('#journal-copy, #journal-copy-brief').forEach(
+    (button) =>
+      (button.onclick = async () => {
+        const days = [...new Set(state.journal.map((entry) => entry.day))];
+        const text = days
+          .map(
+            (day) =>
+              `### ${day}\n${state.journal
+                .filter((entry) => entry.day === day)
+                .map((entry) => `- ${entry.text}`)
+                .join('\n')}`,
+          )
+          .join('\n\n');
+        try {
+          await navigator.clipboard.writeText(text || 'Nothing in the journal yet.');
+          notify('Copied the last 30 days of your journal.');
+        } catch {
+          notify('Could not reach the clipboard.');
+        }
+      }),
+  );
   document.querySelectorAll('[data-journal-day]').forEach(
     (button) =>
       (button.onclick = () => {
@@ -2210,11 +2248,15 @@ const bind = () => {
     state.issueLabel = event.target.value;
     render();
   });
-  document.querySelector('#clear-filters')?.addEventListener('click', () => {
-    state.issueEpic = 'all';
-    state.issueLabel = 'all';
-    render();
-  });
+  document.querySelectorAll('#clear-filters, [data-clear-filters]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        state.issueEpic = 'all';
+        state.issueLabel = 'all';
+        state.issueQuery = '';
+        render();
+      }),
+  );
   document.querySelectorAll('[data-filter-epic]').forEach((button) => {
     button.onclick = () => {
       const id = button.dataset.filterEpic;
@@ -2819,8 +2861,29 @@ const bind = () => {
       notify('Press ⌘C to copy it.');
     }
   });
-  document.querySelector('#side-settings')?.addEventListener('click', () => modal('account'));
   document.querySelector('#side-logout')?.addEventListener('click', () => signOut());
+  document.querySelector('#open-account')?.addEventListener('click', () => modal('account'));
+  document.querySelector('#export-my-data')?.addEventListener('click', exportMyData);
+  document
+    .querySelector('#logout-everywhere-side')
+    ?.addEventListener('click', () => signOut({ everywhere: true }));
+  document.querySelector('#open-delete-account')?.addEventListener('click', () => {
+    modal('account');
+    const zone = document.querySelector('.danger-zone');
+    if (zone) zone.open = true;
+    document.querySelector('#delete-password')?.focus();
+  });
+  document.querySelectorAll('[data-scroll]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        document
+          .querySelectorAll('[data-scroll]')
+          .forEach((other) => other.classList.toggle('active', other === button));
+        document
+          .getElementById(button.dataset.scroll)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }),
+  );
   document.querySelector('#app-card-close')?.addEventListener('click', () => {
     state.appCardClosed = true;
     persist();
@@ -3361,12 +3424,15 @@ const listenForChanges = () => {
         }
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
+        document.body.classList.add('live');
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
           if (decoder.decode(value, { stream: true }).includes('data: changed')) changed();
         }
+        document.body.classList.remove('live');
       } catch {
+        document.body.classList.remove('live');
         await pause(5_000); // Offline or restarting: try again shortly.
       }
     }

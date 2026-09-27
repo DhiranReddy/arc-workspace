@@ -19,85 +19,92 @@
 :root {
   color-scheme: light dark;
 
-  /* Every text colour below clears WCAG AA (4.5:1) against every surface it is
-     used on, in both themes. Measured, not eyeballed -- the muted greys were at
-     2.89:1 and the dark accent at 3.89:1 before. Re-measure if you change one. */
+  /* The palette of the design in ai-auto-scrum-designs/: a cool mist canvas,
+     pure white cards, deep evergreen for what matters and mint for progress.
+     Every text colour clears WCAG AA (4.5:1) on every surface it is used on,
+     in both themes -- tests/contrast.test.js measures it. */
 
   /* Neutrals ------------------------------------------------------------ */
-  /* Three layers, as in the design: a grey outside, a white frame holding
-     the app, soft grey panels inside it -- the sidebar, the top bar, the
-     page -- and white cards on those. */
-  --page: #eaeced;
+  --page: #f8f9ff;
   --frame: #ffffff;
-  --bg: #f7f7f7;
+  --bg: #f8f9ff;
   --surface: #ffffff;
-  --surface-2: #f5f6f5;
-  --surface-3: #ececec;
-  --border: #ececec;
-  --border-strong: #d9dcdb;
+  /* The tinted blocks inside a card, lightest to strongest. */
+  --surface-2: #eff4ff;
+  --surface-3: #e5eeff;
+  --surface-4: #dce9ff;
+  --surface-5: #d3e4fe;
+  --border: #e5eeff;
+  --border-strong: #d3e4fe;
   /* The deep green of the one button on a screen that matters most. */
-  --ink: #17583a;
+  --ink: #0a5c36;
   --ink-text: #ffffff;
 
   /* Text ---------------------------------------------------------------- */
-  --text: #111312;
-  --text-2: #5f6664;
-  --text-3: #636a68;
+  --text: #0b1c30;
+  --text-2: #404941;
+  --text-3: #5f6b62;
 
   /* Accent and semantics ------------------------------------------------ */
-  --accent: #1d7a4f;
-  --accent-hover: #166240;
-  --accent-soft: #e6f4ec;
+  --accent: #0a5c36;
+  --accent-hover: #004225;
+  --accent-soft: #e3f8ec;
   --accent-text: #ffffff;
+  /* Mint: the chips, rings and bars of progress. */
+  --mint: #6cf8bb;
+  --mint-text: #00603f;
+  --mint-2: #4edea3;
+  --mint-soft: #d9fbea;
   /* The greens of the charts: mid, light and dark, and the hatching grey. */
-  --accent-2: #227d53;
-  --accent-3: #5fbd92;
-  --accent-4: #13452d;
-  --hatch: #89908e;
+  --accent-2: #006c49;
+  --accent-3: #4edea3;
+  --accent-4: #004225;
+  --hatch: #0b1c30;
 
-  --risk: #b3261e;
-  --risk-soft: #fdeeee;
-  --watch: #8d6612;
-  --watch-soft: #fdf7e3;
-  --good: #1d6f47;
-  --good-soft: #e8f6ee;
+  --risk: #ba1a1a;
+  --risk-soft: #ffdad6;
+  --watch: #92400e;
+  --watch-soft: #fffbeb;
+  --good: #006c49;
+  --good-soft: #e3f8ec;
 
-  /* The sidebar: a grey panel, green where you are. */
-  --nav-bg: #f7f7f7;
-  --nav-hover: #eeefee;
-  --nav-active: #e6f4ec;
-  --nav-border: #e6e8e7;
-  --nav-text: #111312;
-  --nav-text-2: #5f6664;
-  --nav-accent: #1f7f53;
+  /* The sidebar: white, a deep green pill where you are. */
+  --nav-bg: #ffffff;
+  --nav-hover: #e5eeff;
+  --nav-active: #0a5c36;
+  --nav-border: #e5eeff;
+  --nav-text: #404941;
+  --nav-text-2: #5f6b62;
+  --nav-active-text: #ffffff;
+  --nav-accent: #0a5c36;
 
-  /* Deep green panels -- the headline card, the timer, sign-in -- with their
-     own text colours, the same in both themes. */
-  --hero-bg: #15442d;
-  --hero-bg-2: #1c744c;
-  --hero-text: #f7ffdf;
-  --hero-text-2: #c9f5b4;
-  --hero-accent: #d7ff84;
+  /* Deep green panels -- the headline card, the timer -- with their own text
+     colours. */
+  --hero-bg: #0a5c36;
+  --hero-bg-2: #074e30;
+  --hero-text: #ffffff;
+  --hero-text-2: #89d2a2;
+  --hero-accent: #6cf8bb;
+  --hero-border: #0a5c36;
 
-  /* What the AI wrote or found, marked the same way everywhere so it can be
-     told at a glance from what people wrote. */
-  --ai: #8f5206;
-  --ai-soft: #fff7e6;
-  --ai-spark: #f59e0b;
+  /* What the AI wrote or found, marked the same way everywhere. */
+  --ai: #006c49;
+  --ai-soft: #eff4ff;
+  --ai-spark: #006c49;
 
   /* Type ---------------------------------------------------------------- */
   --sans:
-    'Plus Jakarta Sans', Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    Roboto, 'Helvetica Neue', Arial, sans-serif;
+    'Plus Jakarta Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
-  --text-xs: 11.5px;
-  --text-sm: 12.5px;
+  --text-xs: 11px;
+  --text-sm: 13px;
   --text-base: 14px;
-  --text-md: 15px;
+  --text-md: 16px;
   --text-lg: 18px;
-  --text-xl: 21px;
-  --text-display: 30px;
+  --text-xl: 22px;
+  --text-display: 40px;
 
   /* Space, radius, elevation -------------------------------------------- */
   --s1: 4px;
@@ -108,71 +115,86 @@
   --s6: 32px;
   --s7: 48px;
 
-  --radius: 20px;
+  --radius: 24px;
   --radius-sm: 12px;
-  --radius-lg: 26px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
   --radius-pill: 999px;
 
-  /* Two layers: a hairline of colour, then a soft spread. Flat panels with a
-     single grey border read as wireframes. */
-  --shadow-sm: 0 1px 2px rgb(16 24 40 / 5%);
-  --shadow: 0 1px 2px rgb(16 24 40 / 4%), 0 4px 12px -4px rgb(16 24 40 / 6%);
-  --shadow-lg: 0 16px 40px -12px rgb(16 24 40 / 20%), 0 4px 10px -6px rgb(16 24 40 / 10%);
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 3%), 0 1px 3px rgb(15 23 42 / 4%);
+  --shadow: 0 1px 2px rgb(15 23 42 / 3%), 0 8px 24px -4px rgb(15 23 42 / 5%);
+  --shadow-lg: 0 24px 48px -12px rgb(15 23 42 / 16%);
+  --shadow-hero: 0 12px 32px -8px rgb(10 92 54 / 35%);
 
-  --sidebar-w: 248px;
-  --topbar-h: 56px;
+  --sidebar-w: 288px;
+  --topbar-h: 64px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #050706;
-    --frame: #0c0f0d;
-    --bg: #131815;
-    --surface: #1a201c;
-    --surface-2: #212823;
-    --surface-3: #29312b;
-    --border: #262e29;
-    --border-strong: #354039;
-    /* Inverted: the high-contrast button is a light green with dark ink. */
-    --ink: #6fd19b;
-    --ink-text: #0a1a11;
+    --page: #0c100e;
+    --frame: #0c100e;
+    --bg: #0c100e;
+    --surface: #131a16;
+    --surface-2: #16211b;
+    --surface-3: #1b2921;
+    --surface-4: #22332a;
+    --surface-5: #2a3f33;
+    --border: #1f2e25;
+    --border-strong: #2a3f33;
+    /* Inverted: the high-contrast button is emerald with dark ink. */
+    --ink: #10b981;
+    --ink-text: #04331c;
 
-    --text: #edf2ee;
-    --text-2: #a4afa8;
-    --text-3: #939e97;
+    --text: #f1f5f3;
+    --text-2: #a3b0bd;
+    --text-3: #94a3b8;
 
-    --accent: #62c992;
-    --accent-hover: #7dd6a6;
-    --accent-soft: #16291f;
-    /* The accent is light enough to read as text on a dark surface, which
-       means white on it no longer contrasts. Fills carry dark ink instead. */
-    --accent-text: #0a1a11;
-    --accent-2: #2f9a60;
-    --accent-3: #5fbd92;
-    --accent-4: #0f3322;
-    --hatch: #6d7672;
+    --accent: #10b981;
+    --accent-hover: #34d399;
+    --accent-soft: #123526;
+    --accent-text: #04331c;
+    /* Mint chips go dark green with light ink, as the dark design draws them. */
+    --mint: #134e36;
+    --mint-text: #6ee7b7;
+    --mint-2: #34d399;
+    --mint-soft: #123526;
+    --accent-2: #10b981;
+    --accent-3: #34d399;
+    --accent-4: #0b5c3d;
+    --hatch: #94a3b8;
 
-    --risk: #f07a7a;
+    --risk: #f87171;
     --risk-soft: #2c1a1c;
-    --watch: #e0a54a;
+    --watch: #fbbf24;
     --watch-soft: #2a2115;
-    --good: #5cc790;
-    --good-soft: #12271c;
+    --good: #34d399;
+    --good-soft: #123526;
 
-    --nav-bg: #131815;
-    --nav-hover: #1b221e;
-    --nav-active: #1a2c22;
-    --nav-border: #222a25;
-    --nav-text: #edf2ee;
-    --nav-text-2: #a7b2ab;
-    --nav-accent: #62c992;
+    --nav-bg: #0f1412;
+    --nav-hover: #16211b;
+    --nav-active: #123526;
+    --nav-border: #1f2e25;
+    --nav-text: #cfd8d3;
+    --nav-text-2: #94a3b8;
+    --nav-active-text: #34d399;
+    --nav-accent: #10b981;
 
-    --ai: #fbbf24;
-    --ai-soft: #2a2110;
+    --hero-bg: #0f4e34;
+    --hero-bg-2: #0b3a27;
+    --hero-text: #ffffff;
+    --hero-text-2: #a7f3d0;
+    --hero-accent: #34d399;
+    --hero-border: #1a7a52;
 
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
-    --shadow: 0 1px 3px rgb(0 0 0 / 45%);
-    --shadow-lg: 0 16px 40px -12px rgb(0 0 0 / 65%);
+    --ai: #34d399;
+    --ai-soft: #16211b;
+    --ai-spark: #34d399;
+
+    --shadow-sm: none;
+    --shadow: none;
+    --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 65%);
+    --shadow-hero: 0 12px 32px -8px rgb(0 0 0 / 50%);
   }
 }
 
@@ -457,27 +479,6 @@ textarea {
   padding-top: var(--s4);
   border-top: 1px solid var(--nav-border);
 }
-.side-bottom p {
-  padding: 0 var(--s2);
-  margin-bottom: var(--s2);
-  color: var(--nav-text-2);
-  font-size: var(--text-sm);
-}
-.side-bottom button {
-  width: 100%;
-  padding: var(--s2);
-  border: 1px solid var(--nav-border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--nav-text);
-  font-size: var(--text-sm);
-  font-weight: 550;
-  cursor: pointer;
-}
-.side-bottom button:hover {
-  background: var(--nav-hover);
-}
-
 /* Content ---------------------------------------------------------------- */
 
 .content {

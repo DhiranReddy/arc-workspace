@@ -141,9 +141,11 @@ test('the headline figures are the ones the server counted, not work-log points'
   vi.resetModules();
   await import('../product.js');
 
-  const first = document.querySelector('.stat-card.hero').textContent.replace(/\s+/g, ' ');
-  expect(document.querySelector('.stat-card.hero strong').textContent).toBe('8');
-  expect(first).toContain('Finished this week');
+  // The commitment leads, in deep green; what the server counted done is next.
+  const [commitment, completed] = document.querySelectorAll('.stat-card');
+  expect(commitment.classList).toContain('hero');
+  expect(completed.querySelector('strong').textContent).toBe('8');
+  expect(completed.textContent.replace(/\s+/g, ' ')).toContain('Finished this week');
 });
 
 test('the dashboard shows each day, who is on what, and the sprint as a gauge', async () => {

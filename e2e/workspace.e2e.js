@@ -9,8 +9,8 @@ test('someone signs up, opens a demo, and finds the sprint', async ({ page }) =>
   await page.getByLabel('Password').fill('correct horse battery');
   await page.locator('.auth-submit').click();
   await page.getByRole('button', { name: /open a demo workspace/ }).click();
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-  await expect(page.locator('.page-head .subhead')).toContainText('Sprint 04');
+  await expect(page.getByRole('heading', { name: 'Sprint 04 Overview' })).toBeVisible();
+  await expect(page.locator('.page-head .title-tag')).toContainText('Active run');
 });
 
 test('a card dragged to Done stays there after a reload', async ({ page, request }) => {
