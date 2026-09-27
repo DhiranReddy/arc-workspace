@@ -142,15 +142,21 @@ test('a long backlog arrives a page at a time, and "show more" asks for the next
   document.querySelector('[data-view="backlog"]').click();
   await settle();
 
-  expect(document.querySelectorAll('.backlog-row')).toHaveLength(100);
+  // A page of five on screen, out of the hundred loaded.
+  expect(document.querySelectorAll('.backlog-row')).toHaveLength(5);
   expect(document.body.textContent).toContain('250 stories. Showing the first 100.');
+  // Only the last loaded page offers to fetch more.
+  expect(document.querySelector('#backlog-more')).toBeNull();
+  document.querySelector('[data-backlog-page="19"]').click();
   globalThis.fetch.mockClear();
 
   document.querySelector('#backlog-more').click();
   await settle();
 
   expect(paths()).toContain('/projects/p1/backlog?limit=200');
-  expect(document.querySelectorAll('.backlog-row')).toHaveLength(200);
+  // And steps on to the first page of the new ones.
+  expect(document.querySelector('.pager-button.active').textContent).toBe('21');
+  expect(document.querySelectorAll('.backlog-row')).toHaveLength(5);
 });
 
 test('a short backlog shows whole, with its points and no button', async () => {

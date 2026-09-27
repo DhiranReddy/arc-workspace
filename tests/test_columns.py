@@ -17,7 +17,8 @@ def test_a_story_moved_into_a_column_takes_that_columns_state() -> None:
     client = TestClient(app)
     project, ada, grace, _ = team(client)
     base = f"/projects/{project['id']}"
-    assert [c['id'] for c in project['columns']] == ['todo', 'in_progress', 'done']
+    columns = [c['id'] for c in project['columns']]
+    assert columns == ['todo', 'in_progress', 'review', 'blocked', 'done']
 
     saved = client.patch(base, headers=ada, json={'columns': REVIEW}).json()
     story = client.post(f'{base}/issues', headers=grace, json={'title': 'S'}).json()

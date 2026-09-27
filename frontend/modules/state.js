@@ -28,6 +28,8 @@ export const state = {
   // How many there are in all; `backlog` holds the first `backlogLimit` of them.
   backlogTotal: storage('backlogTotal', 0),
   backlogLimit: BACKLOG_PAGE,
+  // Which page of the backlog table is showing.
+  backlogPage: 0,
   // Your stories finished this past week, from any sprint -- for journal
   // suggestions, which the running sprint alone misses right after a close.
   recentlyFinished: storage('recentlyFinished', []),

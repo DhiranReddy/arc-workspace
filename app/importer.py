@@ -9,7 +9,7 @@ guessed at.
 import csv
 import io
 
-from .models import ImportedRow, IssueType, Member, WorkStatus
+from .models import ImportedRow, IssueType, Member, Priority, WorkStatus
 
 ROWS = 2000
 
@@ -26,6 +26,7 @@ COLUMNS = {
     ),
     "status": ("status", "state", "list", "list name", "column"),
     "type": ("issue type", "type", "work type"),
+    "priority": ("priority",),
     "assignee": ("assignee", "owner", "member", "members", "assigned to"),
 }
 
@@ -62,6 +63,22 @@ TYPES = {
     "feature": IssueType.FEATURE,
     "improvement": IssueType.FEATURE,
     "enhancement": IssueType.FEATURE,
+}
+
+
+PRIORITIES = {
+    "highest": Priority.HIGH,
+    "critical": Priority.HIGH,
+    "blocker": Priority.HIGH,
+    "urgent": Priority.HIGH,
+    "high": Priority.HIGH,
+    "major": Priority.HIGH,
+    "medium": Priority.MEDIUM,
+    "normal": Priority.MEDIUM,
+    "low": Priority.LOW,
+    "lowest": Priority.LOW,
+    "minor": Priority.LOW,
+    "trivial": Priority.LOW,
 }
 
 
@@ -114,6 +131,7 @@ def read_csv(text: str, members: list[Member]) -> tuple[list[ImportedRow], list[
                 title=title[:200],
                 description=(entry.get(found.get("description", "")) or "").strip()[:4000],
                 issue_type=_looked_up(entry, found, "type", TYPES, IssueType.STORY),
+                priority=_looked_up(entry, found, "priority", PRIORITIES, Priority.MEDIUM),
                 story_points=points,
                 status=status,
                 assignee_id=member.id if member else None,

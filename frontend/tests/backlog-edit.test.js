@@ -85,3 +85,14 @@ test('editing one carries the version it was read at, so a concurrent edit is ca
 
   expect(patched()).toEqual([{ story_points: 5, expected_version: 7 }]);
 });
+
+test('its priority shows in the table, and a changed one is sent on its own', async () => {
+  expect(document.querySelector('[data-issue="b1"] .priority').textContent).toBe('Medium');
+  document.querySelector('[data-open-issue="b1"]').click();
+  await settle();
+  document.querySelector('#issue-priority').value = 'high';
+  document.querySelector('#save-issue').click();
+  await settle();
+
+  expect(patched().at(-1)).toEqual({ priority: 'high', expected_version: 7 });
+});

@@ -24,6 +24,15 @@ class IssueType(StrEnum):
     BUG = "bug"
 
 
+class Priority(StrEnum):
+    """How much it matters that a story is done soon, as the team judges it.
+    The backlog's rank says what comes next; this says how much is riding on it."""
+
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
 def _labels(value: list[str]) -> list[str]:
     """Trimmed, lower-cased and each once, so "iOS" and "ios " filter as one."""
     return list(dict.fromkeys(label.strip().lower() for label in value if label.strip()))
@@ -70,6 +79,7 @@ class IssueCreate(BaseModel):
     # What the lead writes about the story. The planner estimates from this.
     description: str = Field(default="", max_length=4000)
     issue_type: IssueType = IssueType.STORY
+    priority: Priority = Priority.MEDIUM
     story_points: int = Field(default=0, ge=0)
     assignee_id: UUID | None = None
     status: WorkStatus = WorkStatus.TODO
@@ -121,6 +131,7 @@ class IssueUpdate(BaseModel):
     sprint_id: UUID | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=4000)
+    priority: Priority | None = None
     story_points: int | None = Field(default=None, ge=0)
     assignee_id: UUID | None = None
     status: WorkStatus | None = None
@@ -304,9 +315,19 @@ def _columns(columns: list[BoardColumn]) -> list[BoardColumn]:
 Columns = Annotated[list[BoardColumn], Field(min_length=3, max_length=10), AfterValidator(_columns)]
 
 DEFAULT_COLUMNS = [
-    BoardColumn(id="todo", name="To do", status=WorkStatus.TODO),
-    BoardColumn(id="in_progress", name="In progress", status=WorkStatus.IN_PROGRESS),
+    BoardColumn(id="todo", name="To do", status=WorkStatus.TODO, limit=5),
+    BoardColumn(id="in_progress", name="In progress", status=WorkStatus.IN_PROGRESS, limit=4),
+    BoardColumn(id="review", name="In review", status=WorkStatus.IN_PROGRESS, limit=3),
+    BoardColumn(id="blocked", name="Blocked", status=WorkStatus.IN_PROGRESS),
     BoardColumn(id="done", name="Done", status=WorkStatus.DONE),
+]
+
+# The board every project had before review and blocked were columns of their
+# own. A project still on it never chose its columns, so it gets today's default.
+_FIRST_COLUMNS = [
+    ("todo", "To do", None),
+    ("in_progress", "In progress", None),
+    ("done", "Done", None),
 ]
 
 
@@ -341,6 +362,12 @@ class Project(ProjectCreate):
     standup_post_time: str | None = None
     journal_reminder_time: str | None = None
     columns: list[BoardColumn] = Field(default_factory=lambda: list(DEFAULT_COLUMNS))
+
+    @model_validator(mode="after")
+    def current_default_board(self) -> "Project":
+        if [(c.id, c.name, c.limit) for c in self.columns] == _FIRST_COLUMNS:
+            self.columns = list(DEFAULT_COLUMNS)
+        return self
 
     def column_for(self, issue: "Issue") -> BoardColumn:
         """The column a story shows in: its own, if that is still a column of its
@@ -1025,6 +1052,7 @@ class ImportedRow(BaseModel):
     title: str
     description: str = ""
     issue_type: IssueType = IssueType.STORY
+    priority: Priority = Priority.MEDIUM
     story_points: int = 0
     status: WorkStatus = WorkStatus.TODO
     assignee_id: UUID | None = None

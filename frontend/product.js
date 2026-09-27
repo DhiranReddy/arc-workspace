@@ -19,6 +19,7 @@ import { askForNative, nativeSupported, showNative } from './modules/native.js';
 import {
   appTemplate,
   authSubmitLabel,
+  BACKLOG_ROWS,
   boardColumns,
   columnOf,
   filtered,
@@ -698,6 +699,7 @@ const MODALS = {
     fields: () => `
       <div class="sheet-row">
         <label class="pill-field">${icon('person', 18)}<span class="sr-only">Assignee</span><select name="assignee_id" aria-label="Assignee"><option value="">Let the planner decide</option>${people()}</select></label>
+        <label class="pill-field"><span>Priority:</span><select name="priority" aria-label="Priority"><option value="high">High</option><option value="medium" selected>Medium</option><option value="low">Low</option></select></label>
         <label class="pill-field type"><span>Issue type:</span><select name="issue_type" aria-label="Type"><option value="story">User story</option><option value="feature">Feature</option><option value="task">Task</option><option value="bug">Bug</option></select></label>
       </div>
       <label class="caps">Story title<input name="title" required placeholder="Rebuild the checkout form" /></label>
@@ -728,6 +730,7 @@ const MODALS = {
             title: data.title,
             description: data.description || '',
             issue_type: data.issue_type,
+            priority: data.priority || 'medium',
             story_points: Number(data.story_points) || 0,
             assignee_id: data.assignee_id || null,
             checklist: (data.checklist || '')
@@ -1280,8 +1283,16 @@ const bind = () => {
   document
     .querySelector('#plan-from-backlog')
     ?.addEventListener('click', () => planSprint({ backlog: true }));
+  document.querySelectorAll('[data-backlog-page]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        state.backlogPage = Number(button.dataset.backlogPage);
+        render();
+      }),
+  );
   document.querySelector('#backlog-more')?.addEventListener('click', (event) => {
     event.currentTarget.disabled = true;
+    state.backlogPage = (state.backlogPage || 0) + 1;
     // The limit grows rather than a page being fetched on its own, so the next
     // re-read after any change keeps everything already on screen.
     state.backlogLimit += BACKLOG_PAGE;
@@ -1308,6 +1319,10 @@ const bind = () => {
           ? before.order + 1
           : after.order - 1;
     state.backlog.sort((a, b) => a.order - b.order);
+    // Follow the story to whichever page it now falls on.
+    state.backlogPage = Math.floor(
+      state.backlog.filter(filtered).findIndex((item) => item.id === issueId) / BACKLOG_ROWS,
+    );
     persist();
     render();
     document.querySelector(`[data-open-issue="${issueId}"]`)?.focus();
@@ -2229,6 +2244,7 @@ const bind = () => {
   );
   document.querySelector('#issue-search')?.addEventListener('input', (event) => {
     state.issueQuery = event.target.value;
+    state.backlogPage = 0;
     render();
   });
   document.querySelector('#issue-assignee')?.addEventListener('change', (event) => {
@@ -2307,10 +2323,12 @@ const bind = () => {
   });
   document.querySelector('#issue-epic')?.addEventListener('change', (event) => {
     state.issueEpic = event.target.value;
+    state.backlogPage = 0;
     render();
   });
   document.querySelector('#issue-label')?.addEventListener('change', (event) => {
     state.issueLabel = event.target.value;
+    state.backlogPage = 0;
     render();
   });
   document.querySelectorAll('#clear-filters, [data-clear-filters]').forEach(
@@ -2326,6 +2344,7 @@ const bind = () => {
     button.onclick = () => {
       const id = button.dataset.filterEpic;
       state.issueEpic = state.issueEpic === id ? 'all' : id;
+      state.backlogPage = 0;
       render();
     };
   });
@@ -2797,6 +2816,7 @@ const bind = () => {
         story_points: Number(document.querySelector('#issue-points').value) || 0,
         column: document.querySelector('#issue-state').value,
         assignee_id: document.querySelector('#issue-owner').value || null,
+        priority: document.querySelector('#issue-priority')?.value || issue.priority || 'medium',
         epic_id: document.querySelector('#issue-epic-pick').value || null,
         // As the server keeps them: trimmed, lower-case, each once.
         labels: [
@@ -2815,6 +2835,7 @@ const bind = () => {
         story_points: Number(issue.points) || 0,
         column: columnOf(issue).id,
         assignee_id: issue.assignee || null,
+        priority: issue.priority || 'medium',
         epic_id: issue.epicId || null,
         labels: issue.labels || [],
       };

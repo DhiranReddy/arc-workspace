@@ -12,6 +12,7 @@ export const toIssue = (issue) => ({
   title: issue.title,
   description: issue.description,
   type: issue.issue_type,
+  priority: issue.priority || 'medium',
   points: issue.story_points,
   status: issue.status,
   assignee: issue.assignee_id,

@@ -16,6 +16,7 @@ from .models import (
     Member,
     Memory,
     MemoryKind,
+    Priority,
     Project,
     Sprint,
     WorkEntry,
@@ -41,6 +42,15 @@ CURRENT = [
     ("Receipt emails", 3, WorkStatus.TODO, 0, None),
     ("Dispute handling", 5, WorkStatus.TODO, None, None),
 ]
+
+# Where the board shows a story beyond its state's first column, and how much
+# rides on the ones that are not of middling priority.
+COLUMNS = {"Billing provider migration": "review"}
+PRIORITIES = {
+    "Payment intents on iOS": Priority.HIGH,
+    "Dispute handling": Priority.HIGH,
+    "Checkout accessibility pass": Priority.LOW,
+}
 
 # Which epic (by name) and labels each current story carries.
 TAGS = {
@@ -123,6 +133,8 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
         if status is WorkStatus.IN_PROGRESS:
             story.started_on = when
         epic, story.labels = TAGS[title]
+        story.column = COLUMNS.get(title)
+        story.priority = PRIORITIES.get(title, Priority.MEDIUM)
         story.epic_id = epics[epic].id if epic else None
         store.save_issue(story)
     store.add_work_log(WorkLog(sprint_id=current.id, member_id=team[1],
