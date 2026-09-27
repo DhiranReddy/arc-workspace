@@ -3755,6 +3755,34 @@ const knowledge = (tabs) => {
  * Nothing here is generated prose -- the value is that every line is a fact
  * somebody can check.
  */
+/**
+ * Slack's formatting, as Slack shows it: *bold*, _italic_, a line each. Escaped
+ * first, so nothing in a story's title becomes markup.
+ */
+const slackText = (text) =>
+  text
+    .split('\n')
+    .map(
+      (line) =>
+        `<p class="preview-line${line.startsWith('*') ? ' preview-title' : ''}">${html(line)
+          .replace(/\*([^*]+)\*/g, '<b>$1</b>')
+          .replace(/(^|\s)_([^_]+)_/g, '$1<i>$2</i>')}</p>`,
+    )
+    .join('');
+
+/** The working morning `step` days from `day` within the sprint, up to today. */
+export const standupStep = (day, step, sprint) => {
+  const today = localDay();
+  const date = new Date(`${day}T12:00:00`);
+  for (let tries = 0; tries < 14; tries += 1) {
+    date.setDate(date.getDate() + step);
+    const iso = localDay(date);
+    if (iso > today || (sprint.start && iso < sprint.start)) return null;
+    if (date.getDay() % 6) return iso;
+  }
+  return null;
+};
+
 export const standup = () => {
   const report = state.standup;
   const sprint = activeSprint();
@@ -3774,6 +3802,9 @@ export const standup = () => {
     return `${intro('Reading the board…')}<div class="skeleton chart-skeleton"></div>`;
   }
   const slack = state.integrations?.slack_connected;
+  // Whether there is an earlier working morning in the sprint to step back to.
+  const shown = state.standupDay || localDay();
+  const earlier = standupStep(shown, -1, sprint);
   const people = report.people;
   const active = people.filter((row) => !row.quiet).length;
   const count = (key) => people.reduce((sum, row) => sum + row[key].length, 0);
@@ -3804,7 +3835,7 @@ export const standup = () => {
         ${row.noted?.length ? `<span class="standup-label">${icon('edit_note', 16)}From their journal</span><ul class="standup-noted">${list(row.noted)}</ul>` : ''}
       </div>
       <div>
-        <span class="standup-label done">${icon('adjust', 16)}Today’s focus</span>
+        <span class="standup-label done">${icon('adjust', 16)}${state.standupDay ? 'In flight now' : 'Today’s focus'}</span>
         ${row.in_flight.length ? `<ul>${list(row.in_flight)}</ul>` : '<p class="muted-note">Nothing running.</p>'}
       </div>
       <div>
@@ -3824,33 +3855,13 @@ export const standup = () => {
   </article>`;
   };
 
-  const preview = people
-    .map(
-      (row) =>
-        `<p class="preview-who"><b>${html(row.member_name)}</b></p>${row.finished
-          .slice(0, 2)
-          .map(
-            (item) => `<p class="preview-line done">${icon('check_circle', 14)}${html(item)}</p>`,
-          )
-          .join('')}${row.in_flight
-          .slice(0, 2)
-          .map((item) => `<p class="preview-line">${icon('adjust', 14)}${html(item)}</p>`)
-          .join('')}${row.blocked
-          .slice(0, 1)
-          .map(
-            (item) =>
-              `<p class="preview-line risk">${icon('warning', 14)}Blocked: ${html(item.title)}</p>`,
-          )
-          .join('')}`,
-    )
-    .join('');
   const pace = report.days_left
     ? Math.round(report.points_left / Math.max(1, report.days_left))
     : report.points_left;
 
   return `${intro(
     `Facts read off the board, pull requests and work journals, since ${html(report.since)}. ${report.days_left} working ${report.days_left === 1 ? 'day' : 'days'} and ${report.points_left} points left in ${html(sprint.name)}.`,
-    `<span class="filter-pill static">${icon('calendar_today', 18)}Today: ${html(todayName)}</span>${slack ? `<button type="button" class="button dark" id="slack-post">${icon('send', 18)}Post to Slack now</button>` : `<button type="button" class="button" data-view="settings">${icon('forum', 18)}Connect Slack</button>`}`,
+    `<span class="day-nav">${icon('calendar_today', 18)}<b>${state.standupDay ? html(shortDay(state.standupDay)) : `Today: ${html(todayName)}`}</b><button type="button" class="icon-button" id="standup-prev" aria-label="The morning before"${earlier ? '' : ' disabled'}>${icon('chevron_left', 18)}</button><button type="button" class="icon-button" id="standup-next" aria-label="The morning after"${state.standupDay ? '' : ' disabled'}>${icon('chevron_right', 18)}</button></span><button type="button" class="button" data-scroll="slack-preview">${icon('visibility', 18)}Preview Slack</button>${slack ? `<button type="button" class="button dark" id="slack-post">${icon('send', 18)}Broadcast to Slack</button>` : `<button type="button" class="button dark" data-view="settings">${icon('forum', 18)}Connect Slack</button>`}`,
   )}
   <div class="stat-cards">${[
     statCard({
@@ -3898,7 +3909,13 @@ export const standup = () => {
     <div class="stack">
       <section class="card">
         <div class="card-head"><div class="card-title"><i class="tile soft">${icon('tag', 20)}</i><div><h2>Slack broadcast preview</h2><p>${state.project?.standup_post_time ? `Posts at ${html(state.project.standup_post_time)} on weekdays` : 'Posted when you choose'}</p></div></div>${slack ? `<span class="tag mint">Connected</span>` : ''}</div>
-        <div class="slack-preview"><p class="preview-bot"><i class="dot mint"></i><b>AI Auto Scrum</b><small>Today</small></p><p class="preview-title">${icon('bolt', 16)}Daily standup · ${html(sprint.name)}</p><p class="preview-meta">${active} active · ${count('finished')} done yesterday · ${blocked} blocked</p>${preview}</div>
+        <div class="slack-preview" id="slack-preview"><p class="preview-bot"><i class="dot mint"></i><b>AI Auto Scrum</b><small>Today</small></p>${
+          state.slackPreview === undefined || state.slackPreview === null
+            ? '<div class="skeleton line"></div><div class="skeleton line short"></div>'
+            : state.slackPreview.text
+              ? slackText(state.slackPreview.text)
+              : '<p class="preview-meta">Nothing to post: no sprint is running today.</p>'
+        }</div>
         <div class="brief-actions">${slack ? `<button type="button" class="button dark" data-slack-post>${icon('send', 16)}Send now to Slack</button>` : `<button type="button" class="button dark" data-view="settings">${icon('forum', 16)}Connect Slack</button>`}</div>
       </section>
       <section class="card">

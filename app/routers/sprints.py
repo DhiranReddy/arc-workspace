@@ -953,24 +953,34 @@ def get_project_sprint_standup(
     project_id: UUID,
     sprint_id: UUID,
     since: date | None = None,
+    day: date | None = None,
     user: dict[str, str] = Depends(current_user),
 ) -> SprintStandup:
     """Where everyone is, without anyone having to type an update.
 
     Defaults to the previous working day, so a Monday reaches back over the
-    weekend rather than reporting an empty morning.
+    weekend rather than reporting an empty morning. `day` reads an earlier
+    morning of the sprint: what was finished and written up by then. What is in
+    flight is how the board stands now, since the board keeps no history of it.
     """
     project, sprint = require_project_sprint(project_id, sprint_id, user)
+    today = project_today(project)
+    if day is not None:
+        if day > today:
+            raise HTTPException(status_code=400, detail="That morning has not come yet")
+        if day < sprint.start_date:
+            raise HTTPException(status_code=400, detail="That is before the sprint started")
+        today = day
     return build_standup(
         sprint=sprint,
         members=store.get_project_members(project),
         issues=store.get_sprint_issues(sprint_id),
         work_logs=store.get_sprint_work_logs(sprint),
         project_issues=store.get_project_issues(project),
-        today=project_today(project),
+        today=today,
         since=since,
         journal=store.get_project_work_entries(
-            project_id, since or sprint.start_date, project_today(project) + timedelta(days=1)
+            project_id, since or sprint.start_date, today + timedelta(days=1)
         ),
     )
 

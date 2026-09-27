@@ -181,7 +181,7 @@ export const syncProjectFromApi = async () => {
           get(`${path}/issues`),
           get(`${path}/summary`),
           get(`${path}/narrative`),
-          get(`${path}/standup`),
+          get(`${path}/standup${state.standupDay ? `?day=${state.standupDay}` : ''}`),
         ]);
         if (!stillHere()) return;
         state.issues = (issues || [])
@@ -190,6 +190,8 @@ export const syncProjectFromApi = async () => {
         state.summary = summary;
         state.narrative = narrative;
         state.standup = standup;
+        // Read again when the standup is next shown: it may have changed.
+        state.slackPreview = undefined;
       }
       persist();
       announce();

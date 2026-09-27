@@ -29,6 +29,7 @@ import {
   invitationTemplate,
   reviewAsText,
   spark,
+  standupStep,
   timerSeconds,
 } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
@@ -1966,6 +1967,39 @@ const bind = () => {
         }
       }),
   );
+  // Another morning's standup: that day's finished and written, the board now.
+  const loadStandup = async () => {
+    const sprint = activeSprint();
+    state.standup = null;
+    render();
+    try {
+      state.standup = await apiRequest(
+        `/projects/${state.project.id}/sprints/${sprint.id}/standup${state.standupDay ? `?day=${state.standupDay}` : ''}`,
+        {},
+        state.token,
+      );
+    } catch (error) {
+      notify(error.message || 'Could not read that standup.');
+    }
+    render();
+  };
+  document.querySelector('#standup-prev')?.addEventListener('click', () => {
+    state.standupDay = standupStep(state.standupDay || localDay(), -1, activeSprint());
+    loadStandup();
+  });
+  document.querySelector('#standup-next')?.addEventListener('click', () => {
+    const next = standupStep(state.standupDay, 1, activeSprint());
+    state.standupDay = next && next < localDay() ? next : null;
+    loadStandup();
+  });
+  // The words Slack would get, read when the standup is shown.
+  if (state.view === 'standup' && state.slackPreview === undefined && state.project?.id) {
+    state.slackPreview = null;
+    apiRequest(`/projects/${state.project.id}/integrations/slack/standup`, {}, state.token)
+      .then((preview) => (state.slackPreview = preview))
+      .catch(() => (state.slackPreview = { text: '', connected: false }))
+      .finally(() => state.view === 'standup' && render({ keepTyped: true }));
+  }
   document.querySelectorAll('[data-journal-day]').forEach(
     (button) =>
       (button.onclick = () => {

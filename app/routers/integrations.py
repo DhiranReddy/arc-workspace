@@ -8,7 +8,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 
-from ..dependencies import current_user, project_today, require_project_lead
+from ..dependencies import (
+    current_user,
+    project_today,
+    require_project_lead,
+    require_project_member,
+)
 from ..importer import read_csv
 from ..models import (
     GitHubConnection,
@@ -68,6 +73,19 @@ def disconnect_slack(
     integrations.slack_webhook_url = None
     store.save_integrations(integrations)
     return _status(project_id)
+
+
+@router.get("/projects/{project_id}/integrations/slack/standup")
+def preview_standup(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> dict[str, str | bool]:
+    """Today's standup as it would be posted to Slack, word for word, whether or
+    not Slack is connected yet."""
+    project = require_project_member(project_id, user)
+    return {
+        "text": standup_text(project, project_today(project)) or "",
+        "connected": bool(store.get_integrations(project_id).slack_webhook_url),
+    }
 
 
 @router.post("/projects/{project_id}/integrations/slack/standup", status_code=204)

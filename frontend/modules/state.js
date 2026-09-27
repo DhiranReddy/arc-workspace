@@ -30,6 +30,10 @@ export const state = {
   backlogLimit: BACKLOG_PAGE,
   // Which page of the backlog table is showing.
   backlogPage: 0,
+  // The morning the standup shows, or null for today.
+  standupDay: null,
+  // Today's standup as Slack would get it: undefined until read, null while reading.
+  slackPreview: undefined,
   // Your stories finished this past week, from any sprint -- for journal
   // suggestions, which the running sprint alone misses right after a close.
   recentlyFinished: storage('recentlyFinished', []),

@@ -58,7 +58,7 @@ def build_standup(
             sum(
                 log.hours_worked
                 for log in work_logs
-                if log.member_id == member_id and _as_date(log.logged_at) >= since
+                if log.member_id == member_id and since <= _as_date(log.logged_at) <= today
             ),
             1,
         )
@@ -71,7 +71,7 @@ def build_standup(
             for issue in mine
             if issue.status is WorkStatus.DONE
             and issue.completed_on
-            and issue.completed_on >= since
+            and since <= issue.completed_on <= today
         ]
         in_flight = [
             issue.title for issue in mine if issue.status is WorkStatus.IN_PROGRESS
@@ -86,7 +86,7 @@ def build_standup(
         noted = [
             entry.text
             for entry in sorted(journal, key=lambda entry: (entry.day, entry.created_at))
-            if entry.member_id == member.id and entry.shared and entry.day >= since
+            if entry.member_id == member.id and entry.shared and since <= entry.day <= today
         ]
         people.append(
             PersonStandup(
