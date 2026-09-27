@@ -5772,3 +5772,320 @@ svg text {
 .forecast-range .likely small {
   opacity: 1;
 }
+
+/* The story panel and the create sheet ----------------------------------- */
+
+.drawer {
+  top: 0;
+  z-index: 70;
+  gap: 14px;
+  width: min(480px, 100%);
+  padding: 28px;
+  border: 0;
+  border-radius: 24px 0 0 24px;
+  background: var(--surface);
+  box-shadow: -24px 0 48px -12px rgb(15 23 42 / 18%);
+}
+.drawer-head .pill {
+  text-transform: capitalize;
+}
+.drawer label {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.drawer .drawer-title input {
+  font-size: 16px;
+  font-weight: 600;
+}
+.drawer .field-label {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.drawer-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+.modal-backdrop {
+  background: rgb(11 28 48 / 35%);
+  backdrop-filter: blur(4px);
+}
+.modal-backdrop.sheet {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0;
+}
+.sheet .modal {
+  display: flex;
+  flex-direction: column;
+  width: min(690px, 100%);
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  animation: drawer-in 180ms ease-out;
+}
+.sheet-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px 28px 20px;
+  border-bottom: 1px solid var(--surface-3);
+}
+.sheet-head .tile {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.sheet-head > div {
+  flex: 1;
+}
+.sheet .sheet-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 20px;
+}
+.sheet-head .tag {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.sheet .sheet-head p {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.sheet #modal-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+}
+.sheet-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px 28px;
+  overflow-y: auto;
+}
+.sheet .modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 0;
+  padding: 16px 28px;
+  border-top: 1px solid var(--surface-3);
+  background: var(--surface);
+}
+.sheet .modal-actions .close {
+  margin-inline-end: auto;
+}
+.sheet .modal-actions .button.dark {
+  height: 44px;
+  padding: 0 24px;
+}
+.sheet-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pill-field {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px !important;
+  padding: 0 4px 0 14px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.pill-field span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.modal .pill-field select {
+  min-height: 36px;
+  padding: 0 28px 0 4px;
+  border: 0;
+  background-color: transparent;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pill-field.type {
+  background: color-mix(in srgb, var(--mint) 35%, var(--surface));
+  color: var(--mint-text);
+}
+.modal label.caps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.modal label.caps input,
+.modal label.caps textarea {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.modal label.caps input[name='title'] {
+  font-size: 15px;
+  font-weight: 600;
+}
+.copilot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #0f4e34, #0b3a27);
+  color: #fff;
+  box-shadow: var(--shadow-hero);
+}
+.copilot-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #a7f3d0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.copilot-head .dot {
+  background: #34d399;
+}
+.copilot-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.copilot-main p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+.copilot-main strong {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+}
+.copilot-main span {
+  color: #a7f3d0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.copilot .ai-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #0a5c36;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.copilot .ai-inline .spark {
+  color: #0a5c36;
+}
+.copilot .ai-note {
+  margin: 0;
+  color: rgb(255 255 255 / 80%);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.copilot-points {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+.copilot-points > span {
+  color: #a7f3d0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.copilot-points > div {
+  display: flex;
+  gap: 6px;
+}
+.point-pick {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 25%);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.point-pick.active {
+  border-color: #34d399;
+  background: #fff;
+  color: #0a5c36;
+}
+.copilot-points input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  .point-pick {
+    width: 28px;
+    height: 28px;
+  }
+}
+.sheet-body > * {
+  flex-shrink: 0;
+}
+.work-lines .load b {
+  overflow: visible;
+  white-space: nowrap;
+}

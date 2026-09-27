@@ -22,6 +22,7 @@ import {
   boardColumns,
   columnOf,
   filtered,
+  icon,
   mentionPicks,
   authTemplate,
   invitationTemplate,
@@ -684,17 +685,37 @@ const MODALS = {
   },
   issue: {
     eyebrow: 'Sprint planning',
-    title: 'Add a story',
+    title: 'Create new story',
+    tag: 'AI copilot',
+    sheet: true,
     blurb: 'Describe the work. Leave points and owner empty and the planner will propose them.',
     submit: 'Add story',
+    // Where it will land, said on the button that sends it there.
+    submitLabel: (options = {}) =>
+      options.backlog || !state.sprints.length
+        ? 'Add to the backlog'
+        : `Create story &amp; add to ${html(activeSprint().name)}`,
     fields: () => `
-      <label>Title<input name="title" required placeholder="Rebuild the checkout form" /></label>
-      <div class="ai-inline-row"><button type="button" class="ai-inline" id="write-story">${spark(13)}Write the rest from the title</button><span class="ai-note" id="write-note" role="status"></span></div>
-      <label>Description<textarea name="description" rows="6" placeholder="What needs to happen, and anything that makes it tricky."></textarea></label>
-      <label>Checklist<textarea name="checklist" rows="3" placeholder="One item per line: what has to be true for it to be done"></textarea></label>
-      <label>Type<select name="issue_type"><option value="story">Story</option><option value="feature">Feature</option><option value="task">Task</option><option value="bug">Bug</option></select></label>
-      <label>Story points<input name="story_points" type="number" min="0" value="0" /></label>
-      <label>Assignee<select name="assignee_id"><option value="">Let the planner decide</option>${people()}</select></label>`,
+      <div class="sheet-row">
+        <label class="pill-field">${icon('person', 18)}<span class="sr-only">Assignee</span><select name="assignee_id" aria-label="Assignee"><option value="">Let the planner decide</option>${people()}</select></label>
+        <label class="pill-field type"><span>Issue type:</span><select name="issue_type" aria-label="Type"><option value="story">User story</option><option value="feature">Feature</option><option value="task">Task</option><option value="bug">Bug</option></select></label>
+      </div>
+      <label class="caps">Story title<input name="title" required placeholder="Rebuild the checkout form" /></label>
+      <section class="copilot">
+        <p class="copilot-head"><i class="dot"></i>AI estimation &amp; complexity copilot</p>
+        <div class="copilot-main"><p><strong id="points-shown">–</strong><span>Story points</span></p><button type="button" class="ai-inline" id="write-story">${spark(13)}Write the rest from the title</button></div>
+        <p class="ai-note" id="write-note" role="status">Type the title, and the model drafts the description, the acceptance criteria and an estimate from it.</p>
+        <div class="copilot-points"><span>Points</span><div role="group" aria-label="Story points">${[
+          0, 1, 2, 3, 5, 8, 13,
+        ]
+          .map(
+            (points) =>
+              `<button type="button" class="point-pick${points ? '' : ' active'}" data-points="${points}" aria-label="${points ? `${points} points` : 'No estimate'}">${points || '?'}</button>`,
+          )
+          .join('')}</div><input name="story_points" type="hidden" value="0" /></div>
+      </section>
+      <label class="caps">Story description &amp; technical scope<textarea name="description" rows="5" placeholder="What needs to happen, and anything that makes it tricky."></textarea></label>
+      <label class="caps">Acceptance criteria<textarea name="checklist" rows="4" placeholder="One item per line: what has to be true for it to be done"></textarea></label>`,
     run: async (data, options = {}) => {
       const sprint = activeSprint();
       await apiRequest(
@@ -731,6 +752,24 @@ const MODALS = {
       // form.elements, not the form itself: fields.title is the form's own title
       // attribute, so writing to it left the title field untouched.
       const fields = document.querySelector('#modal-form').elements;
+      // The pills and the figure follow the points field, whoever set it.
+      const shown = document.querySelector('#points-shown');
+      const showPoints = () => {
+        const points = Number(fields.story_points.value) || 0;
+        shown.textContent = points || '–';
+        document
+          .querySelectorAll('.point-pick')
+          .forEach((pick) =>
+            pick.classList.toggle('active', Number(pick.dataset.points) === points),
+          );
+      };
+      document.querySelectorAll('.point-pick').forEach(
+        (pick) =>
+          (pick.onclick = () => {
+            fields.story_points.value = pick.dataset.points;
+            showPoints();
+          }),
+      );
       button.onclick = async () => {
         const idea = fields.title.value.trim();
         if (!idea) {
@@ -754,6 +793,7 @@ const MODALS = {
           // Acceptance criteria become the checklist, ticked off as they are met.
           fields.checklist.value = draft.acceptance.join('\n');
           if (draft.story_points) fields.story_points.value = draft.story_points;
+          showPoints();
           fields.issue_type.value = draft.issue_type;
           note.textContent = `Written by ${draft.generated_by}. Change anything before adding it.`;
         } catch (error) {
@@ -969,11 +1009,15 @@ const modal = (type, options = {}) => {
   if (!spec) return;
   document.body.insertAdjacentHTML(
     'beforeend',
-    `<div class="modal-backdrop" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-label="${spec.title}"><p class="eyebrow">${spec.eyebrow}</p><h2>${spec.title}</h2><p>${spec.blurb}</p><form class="form-grid" id="modal-form">${spec.fields(options)}<p class="modal-error" id="modal-error"></p><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submit}</button></div></form></div></div>`,
+    spec.sheet
+      ? // A side sheet: a header, the form scrolling under it, and its actions pinned below.
+        `<div class="modal-backdrop sheet" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-label="${spec.title}"><div class="sheet-head"><i class="tile mint">${icon('add', 20)}</i><div><h2>${spec.title}${spec.tag ? `<span class="tag mint">${spec.tag}</span>` : ''}</h2><p>${html(state.project?.name || '')}${state.sprints.length && !options.backlog ? ` · ${html(activeSprint().name)}` : ' · Backlog'}</p></div><button type="button" class="icon-button" id="close-sheet" aria-label="Close">${icon('close', 20)}</button></div><form class="form-grid" id="modal-form"><div class="sheet-body">${spec.fields(options)}<p class="modal-error" id="modal-error"></p></div><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submitLabel?.(options) || spec.submit}</button></div></form></div></div>`
+      : `<div class="modal-backdrop" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-label="${spec.title}"><p class="eyebrow">${spec.eyebrow}</p><h2>${spec.title}</h2><p>${spec.blurb}</p><form class="form-grid" id="modal-form">${spec.fields(options)}<p class="modal-error" id="modal-error"></p><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submit}</button></div></form></div></div>`,
   );
   const backdrop = document.querySelector('#modal');
   const close = () => backdrop.remove();
   document.querySelector('#close-modal').onclick = close;
+  document.querySelector('#close-sheet')?.addEventListener('click', close);
   backdrop.onclick = (event) => {
     if (event.target === backdrop) close();
   };
@@ -1002,7 +1046,7 @@ const modal = (type, options = {}) => {
     } catch (failure) {
       error.textContent = failure.message || 'That did not save. Try again.';
       button.disabled = false;
-      button.innerHTML = `${spec.submit}`;
+      button.innerHTML = spec.submitLabel?.(options) || spec.submit;
     }
   };
 };

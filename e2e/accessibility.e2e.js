@@ -69,7 +69,7 @@ for (const scheme of ['light', 'dark']) {
       expect(found).toEqual({});
     });
 
-    test('a story’s panel and the assistant', async ({ page, request }) => {
+    test('a story’s panel, the new-story sheet and the assistant', async ({ page, request }) => {
       const ada = await person(request);
       const project = await withDemo(request, ada);
       await open(page, ada, project, 'work');
@@ -77,6 +77,10 @@ for (const scheme of ['light', 'dark']) {
       await expect(page.locator('#issue-drawer')).toBeVisible();
       expect(await problems(page)).toEqual([]);
       await page.locator('#close-issue').click();
+      await page.locator('#new-issue').click();
+      await expect(page.locator('.sheet .modal')).toBeVisible();
+      expect(await problems(page)).toEqual([]);
+      await page.locator('#close-sheet').click();
       await page.locator('#ask-open').click();
       await expect(page.locator('#assistant')).toBeVisible();
       expect(await problems(page)).toEqual([]);

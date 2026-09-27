@@ -828,10 +828,11 @@
 }
 
 /* An open drawer takes a column's worth of width, so the board makes room for
-   it rather than hiding behind it. */
-@media (min-width: 1200px) {
+   it rather than hiding behind it -- on a screen wide enough to spare it.
+   Narrower, the board would be squeezed to nothing, so the drawer floats over it. */
+@media (min-width: 1680px) {
   .app.has-drawer .content {
-    padding-right: calc(min(420px, 100%) + var(--s5));
+    padding-right: calc(480px + var(--s5));
   }
 }
 
