@@ -1705,9 +1705,12 @@ const bind = () => {
   document.querySelector('#slack-disconnect')?.addEventListener('click', async () => {
     if (await slack('DELETE')) notify('Slack disconnected.');
   });
-  document.querySelector('#slack-post')?.addEventListener('click', async () => {
-    if (await slack('POST', '/standup')) notify('Today’s standup is in Slack.');
-  });
+  document.querySelectorAll('#slack-post, [data-slack-post]').forEach(
+    (button) =>
+      (button.onclick = async () => {
+        if (await slack('POST', '/standup')) notify('Today’s standup is in Slack.');
+      }),
+  );
   document.querySelectorAll('[data-role-member]').forEach(
     (select) =>
       (select.onchange = async () => {
@@ -1790,6 +1793,17 @@ const bind = () => {
   };
   const currentMember = () =>
     document.querySelector('#review-member')?.value || state.reviewMember || state.user.id;
+  // From the team's review, straight to one person's.
+  document.querySelectorAll('[data-review-person]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        const select = document.querySelector('#review-member');
+        if (!select) return;
+        select.value = button.dataset.reviewPerson;
+        select.dispatchEvent(new Event('change'));
+        document.querySelector('#write-review')?.click();
+      }),
+  );
   document.querySelectorAll('[data-memory-tab]').forEach(
     (button) =>
       (button.onclick = () => {
@@ -2061,6 +2075,11 @@ const bind = () => {
     }
   });
   document.querySelector('#remember')?.addEventListener('click', () => modal('memory'));
+  document.querySelector('#memory-notes-focus')?.addEventListener('click', () => {
+    const box = document.querySelector('#memory-notes-text');
+    box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    box?.focus();
+  });
   document.querySelector('#memory-ask-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const question = document.querySelector('#memory-question').value.trim();

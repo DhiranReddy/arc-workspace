@@ -2781,61 +2781,87 @@ const journal = (tabs) => {
   </div>`;
 };
 
+/** A small half-circle gauge, shared by the review and journal cards. */
+const halfGauge = (share, label, parts = null) => {
+  const r = 100;
+  const length = Math.PI * r;
+  const path = `M 20 120 A ${r} ${r} 0 0 1 220 120`;
+  const arcs = (parts || [[share, 'done']]).reduce(
+    (out, [part, kind]) => ({
+      from: out.from + part,
+      html:
+        out.html +
+        (part
+          ? `<path class="${kind}" d="${path}" pathLength="${length}" stroke-dasharray="${Math.max(0, (part / 100) * length - 4)} ${length}" stroke-dashoffset="${-(out.from / 100) * length}" />`
+          : ''),
+    }),
+    { from: 0, html: '' },
+  ).html;
+  return `<div class="gauge"><svg viewBox="0 0 240 132" role="img" aria-label="${share}% ${html(label)}"><path class="track" d="${path}" />${arcs}</svg><p><strong>${share}%</strong><span>${label}</span></p></div>`;
+};
+
 /** The whole team's period: totals, sprints, remarks, and everyone's counts. */
 const teamReview = (review) => {
-  const tile = (value, label, note) =>
-    `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
   const delivered = review.sprints.reduce((sum, sprint) => sum + sprint.delivered, 0);
   const committed = review.sprints.reduce((sum, sprint) => sum + sprint.committed, 0);
   const written = review.generated_by !== 'rules';
-  return `<div class="stats">${[
-    tile(review.stories_completed, 'Stories finished', `${review.points_completed} points`),
-    tile(
-      review.sprints.length,
-      review.sprints.length === 1 ? 'Sprint ended' : 'Sprints ended',
-      committed ? `${delivered} of ${committed} points delivered` : 'none in this period',
-    ),
-    tile(`${review.hours_logged}h`, 'Hours logged', 'against sprints'),
-    tile(review.people.length, 'People', 'counted below, never ranked'),
+  const days = review.people.reduce((sum, person) => sum + person.days_logged, 0);
+  const possible = review.people.reduce((sum, person) => sum + person.working_days, 0);
+  const continuity = possible ? Math.round((days / possible) * 100) : 0;
+  const roster = review.people
+    .map((person) => {
+      const member = state.members.find((item) => item.id === person.member_id);
+      const share = person.working_days
+        ? Math.round((person.days_logged / person.working_days) * 100)
+        : 0;
+      return `<article class="card roster-card">
+        <div class="standup-who"><i class="avatar large" style="--hue:${member ? (state.members.indexOf(member) * 83) % 360 : 150}">${initials(person.member_name)}</i><div><p><strong>${html(person.member_name)}</strong>${member?.role ? `<span class="tag">${html(member.role)}</span>` : ''}</p><small>${person.leave_days} ${person.leave_days === 1 ? 'day' : 'days'} of leave · ${person.hours_logged}h logged</small></div>${member ? `<button type="button" class="pill-button" data-review-person="${member.id}">Open review${icon('arrow_forward', 16)}</button>` : ''}</div>
+        <div class="roster-stats"><div><span>Stories delivered</span><b>${person.stories_completed} <small>(${person.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i style="width:${share}%"></i></span><b>${share}%</b></p></div><div><span>Journal entries</span><b>${person.entries_logged}</b></div></div>
+      </article>`;
+    })
+    .join('');
+  return `<div class="stat-cards">${[
+    statCard({
+      title: 'Stories finished',
+      value: review.stories_completed,
+      unit: 'stories',
+      chip: `${review.points_completed} points`,
+      hero: true,
+    }),
+    statCard({
+      title: review.sprints.length === 1 ? 'Sprint ended' : 'Sprints ended',
+      value: review.sprints.length,
+      note: committed ? `${delivered} of ${committed} points delivered` : 'none in this period',
+    }),
+    statCard({
+      title: 'Journal continuity',
+      value: `${continuity}%`,
+      chip: `${icon('verified', 14)}${days} / ${possible} days`,
+      note: 'Days written',
+    }),
+    statCard({
+      title: 'Hours logged',
+      value: review.hours_logged,
+      unit: 'h',
+      note: `${review.people.length} people, counted never ranked`,
+    }),
   ].join('')}</div>
-  <section class="panel review-panel">
-    <p class="eyebrow">Whole team · ${html(review.period)} · ${html(review.start)} to ${html(review.end)}</p>
-    <h2>Summary</h2>
-    <p>${html(review.summary)}</p>
-    ${
-      written
-        ? `<div class="review-columns">
-        <div><h3>Delivery</h3><p>${html(review.delivery)}</p></div>
-        <div><h3>Working together</h3><p>${html(review.collaboration)}</p></div>
-      </div>
-      ${review.highlights.length ? `<h3>Highlights</h3><ul class="review-highlights">${review.highlights.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}`
-        : ''
-    }
-    <div class="plan-actions">
-      <button class="button" id="copy-review">Copy as text</button>
-      <span class="spacer">${
-        written
-          ? `Written by ${html(review.generated_by)} from every journal, story and sprint in the period.`
-          : 'Written remarks need a model to be configured. Everything counted is below.'
-      }</span>
+  <div class="split-grid">
+    <div class="stack">
+      <div class="section-head"><h2>Team roster reviews</h2><p>Individual records for ${html(review.period)}, ${html(review.start)} to ${html(review.end)}</p></div>
+      ${roster}
     </div>
-  </section>
-  ${
-    review.sprints.length
-      ? `<div class="section-title" style="margin-top:var(--s6)"><h2>Sprints that ended</h2></div><ul class="review-record">${review.sprints.map((sprint) => `<li>${html(sprint.name)}: ${sprint.delivered} of ${sprint.committed} points</li>`).join('')}</ul>`
-      : ''
-  }
-  <div class="section-title" style="margin-top:var(--s6)"><h2>Everyone’s record</h2></div>
-  <div class="table-scroll"><table class="review-table">
-    <thead><tr><th>Person</th><th>Journal entries</th><th>Days written</th><th>Leave</th><th>Stories</th><th>Points</th><th>Hours</th></tr></thead>
-    <tbody>${review.people
-      .map(
-        (person) =>
-          `<tr><td>${html(person.member_name)}</td><td>${person.entries_logged}</td><td>${person.days_logged} of ${person.working_days}</td><td>${person.leave_days}</td><td>${person.stories_completed}</td><td>${person.points_completed}</td><td>${person.hours_logged}</td></tr>`,
-      )
-      .join('')}</tbody>
-  </table></div>
-  <p class="muted-note">In the order people joined. Open someone’s own review for what they did.</p>`;
+    <div class="stack">
+      <section class="card panel review-panel">
+        <div class="card-head"><div class="card-title"><i class="tile soft">${icon('hub', 20)}</i><div><h2>Team delivery &amp; growth synthesis</h2><p>${written ? `Written by ${html(review.generated_by)}` : 'Counted from the record'}</p></div></div></div>
+        <p class="review-summary">${html(review.summary)}</p>
+        ${written ? `<div class="synthesis"><div><h3>${icon('rocket_launch', 18)}Delivery</h3><p>${html(review.delivery)}</p></div><div><h3>${icon('handshake', 18)}Working together</h3><p>${html(review.collaboration)}</p></div></div>${review.highlights.length ? `<h3>Highlights</h3><ul class="review-highlights">${review.highlights.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}` : ''}
+        ${review.sprints.length ? `<ul class="review-record">${review.sprints.map((sprint) => `<li>${html(sprint.name)}: ${sprint.delivered} of ${sprint.committed} points</li>`).join('')}</ul>` : ''}
+        <div class="brief-actions"><button class="button" id="copy-review">${icon('content_copy', 16)}Copy as text</button></div>
+        <p class="rule-note">${icon('info', 18)}${written ? 'Check it against the record before relying on it.' : 'Written remarks need a model to be configured. Everything counted is here.'} People are counted, never ranked against each other.</p>
+      </section>
+    </div>
+  </div>`;
 };
 
 /**
@@ -2850,37 +2876,37 @@ const reviews = (tabs) => {
   const period = state.reviewPeriod || groups[0][1][1][0];
   const member = state.reviewMember || state.user?.id;
   const review = state.review;
-  const controls = `<div class="board-tools review-tools">
-    ${
-      lead
-        ? `<label>Person<select id="review-member"><option value="team"${member === 'team' ? ' selected' : ''}>Whole team</option>${state.members
-            .map(
-              (person) =>
-                `<option value="${person.id}"${person.id === member ? ' selected' : ''}>${html(person.name)}</option>`,
-            )
-            .join('')}</select></label>`
-        : ''
-    }
-    <label>Period<select id="review-period">${groups
-      .map(
-        ([label, options]) =>
-          `<optgroup label="${label}">${options
-            .map(
-              ([value, name]) =>
-                `<option value="${value}"${value === period ? ' selected' : ''}>${name}</option>`,
-            )
-            .join('')}</optgroup>`,
-      )
-      .join('')}</select></label>
-    <button class="button dark" id="write-review"${state.reviewing ? ' disabled' : ''}>${state.reviewing ? 'Reading the record…' : 'Write review'}</button>
-  </div>`;
+  const controls = `${
+    lead
+      ? `<label class="filter-pill">${icon('person_search', 18)}<span class="sr-only">Person</span><select id="review-member" aria-label="Person"><option value="team"${member === 'team' ? ' selected' : ''}>Whole team</option>${state.members
+          .map(
+            (person) =>
+              `<option value="${person.id}"${person.id === member ? ' selected' : ''}>${html(person.name)}</option>`,
+          )
+          .join('')}</select></label>`
+      : ''
+  }<label class="filter-pill">${icon('calendar_today', 18)}<span class="sr-only">Period</span><select id="review-period" aria-label="Period">${groups
+    .map(
+      ([label, options]) =>
+        `<optgroup label="${label}">${options
+          .map(
+            ([value, name]) =>
+              `<option value="${value}"${value === period ? ' selected' : ''}>${name}</option>`,
+          )
+          .join('')}</optgroup>`,
+    )
+    .join(
+      '',
+    )}</select></label><button class="button dark" id="write-review"${state.reviewing ? ' disabled' : ''}>${icon('auto_awesome', 18)}${state.reviewing ? 'Reading the record…' : 'Write review'}</button>`;
 
   const intro = head(
-    'Work memory',
+    '1-on-1 Reviews',
     'Reviews',
     lead
-      ? 'A quarter, half or year of anyone’s work, for a one-to-one. Written from their journal, the stories they finished, their hours and their leave.'
+      ? 'A quarter, half or year of anyone’s work, for a one-to-one: written from their journal, the stories they finished, their hours and their leave.'
       : 'A quarter, half or year of your work, for your one-to-one. Only you and the project lead can open it.',
+    controls,
+    { eyebrow: 'Engineering leadership · Work journal synthesis' },
   );
   const person = member !== 'team';
   const me = member === state.user?.id;
@@ -2888,10 +2914,10 @@ const reviews = (tabs) => {
     groups.flatMap(([, options]) => options).find(([key]) => key === value)?.[1] || value;
   const goals = state.goals.filter((goal) => goal.period === period);
   const goalsPanel = person
-    ? `<section class="panel goals-panel">
-      <div class="panel-head"><div><h2>Goals for ${html(periodName(period).replace(/ \((so far|next)\)$/, ''))}</h2><p>${me ? 'What you mean to do this period.' : 'What they mean to do this period.'} Reviews report what the record shows against each one.</p></div></div>
-      ${goals.length ? `<ul class="goal-list">${goals.map((goal) => `<li><span>${html(goal.text)}</span><button class="link-danger" data-drop-goal="${goal.id}" aria-label="Remove goal: ${html(goal.text)}">Remove</button></li>`).join('')}</ul>` : '<p class="muted-note">No goals set for this period.</p>'}
-      <form id="goal-form" class="memory-ask-form"><input id="goal-text" maxlength="280" autocomplete="off" aria-label="New goal" placeholder="Own the billing service end to end" /><button class="button" type="submit">Add goal</button></form>
+    ? `<section class="card goals-panel">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('flag', 20)}</i><div><h2>Goals for ${html(periodName(period).replace(/ \((so far|next)\)$/, ''))}</h2><p>${me ? 'What you mean to do this period.' : 'What they mean to do this period.'} Reviews report against each one.</p></div></div></div>
+      ${goals.length ? `<ul class="goal-list">${goals.map((goal) => `<li>${icon('star', 18)}<span>${html(goal.text)}</span><button class="icon-button danger" data-drop-goal="${goal.id}" aria-label="Remove goal: ${html(goal.text)}">${icon('close', 16)}</button></li>`).join('')}</ul>` : '<p class="muted-note">No goals set for this period.</p>'}
+      <form id="goal-form" class="memory-ask-form"><input id="goal-text" maxlength="280" autocomplete="off" aria-label="New goal" placeholder="Own the billing service end to end" /><button class="button" type="submit">${icon('add', 16)}Add goal</button></form>
     </section>`
     : '';
   const past =
@@ -2903,33 +2929,58 @@ const reviews = (tabs) => {
           )
           .join('')}</div>`
       : '';
+  const who = person ? state.members.find((item) => item.id === member) || state.user : null;
   if (!review) {
-    return `${intro}${tabs}${controls}${past}${goalsPanel}<div class="chart-empty">Pick a period and write the review. Nothing is judged from the numbers alone.</div>`;
+    return `${intro}${tabs}
+    <div class="stat-cards">${[
+      statCard({
+        title: 'Saved reviews',
+        value: state.savedReviews.length,
+        unit: person ? `for ${html((who?.name || '').split(' ')[0])}` : '',
+        note: 'Kept for the one-to-one',
+        hero: true,
+      }),
+      statCard({ title: 'Goals this period', value: goals.length, note: html(periodName(period)) }),
+      statCard({
+        title: 'Journal continuity',
+        value: `${Math.min(100, Math.round((new Set(state.journal.map((entry) => entry.day)).size / 21) * 100))}%`,
+        note: 'Your last 30 days',
+      }),
+      statCard({
+        title: 'Synthesis engine',
+        value:
+          state.narrative?.generated_by && state.narrative.generated_by !== 'rules'
+            ? html(state.narrative.generated_by)
+            : 'Rules',
+        note: 'Writes the remarks',
+        small: true,
+        view: 'settings',
+      }),
+    ].join('')}</div>
+    <div class="split-grid"><div class="stack">${past}<div class="chart-empty">${icon('history_edu', 28)}<span>Pick a period and write the review. Nothing is judged from the numbers alone.</span></div></div><div class="stack">${goalsPanel}</div></div>`;
   }
-  if (review.people) return `${intro}${tabs}${controls}${teamReview(review)}`;
+  if (review.people) return `${intro}${tabs}${teamReview(review)}`;
   const saved = state.savedReviews.find((item) => item.period === review.period);
   const leadWrites = isLead() && !me;
   const notes = saved
-    ? `<section class="panel review-notes">
-      <p class="eyebrow">Saved ${html(new Date(saved.saved_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))} for the one-to-one</p>
-      <div class="review-columns">
+    ? `<section class="card review-notes">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('lock', 20)}</i><div><h2>Private lead &amp; member notes</h2><p>Saved ${html(new Date(saved.saved_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))} for the one-to-one</p></div></div></div>
+      <div class="note-fields">
         <div><h3>Self-review</h3>${
           me
-            ? `<textarea id="self-review" rows="5" maxlength="4000" placeholder="How the period went for you, in your words.">${html(saved.self_review)}</textarea>`
+            ? `<textarea id="self-review" rows="4" maxlength="4000" placeholder="How the period went for you, in your words.">${html(saved.self_review)}</textarea>`
             : `<p>${html(saved.self_review) || '<span class="muted-note">Not written yet.</span>'}</p>`
         }</div>
         <div><h3>Lead’s comment</h3>${
           leadWrites
-            ? `<textarea id="lead-comment" rows="5" maxlength="4000" placeholder="What you want to say about this period.">${html(saved.lead_comment)}</textarea>`
+            ? `<textarea id="lead-comment" rows="4" maxlength="4000" placeholder="What you want to say about this period.">${html(saved.lead_comment)}</textarea>`
             : `<p>${html(saved.lead_comment) || '<span class="muted-note">Not written yet.</span>'}</p>`
         }</div>
       </div>
-      ${me || leadWrites ? '<div class="plan-actions"><button class="button dark" id="save-review-notes">Save notes</button></div>' : ''}
+      ${me || leadWrites ? `<div class="brief-actions"><button class="button dark" id="save-review-notes">${icon('save', 16)}Save notes</button></div>` : ''}
     </section>`
     : '';
 
-  const tile = (value, label, note) =>
-    `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
   const months = [];
   for (const entry of review.entries) {
     const month = entry.day.slice(0, 7);
@@ -2938,66 +2989,95 @@ const reviews = (tabs) => {
     else months.push({ month, entries: [entry] });
   }
   const written = review.generated_by !== 'rules';
+  const consistency = review.working_days
+    ? Math.round((review.days_logged / review.working_days) * 100)
+    : 0;
+  const hue = who ? (state.members.indexOf(who) * 83) % 360 : 150;
+  const points = [
+    ...review.highlights,
+    ...review.completed_titles.map((title) => `Finished: ${title}`),
+  ].slice(0, 3);
 
-  return `${intro}${tabs}${controls}${past}
-  <div class="stats">${[
-    tile(
-      review.entries_logged,
-      'Journal entries',
-      `on ${review.days_logged} of ${review.working_days} working days`,
-    ),
-    tile(review.stories_completed, 'Stories finished', `${review.points_completed} points`),
-    tile(`${review.hours_logged}h`, 'Hours logged', 'against sprints'),
-    tile(review.leave_days, 'Days of leave', 'not counted as gaps'),
+  return `${intro}${tabs}${past}
+  <div class="stat-cards">${[
+    statCard({
+      title: 'Journal entries',
+      value: review.entries_logged,
+      chip: `${icon('check_circle', 14)}${consistency}% of days`,
+      note: `on ${review.days_logged} of ${review.working_days} working days`,
+      hero: true,
+    }),
+    statCard({
+      title: 'Stories finished',
+      value: review.stories_completed,
+      note: `${review.points_completed} points`,
+    }),
+    statCard({
+      title: 'Hours logged',
+      value: review.hours_logged,
+      unit: 'h',
+      note: 'against sprints',
+    }),
+    statCard({ title: 'Days of leave', value: review.leave_days, note: 'not counted as gaps' }),
   ].join('')}</div>
-  <section class="panel review-panel">
-    <p class="eyebrow">${html(review.member_name)} · ${html(review.period)} · ${html(review.start)} to ${html(review.end)}</p>
-    <h2>Summary</h2>
-    <p>${html(review.summary)}</p>
-    ${
-      written
-        ? `<div class="review-columns">
-        <div><h3>As a developer</h3><p>${html(review.developer)}</p></div>
-        <div><h3>As a team player</h3><p>${html(review.team_player)}</p></div>
-      </div>
-      ${review.highlights.length ? `<h3>Highlights</h3><ul class="review-highlights">${review.highlights.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}`
-        : ''
-    }
-    ${
-      review.goals?.length
-        ? `<h3>Against the goals</h3><ul class="review-highlights">${review.goals.map((goal) => `<li>${html(goal.text)}</li>`).join('')}</ul>${review.against_goals ? `<p>${html(review.against_goals)}</p>` : ''}`
-        : ''
-    }
-    <div class="plan-actions">
-      <button class="button dark" id="save-review">${saved ? 'Update the saved review' : 'Save for the one-to-one'}</button>
-      <button class="button" id="copy-review">Copy as text</button>
-      <span class="spacer">${
-        written
-          ? `Written by ${html(review.generated_by)} from the record below. Check it against the record before relying on it.`
-          : 'Written remarks need a model to be configured. Everything counted and recorded is below.'
-      }</span>
+  <div class="split-grid">
+    <div class="stack">
+      <section class="card panel review-panel">
+        <div class="standup-who"><i class="avatar large" style="--hue:${hue}">${initials(review.member_name)}</i><div><p><strong>${html(review.member_name)}</strong><span class="tag">${html(review.period)}</span></p><small>${html(review.start)} to ${html(review.end)}</small></div><span class="tag ${saved ? 'mint' : ''}">${saved ? `${icon('check', 14)}Review saved` : 'Draft'}</span></div>
+        <div class="roster-stats"><div><span>Stories delivered</span><b>${review.stories_completed} <small>(${review.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i style="width:${consistency}%"></i></span><b>${consistency}%</b></p></div><div><span>Synthesis status</span><b class="status">${icon(written ? 'verified' : 'fact_check', 18)}${written ? 'Written' : 'Counted'}</b></div></div>
+        <h3>Summary</h3>
+        <p class="review-summary">${html(review.summary)}</p>
+        ${
+          written
+            ? `<div class="synthesis"><div><h3>${icon('code_blocks', 18)}As a developer</h3><p>${html(review.developer)}</p></div><div><h3>${icon('handshake', 18)}As a team player</h3><p>${html(review.team_player)}</p></div></div>
+          ${review.highlights.length ? `<h3>Highlights</h3><ul class="review-highlights">${review.highlights.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}`
+            : ''
+        }
+        ${
+          review.goals?.length
+            ? `<h3>Against the goals</h3><ul class="review-highlights">${review.goals.map((goal) => `<li>${html(goal.text)}</li>`).join('')}</ul>${review.against_goals ? `<p>${html(review.against_goals)}</p>` : ''}`
+            : ''
+        }
+        <div class="brief-actions">
+          <button class="button dark" id="save-review">${icon('save', 16)}${saved ? 'Update the saved review' : 'Save for the one-to-one'}</button>
+          <button class="button" id="copy-review">${icon('content_copy', 16)}Copy as text</button>
+        </div>
+        <p class="rule-note">${icon('info', 18)}${
+          written
+            ? `Written by ${html(review.generated_by)} from the record below. Check it against the record before relying on it.`
+            : 'Written remarks need a model to be configured. Everything counted and recorded is below.'
+        }</p>
+      </section>
+      ${
+        review.completed_titles.length
+          ? `<section class="card"><div class="card-head"><h2>Stories finished</h2><span class="tag mint">${review.completed_titles.length}</span></div><ul class="review-record">${review.completed_titles.map((title) => `<li>${icon('task_alt', 16)}${html(title)}</li>`).join('')}</ul></section>`
+          : ''
+      }
+      <section class="card"><div class="card-head"><h2>The journal</h2><span class="tag">${review.entries.length} ${review.entries.length === 1 ? 'entry' : 'entries'}</span></div>
+      ${
+        months.length
+          ? months
+              .map(
+                ({ month, entries }) => `<details class="review-month" open>
+          <summary>${html(new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}<small>${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}</small></summary>
+          <ul class="review-record">${entries.map((entry) => `<li><time>${html(entry.day.slice(5))}</time>${html(entry.text)}</li>`).join('')}</ul>
+        </details>`,
+              )
+              .join('')
+          : '<div class="chart-empty">No journal entries in this period.</div>'
+      }</section>
     </div>
-  </section>
-  ${notes}
-  ${goalsPanel}
-  ${
-    review.completed_titles.length
-      ? `<div class="section-title" style="margin-top:var(--s6)"><h2>Stories finished</h2></div><ul class="review-record">${review.completed_titles.map((title) => `<li>${html(title)}</li>`).join('')}</ul>`
-      : ''
-  }
-  <div class="section-title" style="margin-top:var(--s6)"><h2>The journal</h2></div>
-  ${
-    months.length
-      ? months
-          .map(
-            ({ month, entries }) => `<details class="review-month" open>
-        <summary>${html(new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}<small>${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}</small></summary>
-        <ul class="review-record">${entries.map((entry) => `<li><time>${html(entry.day.slice(5))}</time>${html(entry.text)}</li>`).join('')}</ul>
-      </details>`,
-          )
-          .join('')
-      : '<div class="chart-empty">No journal entries in this period.</div>'
-  }`;
+    <div class="stack">
+      <section class="card brief-card">
+        <div class="standup-who"><i class="avatar large" style="--hue:${hue}">${initials(review.member_name)}</i><div><p class="brief-kicker">Live prep brief</p><p><strong>${html(review.member_name)}</strong></p></div><span class="tag">${html(periodName(review.period).replace(/ \((so far|next)\)$/, ''))}</span></div>
+        <div class="gauge-box"><p>Journal consistency</p>${halfGauge(consistency, 'Days written', [[consistency, 'done']])}<p class="gauge-key"><span class="strong"><i class="done"></i>Written (${review.days_logged} days)</span><span class="quiet"><i class="todo"></i>Working days (${review.working_days})</span></p></div>
+        <p class="brief-label">${icon('psychology', 16)}Talking points</p>
+        ${points.length ? `<ul class="talking-points">${points.map((point) => `<li>${icon('check_circle', 18)}<p>${html(point)}</p></li>`).join('')}</ul>` : '<p class="muted-note">Highlights and finished stories appear here.</p>'}
+      </section>
+      ${notes}
+      ${goalsPanel}
+    </div>
+  </div>`;
 };
 
 // The journal, the reviews and the team's memory are one view whose tabs are
@@ -3011,52 +3091,52 @@ export const memory = () => (({ journal, reviews, knowledge })[state.memoryTab] 
  * than trust prose. Extracted notes are a proposal, like a sprint plan: nothing
  * is kept until someone ticks it.
  */
+const KIND_ICON = { fact: 'fact_check', decision: 'gavel', preference: 'tune', event: 'flag' };
+
 const knowledge = (tabs) => {
   const nameOf = (id) => state.members.find((member) => member.id === id)?.name;
   const sources = (items) =>
     items.length
-      ? `<ol class="memory-sources">${items
+      ? `<p class="memory-sources"><span>Cited memory sources:</span>${items
           .map(
-            (item) => `<li><span class="pill">${html(item.kind)}</span>${html(item.summary)}</li>`,
+            (item) =>
+              `<span class="source-chip">${icon('bookmark', 14)}<em class="kind">${html(item.kind)}</em> ${html(item.summary)}</span>`,
           )
-          .join('')}</ol>`
+          .join('')}</p>`
       : '';
   const thread = state.memoryThread
     .map(
       (turn) => `<div class="memory-turn">
-        <p class="memory-q">${html(turn.question)}</p>
+        <p class="memory-q">${icon('search', 18)}${html(turn.question)}</p>
         <div class="memory-a">
+          <p class="memory-by"><span class="tag mint">${turn.generated_by === 'rules' ? 'Matched from memory' : html(turn.generated_by)}</span>${turn.sources.length ? `<small>${turn.sources.length} ${turn.sources.length === 1 ? 'source' : 'sources'}</small>` : ''}</p>
           <p>${html(turn.answer)}</p>
           ${sources(turn.sources)}
-          ${
-            turn.sources.length
-              ? `<small>${turn.generated_by === 'rules' ? 'Matched from the team memory' : `Written by ${html(turn.generated_by)} from the notes above`}</small>`
-              : ''
-          }
         </div>
       </div>`,
     )
     .join('');
   const pending = state.memoryPending
-    ? `<div class="memory-turn"><p class="memory-q">${html(state.memoryPending)}</p><div class="memory-a"><div class="skeleton line"></div><div class="skeleton line short"></div></div></div>`
+    ? `<div class="memory-turn"><p class="memory-q">${icon('search', 18)}${html(state.memoryPending)}</p><div class="memory-a"><div class="skeleton line"></div><div class="skeleton line short"></div></div></div>`
     : '';
 
-  const ask = `<section class="panel memory-ask">
-    <div class="panel-head"><div><h2>Ask</h2><p>Answers come only from what the team has recorded.</p></div></div>
+  const ask = `<section class="card memory-ask">
+    <div class="card-head"><div class="card-title"><i class="tile mint">${icon('smart_toy', 22)}</i><div><h2>Ask work memory</h2><p>Answers come only from what the team has recorded.</p></div></div><span class="tag mint"><i class="dot"></i>Live</span></div>
+    <form class="memory-ask-form ask-bar" id="memory-ask-form">
+      ${icon('search', 20)}
+      <input id="memory-question" maxlength="500" autocomplete="off" aria-label="Ask the team memory" placeholder="Why did we choose… who knows the billing service… what did we agree?" />
+      <button class="button dark small" type="submit"${state.memoryPending ? ' disabled' : ''}>Ask${icon('arrow_forward', 16)}</button>
+    </form>
     ${
       thread || pending
         ? `<div class="memory-thread">${thread}${pending}</div>`
-        : '<p class="muted-note">Try “why did checkout slip?” or “who knows the billing service?”</p>'
+        : '<p class="memory-try">Try: “why did checkout slip?” · “who knows the billing service?”</p>'
     }
-    <form class="memory-ask-form" id="memory-ask-form">
-      <input id="memory-question" maxlength="500" autocomplete="off" aria-label="Ask the team memory" placeholder="Ask about a decision, a person, a past sprint…" />
-      <button class="button dark" type="submit"${state.memoryPending ? ' disabled' : ''}>Ask</button>
-    </form>
   </section>`;
 
   const proposals = state.memoryProposals;
-  const notes = `<section class="panel memory-notes">
-    <div class="panel-head"><div><h2>From notes</h2><p>Paste retro or meeting notes. Nothing is kept until you tick it.</p></div></div>
+  const notes = `<section class="card memory-notes">
+    <div class="card-head"><div class="card-title"><i class="tile">${icon('chat', 20)}</i><div><h2>Extract from notes</h2><p>Nothing is kept until you tick it</p></div></div></div>
     ${
       proposals
         ? proposals.length
@@ -3064,15 +3144,16 @@ const knowledge = (tabs) => {
               .map(
                 (item, index) => `<li><label>
                   <input type="checkbox" data-proposal="${index}" checked />
-                  <span class="pill">${html(item.kind)}</span>
+                  <span class="tag">${html(item.kind)}</span>
                   <span>${html(item.summary)}${item.member_id && nameOf(item.member_id) ? `<small>about ${html(nameOf(item.member_id))}</small>` : ''}</span>
                 </label></li>`,
               )
               .join('')}</ul>
-            <div class="plan-actions"><button class="button dark" id="keep-proposals">Remember ticked</button><button class="button" id="discard-proposals">Discard</button></div>`
-          : `<p class="muted-note">Nothing in those notes looked worth keeping.</p><div class="plan-actions"><button class="button" id="discard-proposals">Try other notes</button></div>`
-        : `<textarea id="memory-notes-text" rows="6" maxlength="8000" aria-label="Notes to pull memory from" placeholder="- Grace will own the billing migration&#10;- We agreed: no releases on Fridays"></textarea>
-          <div class="plan-actions"><button class="button" id="extract-memory"${state.memoryExtracting ? ' disabled' : ''}>${state.memoryExtracting ? 'Reading…' : 'Find what to remember'}</button></div>`
+            <div class="brief-actions"><button class="button dark" id="keep-proposals">Remember ticked</button><button class="button" id="discard-proposals">Discard</button></div>`
+          : `<p class="muted-note">Nothing in those notes looked worth keeping.</p><div class="brief-actions"><button class="button" id="discard-proposals">Try other notes</button></div>`
+        : `<textarea id="memory-notes-text" rows="5" maxlength="8000" aria-label="Notes to pull memory from" placeholder="Paste meeting minutes, Slack threads or retro notes…"></textarea>
+          <button class="button dark wide" id="extract-memory"${state.memoryExtracting ? ' disabled' : ''}>${spark(14)}${state.memoryExtracting ? 'Reading…' : 'Propose memories'}</button>
+          <p class="notes-foot"><span>Markdown, meeting transcripts, Slack</span><b><i class="dot mint"></i>Kept to this project</b></p>`
     }
   </section>`;
 
@@ -3084,52 +3165,92 @@ const knowledge = (tabs) => {
   );
   const rows = shown
     .map(
-      (item) => `<div class="backlog-row memory-row">
-      <span class="pill">${html(item.kind)}</span>
-      <div class="backlog-title">
-        <strong>${html(item.summary)}</strong>
-        <small>${[
-          item.member_id && nameOf(item.member_id) ? `About ${html(nameOf(item.member_id))}` : '',
-          item.author_id
-            ? `recorded by ${html(nameOf(item.author_id) || 'a former member')}`
-            : 'recorded automatically',
-          html(item.created_at.slice(0, 10)),
-        ]
-          .filter(Boolean)
-          .join(' · ')}</small>
-      </div>
-      <button class="link-danger" data-forget="${item.id}" aria-label="Forget: ${html(item.summary)}">Forget</button>
-    </div>`,
+      (item) => `<article class="card memory-row">
+      <div class="memory-row-top"><span class="kind-chip ${html(item.kind)}">${icon(KIND_ICON[item.kind] || 'bookmark', 14)}${html(item.kind)}</span><small>${[
+        item.member_id && nameOf(item.member_id) ? `About ${html(nameOf(item.member_id))}` : '',
+        item.author_id
+          ? `recorded by ${html(nameOf(item.author_id) || 'a former member')}`
+          : 'recorded automatically',
+        html(item.created_at.slice(0, 10)),
+      ]
+        .filter(Boolean)
+        .join(
+          ' · ',
+        )}</small><button class="icon-button danger" data-forget="${item.id}" aria-label="Forget: ${html(item.summary)}">${icon('delete', 18)}</button></div>
+      <strong>${html(item.summary)}</strong>
+    </article>`,
     )
     .join('');
+  const count = (kind) => state.memories.filter((item) => item.kind === kind).length;
+  // What is recorded about a person is what the planner reads when it places work.
+  const about = state.memories.filter((item) => item.member_id);
+  const rules = about.slice(0, 4);
 
   return `${head(
-    'Work memory',
+    'Work Memory Engine',
     'What the team knows',
-    `${state.memories.length} ${state.memories.length === 1 ? 'memory' : 'memories'}. The planner reads what is recorded about each person.`,
-    '<button class="button dark" id="remember">Remember something <span>+</span></button>',
+    'Decisions, facts, preferences and retro takeaways the team has recorded, which the planner and the assistant read.',
+    `<button class="button" id="remember">${icon('add_circle', 18)}Remember something</button><button class="button dark" type="button" id="memory-notes-focus">${icon('auto_awesome', 18)}Extract memories from notes</button>`,
   )}
   ${tabs}
-  <div class="grid-two memory-grid">${ask}${notes}</div>
-  <div class="section-title" style="margin-top:var(--s6)"><h2>Recorded</h2></div>
-  <div class="board-tools memory-tools">
+  <section class="card memory-bar">
+    <label class="search-pill">${icon('psychology', 20)}<input id="memory-search" type="search" value="${html(state.memoryQuery)}" placeholder="Filter team memory…" aria-label="Search memory" /></label>
     <div class="memory-kinds" role="group" aria-label="Filter by kind">${['all', ...MEMORY_KINDS]
       .map(
         (kind) =>
-          `<button type="button" class="chip${state.memoryKind === kind ? ' active' : ''}" data-memory-kind="${kind}" aria-pressed="${state.memoryKind === kind}">${kind}</button>`,
+          `<button type="button" class="chip${state.memoryKind === kind ? ' active' : ''}" data-memory-kind="${kind}" aria-pressed="${state.memoryKind === kind}">${kind === 'all' ? 'All memories' : `${kind}s`}</button>`,
       )
       .join('')}</div>
-    <input id="memory-search" type="search" value="${html(state.memoryQuery)}" placeholder="Search memory" aria-label="Search memory" />
-  </div>
-  ${
-    rows
-      ? `<div class="backlog-list">${rows}</div>`
-      : `<div class="chart-empty">${
-          state.memories.length
-            ? 'Nothing recorded matches that.'
-            : 'Nothing recorded yet. Closing a sprint and moving work between people record themselves; add what only people know with Remember.'
-        }</div>`
-  }`;
+  </section>
+  <div class="stat-cards">${[
+    statCard({
+      title: 'Indexed memories',
+      value: state.memories.length,
+      chip: `${icon('arrow_upward', 14)}${state.memories.filter((item) => item.created_at >= localDay(new Date(Date.now() - 14 * 86400000))).length} in two weeks`,
+      hero: true,
+    }),
+    statCard({
+      title: 'Decisions captured',
+      value: count('decision'),
+      note: '<i class="dot mint"></i>What the team agreed',
+    }),
+    statCard({
+      title: 'Planner constraints',
+      value: about.length,
+      note: '<i class="dot mint"></i>About people, read when planning',
+    }),
+    statCard({
+      title: 'Facts & events',
+      value: count('fact') + count('event'),
+      note: `${icon('verified', 16)}Recorded or kept from retros`,
+    }),
+  ].join('')}</div>
+  <div class="split-grid">
+    <div class="stack">
+      ${ask}
+      <div class="section-head"><h2>Memory stream</h2><span class="tag">${shown.length} ${shown.length === 1 ? 'record' : 'records'}</span></div>
+      ${
+        rows
+          ? `<div class="memory-list">${rows}</div>`
+          : `<div class="chart-empty">${
+              state.memories.length
+                ? 'Nothing recorded matches that.'
+                : 'Nothing recorded yet. Closing a sprint and moving work between people record themselves; add what only people know with Remember.'
+            }</div>`
+      }
+    </div>
+    <div class="stack">
+      ${notes}
+      <section class="card">
+        <div class="card-head"><div class="card-title"><i class="tile soft">${icon('rule', 20)}</i><div><h2>Active planner rules</h2><p>What the planner reads about people</p></div></div><span class="tag">${about.length}</span></div>
+        ${rules.length ? `<ul class="rule-list">${rules.map((item) => `<li><i class="tile mint">${icon(KIND_ICON[item.kind], 16)}</i><div><b>${html(item.summary)}</b><small>About ${html(nameOf(item.member_id) || 'a teammate')} · ${html(item.kind)}</small></div>${icon('check_circle', 18)}</li>`).join('')}</ul>` : '<p class="muted-note">What is recorded about a person shows here, and shapes who the planner gives work to.</p>'}
+      </section>
+      <section class="timer-card memory-glance">
+        <div class="timer-head"><p>${icon('database', 18)}Memory at a glance</p><span class="timer-key">${state.memories.length} records</span></div>
+        ${MEMORY_KINDS.map((kind) => `<div class="glance-row"><p><span>${html(kind)}s</span><b>${count(kind)}</b></p><span class="glance-bar"><i style="width:${state.memories.length ? Math.round((count(kind) / state.memories.length) * 100) : 0}%"></i></span></div>`).join('')}
+      </section>
+    </div>
+  </div>`;
 };
 
 /**
@@ -3143,62 +3264,177 @@ const knowledge = (tabs) => {
 export const standup = () => {
   const report = state.standup;
   const sprint = activeSprint();
+  const todayName = new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  });
+  const intro = (copy, action = '') =>
+    head('Daily Standup', 'Where everyone is', copy, action, {
+      eyebrow: `Standup synthesis${state.sprints.length ? ` · ${html(sprint.name)}` : ''}`,
+    });
   if (!state.sprints.length) {
-    return `${head('Standup', 'Where everyone is', 'A sprint has to be running first.')}<div class="chart-empty">Start a sprint and the standup writes itself.</div>`;
+    return `${intro('A sprint has to be running first.')}<div class="chart-empty">Start a sprint and the standup writes itself.</div>`;
   }
   if (!report) {
-    return `${head('Standup', 'Where everyone is', 'Reading the board…')}<div class="skeleton chart-skeleton"></div>`;
+    return `${intro('Reading the board…')}<div class="skeleton chart-skeleton"></div>`;
   }
-
+  const slack = state.integrations?.slack_connected;
+  const people = report.people;
+  const active = people.filter((row) => !row.quiet).length;
+  const count = (key) => people.reduce((sum, row) => sum + row[key].length, 0);
+  const blocked = count('blocked');
   const list = (items, className = '') =>
     items.map((item) => `<li class="${className}">${html(item)}</li>`).join('');
 
-  const person = (row) => `<article class="standup-person${row.quiet ? ' quiet' : ''}">
+  const person = (row) => {
+    const member = state.members.find((item) => item.name === row.member_name);
+    const hue = member ? (state.members.indexOf(member) * 83) % 360 : 150;
+    const [label, tone] = row.blocked.length
+      ? ['Needs unblocking', 'watch']
+      : row.quiet
+        ? ['Quiet', '']
+        : ['On track', 'mint'];
+    return `<article class="card standup-person${row.quiet ? ' quiet' : ''}">
     <div class="standup-who">
-      <i class="avatar">${initials(row.member_name)}</i>
+      <i class="avatar large" style="--hue:${hue}">${initials(row.member_name)}</i>
       <div>
-        <strong>${html(row.member_name)}</strong>
-        <small>${row.hours_logged ? `${row.hours_logged}h logged` : 'no hours logged'}</small>
+        <p><strong>${html(row.member_name)}</strong>${member?.role ? `<span class="tag">${html(member.role)}</span>` : ''}</p>
+        <small>${row.hours_logged ? `${row.hours_logged}h logged` : 'No hours logged'} · ${row.finished.length} finished · ${row.in_flight.length} in flight</small>
       </div>
-      ${row.quiet ? '<span class="pill">quiet</span>' : ''}
+      <span class="tag ${tone}"><i class="dot"></i>${label}</span>
     </div>
     <div class="standup-cols">
       <div>
-        <span class="standup-label">Finished</span>
+        <span class="standup-label done">${icon('check_circle', 16)}Finished yesterday</span>
         ${row.finished.length ? `<ul>${list(row.finished)}</ul>` : row.noted?.length ? '' : '<p class="muted-note">Nothing yet.</p>'}
-        ${row.noted?.length ? `<span class="standup-label">From their journal</span><ul class="standup-noted">${list(row.noted)}</ul>` : ''}
+        ${row.noted?.length ? `<span class="standup-label">${icon('edit_note', 16)}From their journal</span><ul class="standup-noted">${list(row.noted)}</ul>` : ''}
       </div>
       <div>
-        <span class="standup-label">In flight</span>
+        <span class="standup-label done">${icon('adjust', 16)}Today’s focus</span>
         ${row.in_flight.length ? `<ul>${list(row.in_flight)}</ul>` : '<p class="muted-note">Nothing running.</p>'}
       </div>
       <div>
-        <span class="standup-label">In the way</span>
+        <span class="standup-label${row.blocked.length ? ' risk' : ''}">${icon(row.blocked.length ? 'warning' : 'flag', 16)}Blockers</span>
         ${
           row.blocked.length
-            ? `<ul>${row.blocked
+            ? `<ul class="blocked-box">${row.blocked
                 .map(
                   (item) =>
                     `<li class="blocked-item">${html(item.title)}<small>waiting on ${html(item.waiting_on.join(', '))}</small></li>`,
                 )
                 .join('')}</ul>`
-            : '<p class="muted-note">Nothing.</p>'
+            : `<p class="none-reported">${icon('sentiment_satisfied', 18)}None reported</p>`
         }
       </div>
     </div>
   </article>`;
+  };
 
-  return `${head(
-    'Standup',
-    'Where everyone is',
-    `Since ${html(report.since)} · ${report.days_left} working ${report.days_left === 1 ? 'day' : 'days'} and ${report.points_left} points left in ${html(sprint.name)}.`,
+  const preview = people
+    .map(
+      (row) =>
+        `<p class="preview-who"><b>${html(row.member_name)}</b></p>${row.finished
+          .slice(0, 2)
+          .map(
+            (item) => `<p class="preview-line done">${icon('check_circle', 14)}${html(item)}</p>`,
+          )
+          .join('')}${row.in_flight
+          .slice(0, 2)
+          .map((item) => `<p class="preview-line">${icon('adjust', 14)}${html(item)}</p>`)
+          .join('')}${row.blocked
+          .slice(0, 1)
+          .map(
+            (item) =>
+              `<p class="preview-line risk">${icon('warning', 14)}Blocked: ${html(item.title)}</p>`,
+          )
+          .join('')}`,
+    )
+    .join('');
+  const pace = report.days_left
+    ? Math.round(report.points_left / Math.max(1, report.days_left))
+    : report.points_left;
+
+  return `${intro(
+    `Facts read off the board, pull requests and work journals, since ${html(report.since)}. ${report.days_left} working ${report.days_left === 1 ? 'day' : 'days'} and ${report.points_left} points left in ${html(sprint.name)}.`,
+    `<span class="filter-pill static">${icon('calendar_today', 18)}Today: ${html(todayName)}</span>${slack ? `<button type="button" class="button dark" id="slack-post">${icon('send', 18)}Post to Slack now</button>` : `<button type="button" class="button" data-view="settings">${icon('forum', 18)}Connect Slack</button>`}`,
   )}
-  ${
-    report.ownerless_in_flight.length
-      ? `<div class="plan-unplanned"><p>${report.ownerless_in_flight.length} in flight with nobody's name on it</p><ul>${list(report.ownerless_in_flight)}</ul></div>`
-      : ''
-  }
-  <div class="standup-list">${report.people.map(person).join('')}</div>`;
+  <div class="stat-cards">${[
+    statCard({
+      title: 'Standup participation',
+      value: `${active}/${people.length}`,
+      unit: `${people.length ? Math.round((active / people.length) * 100) : 0}% active`,
+      chip: active === people.length ? `${icon('check', 14)}Full turnout` : '',
+      note: `Since ${html(report.since)}`,
+      hero: true,
+    }),
+    statCard({
+      title: 'Completed yesterday',
+      value: count('finished'),
+      unit: 'stories',
+      note: `${count('noted')} more from journals`,
+    }),
+    statCard({
+      title: 'Work in flight',
+      value: count('in_flight'),
+      unit: 'active tracks',
+      chip: `${(count('in_flight') / Math.max(1, active)).toFixed(1)} per person`,
+      chipTone: 'soft',
+      view: 'work',
+    }),
+    statCard({
+      title: 'Blockers identified',
+      value: blocked,
+      unit: blocked === 1 ? 'attention signal' : 'attention signals',
+      chip: blocked ? 'Waiting on others' : '',
+      chipTone: 'risk',
+      note: blocked ? '' : 'Nothing in anyone’s way',
+      view: 'work',
+    }),
+  ].join('')}</div>
+  <div class="split-grid">
+    <div class="stack">
+      <div class="section-head"><h2>Member telemetry &amp; journal records</h2><span class="tag">${people.length} ${people.length === 1 ? 'person' : 'people'}</span><p><i class="dot mint"></i>Read off the board &amp; journals</p></div>
+      ${
+        report.ownerless_in_flight.length
+          ? `<div class="journal-nudge"><p>${icon('warning', 20)}${report.ownerless_in_flight.length} in flight with nobody’s name on it: ${report.ownerless_in_flight.map(html).join(', ')}</p></div>`
+          : ''
+      }
+      <div class="standup-list">${people.map(person).join('')}</div>
+    </div>
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><div class="card-title"><i class="tile soft">${icon('tag', 20)}</i><div><h2>Slack broadcast preview</h2><p>${state.project?.standup_post_time ? `Posts at ${html(state.project.standup_post_time)} on weekdays` : 'Posted when you choose'}</p></div></div>${slack ? `<span class="tag mint">Connected</span>` : ''}</div>
+        <div class="slack-preview"><p class="preview-bot"><i class="dot mint"></i><b>AI Auto Scrum</b><small>Today</small></p><p class="preview-title">${icon('bolt', 16)}Daily standup · ${html(sprint.name)}</p><p class="preview-meta">${active} active · ${count('finished')} done yesterday · ${blocked} blocked</p>${preview}</div>
+        <div class="brief-actions">${slack ? `<button type="button" class="button dark" data-slack-post>${icon('send', 16)}Send now to Slack</button>` : `<button type="button" class="button dark" data-view="settings">${icon('forum', 16)}Connect Slack</button>`}</div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div class="card-title"><i class="tile mint">${icon('psychology', 20)}</i><div><h2>Standup intelligence</h2><p>From the board’s own numbers</p></div></div></div>
+        <ul class="signals">
+          <li class="signal ${pace > 8 ? 'watch' : 'good'}">${icon('trending_up', 20)}<span><em class="signal-title">Pace</em>${report.points_left} points left over ${report.days_left} working ${report.days_left === 1 ? 'day' : 'days'}: about ${pace} a day.</span></li>
+          ${blocked ? `<li class="signal risk">${icon('warning', 20)}<span><em class="signal-title">Blockers</em>${blocked} ${blocked === 1 ? 'story is' : 'stories are'} waiting on other work.</span></li>` : ''}
+          <li class="signal ${people.length - active ? 'watch' : 'good'}">${icon('verified', 20)}<span><em class="signal-title">${people.length - active ? `${people.length - active} quiet` : 'Nobody silent'}</em>${
+            people.length - active
+              ? `${people
+                  .filter((row) => row.quiet)
+                  .map((row) => html(row.member_name))
+                  .join(', ')} finished, started and wrote nothing.`
+              : 'Everyone finished, moved or wrote something.'
+          }</span></li>
+        </ul>
+      </section>
+      <section class="card">
+        <div class="card-head"><div class="card-title"><i class="tile soft">${icon('edit_note', 20)}</i><h2>Add my standup update</h2></div><small class="muted-note">${html(state.user?.name || '')}</small></div>
+        <form id="journal-form" class="journal-form">
+          <label class="field-label" for="journal-text">Quick note or journal reflection</label>
+          <textarea id="journal-text" rows="3" placeholder="e.g. Wrapped up the review early, starting the sharding spike"></textarea>
+          <input type="hidden" id="journal-day" value="${localDay()}" />
+          <label class="journal-share"><input type="checkbox" id="journal-shared" checked /> Include in the team’s standup</label>
+          <button class="button dark wide" type="submit">${icon('add_task', 18)}Submit entry</button>
+        </form>
+      </section>
+    </div>
+  </div>`;
 };
 
 /**

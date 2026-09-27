@@ -14,11 +14,20 @@ const VIEWS = [
   'backlog',
   'plan',
   'memory',
+  'reviews',
+  'knowledge',
   'analytics',
   'sprints',
   'calendar',
   'team',
+  'settings',
 ];
+
+// The journal, reviews and team memory are one view, reached from the sidebar by tab.
+const link = (view) =>
+  ['reviews', 'knowledge'].includes(view)
+    ? `.sidebar [data-memory-tab="${view}"]`
+    : `[data-view="${view}"]`;
 
 const problems = async (page) => {
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -52,7 +61,7 @@ for (const scheme of ['light', 'dark']) {
       await open(page, ada, project);
       const found = {};
       for (const view of VIEWS) {
-        await page.locator(`[data-view="${view}"]`).first().click();
+        await page.locator(link(view)).first().click();
         await page.waitForTimeout(250);
         const here = await problems(page);
         if (here.length) found[view] = here;
