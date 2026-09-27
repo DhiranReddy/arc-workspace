@@ -6089,3 +6089,59 @@ svg text {
   overflow: visible;
   white-space: nowrap;
 }
+@media (max-width: 900px) {
+  .app {
+    display: flex;
+    flex-direction: column;
+  }
+  .main {
+    display: contents;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    order: 1;
+    width: 100%;
+  }
+  .sidebar {
+    order: 2;
+  }
+  .content {
+    order: 3;
+  }
+  .page-title {
+    flex-basis: 100%;
+  }
+  .page-actions {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 900px) {
+  .topbar .kbd-hint {
+    flex: 0 0 40px;
+    width: 40px;
+    min-width: 0;
+    max-width: 40px;
+    margin: 0;
+  }
+  .topbar .inbox + .ask-button {
+    margin: 0;
+  }
+}
+@media (max-width: 900px) {
+  .board-column {
+    min-height: 0;
+  }
+  .intel-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .intel-banner .intel-close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+  }
+  .intel-banner {
+    position: relative;
+  }
+}
