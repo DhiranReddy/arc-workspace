@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from ..calculations import build_member_summary
 from ..dependencies import (
     current_user,
+    is_lead,
     project_today,
     require_project_member,
     require_project_sprint,
@@ -751,12 +752,19 @@ def update_project_member(
     payload: MemberUpdate,
     user: dict[str, str] = Depends(current_user),
 ) -> Member:
-    """Set a teammate's daily hours and skills, which is what the planner reads."""
+    """Set a teammate's daily hours and skills, which is what the planner reads;
+    their title; and, for yourself, your photo."""
     project = require_project_member(project_id, user)
     member = store.get_member(member_id)
     if not member or member_id not in project.member_ids:
         raise HTTPException(status_code=404, detail="Member not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    yourself = str(member_id) == user["id"]
+    if "avatar" in changes and not yourself:
+        raise HTTPException(status_code=403, detail="Only they can change their photo")
+    if "title" in changes and not (yourself or is_lead(project, user)):
+        raise HTTPException(status_code=403, detail="Only they or a lead can change their title")
+    for field, value in changes.items():
         setattr(member, field, value)
     return store.add_member(member)
 

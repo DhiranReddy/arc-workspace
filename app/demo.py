@@ -26,9 +26,9 @@ from .models import (
 from .store import store
 
 TEAMMATES = [
-    ("Priya Nair", "Postgres, payments, API design"),
-    ("Marcus Chen", "React, design systems, accessibility"),
-    ("Sofia Alvarez", "iOS, Swift, mobile release"),
+    ("Priya Nair", "Postgres, payments, API design", "Backend Lead"),
+    ("Marcus Chen", "React, design systems, accessibility", "Frontend Engineer"),
+    ("Sofia Alvarez", "iOS, Swift, mobile release", "Mobile Engineer"),
 ]
 
 # (title, points, status, owner index or None, days before today it finished --
@@ -92,13 +92,17 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
         for candidate in (f"DEMO{n or ''}" for n in range(100))
         if not store.find_project_by_key(owner_id, candidate)
     )
-    store.add_member(Member(id=owner_id, name=owner["name"], email=owner["email"]))
+    # Their own record as it stands: their hours, skills, title and photo are
+    # theirs in every project, and opening a demo is no reason to reset them.
+    if not store.get_member(owner_id):
+        store.add_member(Member(id=owner_id, name=owner["name"], email=owner["email"]))
     team = [owner_id]
-    for name, skills in TEAMMATES:
+    for name, skills, title in TEAMMATES:
         member = Member(
             name=name,
             email=f"demo+{name.split()[0].lower()}@example.com",
             skills=skills,
+            title=title,
         )
         store.add_member(member)
         team.append(member.id)

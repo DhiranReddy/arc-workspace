@@ -6241,3 +6241,62 @@ svg text {
 .page-actions .filter-pill select {
   max-width: 118px;
 }
+
+/* Faces, the logo and your profile --------------------------------------- */
+
+img.avatar {
+  display: inline-block;
+  object-fit: cover;
+  background: var(--surface-3);
+}
+.brand-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+.brand .dark-mark {
+  display: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+@media (prefers-color-scheme: dark) {
+  .brand .brand-logo {
+    display: none;
+  }
+  .brand .dark-mark {
+    display: grid;
+  }
+}
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.profile-row div {
+  display: flex;
+  flex-direction: column;
+}
+.profile-row b {
+  font-size: 16px;
+}
+.profile-row small {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.profile-actions {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+.profile-actions label.button {
+  cursor: pointer;
+}
+.profile-actions label.button:focus-within {
+  outline: 2px solid var(--accent-2);
+}

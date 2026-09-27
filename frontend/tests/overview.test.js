@@ -131,7 +131,8 @@ test('a hostile sprint name cannot inject markup', async () => {
   vi.resetModules();
   await import('../product.js');
 
-  expect(document.querySelector('img')).toBeNull();
+  // The only picture on the page is the logo; the name's markup stayed text.
+  expect(document.querySelector('img[onerror]')).toBeNull();
   expect(document.body.textContent).toContain('<img src=x onerror=alert(1)>');
 });
 

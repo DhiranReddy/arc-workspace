@@ -27,6 +27,10 @@ const mark = () => {
   const id = `mark-${(marks += 1)}`;
   return `<svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f3d27"/><stop offset="1" stop-color="#1c6b45"/></linearGradient></defs><rect width="1024" height="1024" rx="232" fill="url(#${id})"/><g transform="translate(-124 -124) scale(1.2427)"><rect x="252" y="330" width="130" height="420" rx="40" fill="#3fae72"/><rect x="447" y="430" width="130" height="320" rx="40" fill="#7fd4a3"/><rect x="642" y="530" width="130" height="220" rx="40" fill="#d4f3e0"/><path d="M707 262l26 68 68 26-68 26-26 68-26-68-68-26 68-26z" fill="#fbbf24"/></g></svg>`;
 };
+/** The design's logo; in the dark, its deep green tile with a check. */
+const logo = () =>
+  `<img class="brand-logo" src="/static/brand-logo.webp" alt="" width="32" height="32" /><i class="dark-mark" aria-hidden="true">${icon('check', 20)}</i>`;
+
 /**
  * The left of the sign-in pages: what the product does, and a glimpse of it.
  * The preview is drawn here rather than shown as a screenshot, so it is sharp
@@ -341,6 +345,9 @@ const appCard = () =>
 const liveCard = () =>
   `<div class="live-card"><i class="live-dot" aria-hidden="true"></i><span><b class="live-on">Live updates on</b><b class="live-off">Connecting…</b><small>Teammates’ changes arrive as they happen</small></span>${icon('bolt', 20)}</div>`;
 
+/** You, as a member of this project: where your title and photo are. */
+const me = () => state.members.find((member) => member.id === state.user?.id);
+
 /** Your role on this project, as the top bar shows it under your name. */
 const roleName = () =>
   state.project?.owner_id === state.user?.id
@@ -351,7 +358,7 @@ const roleName = () =>
 
 export const appTemplate = () => {
   const sprint = state.sprints.length ? activeSprint() : null;
-  return `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><aside class="sidebar"><a class="brand" href="#">${mark()}<span class="brand-name">AI Auto Scrum<small>Intelligent suite</small></span></a><button class="project-select" id="project-switch" aria-label="Switch project"><i class="project-glyph">${icon('layers', 18)}</i><span class="project-name"><b>${html(state.project?.name || 'Set up project')}</b><small><i class="dot"></i>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No sprint yet'}</small></span>${icon('unfold_more', 20)}</button><nav class="side-nav" aria-label="Pages">${NAV.map(
+  return `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><aside class="sidebar"><a class="brand" href="#">${logo()}<span class="brand-name">AI Auto Scrum<small>Intelligent suite</small></span></a><button class="project-select" id="project-switch" aria-label="Switch project"><i class="project-glyph">${icon('layers', 18)}</i><span class="project-name"><b>${html(state.project?.name || 'Set up project')}</b><small><i class="dot"></i>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No sprint yet'}</small></span>${icon('unfold_more', 20)}</button><nav class="side-nav" aria-label="Pages">${NAV.map(
     ([section, links]) =>
       `<p class="side-section">${section}</p>${links.map(navLink).join('')}${
         section === 'General'
@@ -360,7 +367,7 @@ export const appTemplate = () => {
       }`,
   ).join(
     '',
-  )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask AI" title="Ask AI">${icon('chat_bubble', 20)}</button><button class="user-chip" id="account" aria-label="Account menu"><span class="user-who"><b>${html(state.user.name)}</b><small>${roleName()}</small></span><i class="avatar">${initials(state.user.name)}</i>${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
+  )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${logo()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask AI" title="Ask AI">${icon('chat_bubble', 20)}</button><button class="user-chip" id="account" aria-label="Account menu"><span class="user-who"><b>${html(state.user.name)}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
 };
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
@@ -407,6 +414,17 @@ const workingDaysBetween = (from, to) => {
   for (let day = new Date(`${from}T00:00:00`); localDay(day) <= to; day.setDate(day.getDate() + 1))
     if (day.getDay() % 6) count += 1;
   return count;
+};
+
+/**
+ * A person's face: their photo if they have set one, else their initials on a
+ * tint of their own. `person` is a member, or anything with a name.
+ */
+export const face = (person, extra = '', name = person?.name || '?') => {
+  const index = state.members.findIndex((member) => member.id === person?.id);
+  return person?.avatar
+    ? `<img class="avatar${extra ? ` ${extra}` : ''}" src="${html(person.avatar)}" alt="" title="${html(name)}" />`
+    : `<i class="avatar${extra ? ` ${extra}` : ''}" title="${html(name)}" style="--hue:${index < 0 ? 150 : (index * 83) % 360}">${initials(name)}</i>`;
 };
 
 /**
@@ -570,10 +588,7 @@ const epicCard = () => {
       .slice(0, 3)
       .map((id) => state.members.find((member) => member.id === id))
       .filter(Boolean)
-      .map(
-        (member) =>
-          `<i class="avatar" title="${html(member.name)}" style="--hue:${(state.members.indexOf(member) * 83) % 360}">${initials(member.name)}</i>`,
-      )
+      .map((member) => face(member))
       .join('');
   return `<section class="card epic-card"><div class="card-head"><div><h2>Active epics &amp; milestone delivery</h2><p>How far each larger piece of work has got</p></div><button type="button" class="pill-button" data-view="backlog">View all epics${icon('chevron_right', 16)}</button></div>${
     epics.length
@@ -610,7 +625,7 @@ const teamWork = (sprint) => {
             : ['Up next', 'waiting'];
     const use = Math.round(stats.utilization || 0);
     const committed = theirs.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
-    return `<li title="${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}"><div class="who"><i class="avatar" style="--hue:${(state.members.indexOf(member) * 83) % 360}">${initials(member.name)}</i><div><b>${html(member.name)}</b><small class="work-state ${tone}">${label}</small></div></div><p class="load"><span>${committed} pts committed</span><b class="${use > 100 ? 'over' : use >= 85 ? 'full' : ''}">${use}% cap</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span><p class="sr-only">${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}</p></li>`;
+    return `<li title="${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}"><div class="who">${face(member)}<div><b>${html(member.name)}</b><small class="work-state ${member.title ? '' : tone}">${member.title ? html(member.title) : label}</small></div></div><p class="load"><span>${committed} pts committed</span><b class="${use > 100 ? 'over' : use >= 85 ? 'full' : ''}">${use}% cap</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span><p class="sr-only">${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}</p></li>`;
   });
   const over = state.members.filter((member) => memberStats(member).utilization > 100).length;
   return `<section class="card team-work"><div class="card-head"><div><h2>Team allocation &amp; headroom</h2><p>${html(sprint.name || 'The sprint')}: points committed against each person’s hours</p></div>${
@@ -1047,10 +1062,6 @@ export const calendar = () => {
     state.holidays.filter((leave) => date >= leave.start_date && date <= leave.end_date);
   const who = (leave) =>
     leave.member_id ? byMember.get(leave.member_id)?.name || 'Teammate' : 'Everyone';
-  const hueOf = (leave) => {
-    const member = byMember.get(leave.member_id);
-    return member ? (state.members.indexOf(member) * 83) % 360 : 150;
-  };
 
   const cells = [];
   const lead = new Date(year, monthIndex, 1 - firstWeekday);
@@ -1071,7 +1082,7 @@ export const calendar = () => {
         const name = who(leave);
         const label = `${name} — ${leave.reason || 'Leave'}${leave.half_day ? ' (half day)' : ''}`;
         return leave.member_id
-          ? `<span class="cal-away" title="${html(label)}"><i class="avatar" style="--hue:${hueOf(leave)}">${initials(name)}</i><span><b>${html(name.split(' ')[0])}</b><small>${leave.half_day ? 'Half day' : html(leave.reason || 'Leave')}</small></span></span>`
+          ? `<span class="cal-away" title="${html(label)}">${face(byMember.get(leave.member_id), '', name)}<span><b>${html(name.split(' ')[0])}</b><small>${leave.half_day ? 'Half day' : html(leave.reason || 'Leave')}</small></span></span>`
           : `<span class="cal-away team" title="${html(label)}"><b>${html(leave.reason || 'Team day off')}</b></span>`;
       })
       .join('');
@@ -1115,7 +1126,7 @@ export const calendar = () => {
       const inThisSprint =
         sprint.start && leave.start_date <= sprint.end && leave.end_date >= sprint.start;
       return `<div class="leave-row">
-        <div class="leave-who"><i class="avatar" style="--hue:${hueOf(leave)}">${leave.member_id ? initials(name) : 'All'}</i><div><b>${html(name)}</b><small>${html(span)}</small></div><button class="icon-button" data-remove-leave="${leave.id}" aria-label="Remove this leave">${icon('close', 18)}</button></div>
+        <div class="leave-who">${leave.member_id ? face(byMember.get(leave.member_id), '', name) : '<i class="avatar">All</i>'}<div><b>${html(name)}</b><small>${html(span)}</small></div><button class="icon-button" data-remove-leave="${leave.id}" aria-label="Remove this leave">${icon('close', 18)}</button></div>
         <p class="leave-foot"><span class="tag ${inThisSprint ? 'watch' : 'mint'}"><i class="dot"></i>${inThisSprint ? `In ${html(sprint.name)}: planner counts it` : 'Booked'}</span><span class="reason">${html(leave.reason || 'Leave')}</span></p>
       </div>`;
     })
@@ -1284,11 +1295,11 @@ export const team = () => {
             ? ['full', 'At capacity']
             : ['', 'Healthy'];
       return `<article class="card team-row" data-member="${member.id}">
-        <div class="standup-who"><i class="avatar large" style="--hue:${(index * 83) % 360}">${initials(member.name)}</i><div><p><strong>${html(member.name)}</strong>${
+        <div class="standup-who">${face(member, 'large')}<div><p><strong>${html(member.name)}</strong>${
           isOwner() && member.id !== state.project.owner_id
             ? `<select class="role-select" data-role-member="${member.id}" aria-label="Role for ${html(member.name)}"><option value="member"${member.role === 'Lead' ? '' : ' selected'}>Member</option><option value="lead"${member.role === 'Lead' ? ' selected' : ''}>Lead</option></select>`
             : `<span class="tag mint">${html(member.role)}</span>`
-        }</p><small>${html(member.skills || 'No skills listed yet')}</small></div><p class="points-cap"><b>${mine}</b><small>points committed</small></p></div>
+        }</p><small>${[member.title, member.skills].filter(Boolean).map(html).join(' • ') || 'No title or skills yet'}</small></div><p class="points-cap"><b>${mine}</b><small>points committed</small></p></div>
         <div class="current-work">${
           story
             ? `${pr ? `<p>${icon('call_merge', 16)}<code>${html(pr.title || `PR #${pr.number}`)}</code><span class="tag">PR #${pr.number}</span></p>` : ''}<p>${icon(story.status === 'in_progress' ? 'sync' : 'schedule', 16)}<b>${story.number ? `${html(state.project?.key || '')}-${story.number}: ` : ''}${html(story.title)}</b></p>`
@@ -1303,6 +1314,7 @@ export const team = () => {
         <details class="team-edit"><summary>${icon('tune', 16)}Hours, skills and GitHub</summary>
           <div class="team-fields">
             <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
+            ${isLead() || member.id === state.user?.id ? `<label class="field wide"><span>Title</span><input type="text" value="${html(member.title || '')}" placeholder="Engineering Lead" maxlength="60" data-field="title" /></label>` : ''}
             <label class="field wide"><span>Skills the planner matches on</span><input type="text" value="${html(member.skills || '')}" placeholder="React, Postgres, CI" data-field="skills" /></label>
             <label class="field"><span>GitHub username</span><input type="text" value="${html(member.githubLogin || '')}" placeholder="gracehopper" data-field="github_login" /></label>
             <button class="button dark small" data-save-member="${member.id}">Save</button>
@@ -1339,7 +1351,7 @@ export const team = () => {
             date <= item.end_date,
         ),
       ).length;
-      return `<tr><th scope="row"><span class="matrix-who"><i class="avatar" style="--hue:${(index * 83) % 360}">${initials(member.name)}</i><span><b>${html(member.name)}</b><small class="${leaveDays ? 'risk' : ''}">${Math.round(((days.length - leaveDays) / days.length) * 100)}% available</small></span></span></th>${cells}</tr>`;
+      return `<tr><th scope="row"><span class="matrix-who">${face(member)}<span><b>${html(member.name)}</b><small class="${leaveDays ? 'risk' : ''}">${Math.round(((days.length - leaveDays) / days.length) * 100)}% available</small></span></span></th>${cells}</tr>`;
     })
     .join('');
   const sprintCols = days.filter((date) => sprint.start && date <= sprint.end).length;
@@ -1548,7 +1560,16 @@ export const settings = () => {
           )}</select></label><button class="button" id="transfer-project" type="button">Transfer ownership</button></div>`
       : '';
 
-  const side = `<section class="card">
+  const self = me();
+  const profile = self
+    ? `<section class="card profile-card">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('badge', 20)}</i><h2>Your profile</h2></div></div>
+      <div class="profile-row">${face(self, 'large')}<div><b>${html(self.name)}</b><small>${html(self.title || 'No title yet')}</small></div></div>
+      <div class="profile-actions"><label class="button small">${icon('upload_file', 16)}${self.avatar ? 'Change photo' : 'Add a photo'}<input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp" class="sr-only" /></label>${self.avatar ? '<button type="button" class="button small" id="avatar-remove">Remove</button>' : ''}</div>
+      <form id="title-form" class="memory-ask-form"><input id="title-text" maxlength="60" value="${html(self.title)}" placeholder="Engineering Lead" aria-label="Your title" /><button class="button" type="submit">Save</button></form>
+    </section>`
+    : '';
+  const side = `${profile}<section class="card">
       <div class="card-head"><div class="card-title"><i class="tile soft">${icon('smart_toy', 20)}</i><h2>AI model engine</h2></div>${model ? '<span class="tag mint">Connected</span>' : '<span class="tag">Rules only</span>'}</div>
       <div class="choice${model ? ' chosen' : ''}"><i class="radio"></i><div><b>${model ? html(model) : 'A language model'}</b><p>${model ? 'Writes the summaries, reviews, estimates and plans, from your data.' : 'Set a model on the server to have summaries, reviews and plans written.'}</p></div></div>
       <div class="choice${model ? '' : ' chosen'}"><i class="radio"></i><div><b>Heuristics and rules only</b><p>Everything counted from the board and the journal, with no model calls.</p></div></div>
@@ -1687,7 +1708,7 @@ const issueCard = (issue) => {
     <div class="issue-foot">
       ${
         owner
-          ? `<i class="avatar" title="${html(owner.name)}" style="--hue:${(state.members.indexOf(owner) * 83) % 360}">${initials(owner.name)}</i><small>${html(owner.name.split(' ')[0])}${owner.name.split(' ')[1] ? ` ${html(owner.name.split(' ')[1][0])}.` : ''}</small>`
+          ? `${face(owner)}<small>${html(owner.name.split(' ')[0])}${owner.name.split(' ')[1] ? ` ${html(owner.name.split(' ')[1][0])}.` : ''}</small>`
           : '<i class="avatar none" title="Unassigned">–</i><small class="muted">Unassigned</small>'
       }
       ${issue.type && issue.type !== 'story' ? `<span class="issue-tag ${html(issue.type)}">${html(issue.type)}</span>` : ''}
@@ -1983,7 +2004,11 @@ const discussion = (issue) => {
         ? `<ol class="comment-list">${thread
             .map(
               (comment) => `<li class="comment">
-        <i class="avatar">${initials(comment.author_name)}</i>
+        ${face(
+          state.members.find((member) => member.id === comment.author_id),
+          '',
+          comment.author_name,
+        )}
         <div>
           <p class="comment-meta"><strong>${html(comment.author_name)}</strong><time datetime="${html(comment.created_at)}">${html(moment(comment.created_at))}</time>${
             comment.author_id === state.user?.id
@@ -2440,7 +2465,7 @@ export const plan = () => {
         : 0;
       const member = state.members.find((item) => item.id === row.member_id);
       return `<div class="plan-load-row">
-        <div class="plan-load-head"><i class="avatar" style="--hue:${member ? (state.members.indexOf(member) * 83) % 360 : 150}">${initials(row.member_name)}</i><span class="name"><b>${html(row.member_name)}</b>${row.holiday_days ? `<em>${row.holiday_days}d leave</em>` : ''}${row.over_capacity ? `<em class="over">${Math.round(row.assigned_hours - row.available_hours)}h over</em>` : ''}<small>${row.assigned_hours}h of ${row.available_hours}h</small></span><span class="figure"><b>${row.assigned_points} pts</b><em class="${row.over_capacity ? 'over' : ''}">${Math.round(row.utilization_percent)}%</em></span></div>
+        <div class="plan-load-head">${face(member, '', row.member_name)}<span class="name"><b>${html(row.member_name)}</b>${row.holiday_days ? `<em>${row.holiday_days}d leave</em>` : ''}${row.over_capacity ? `<em class="over">${Math.round(row.assigned_hours - row.available_hours)}h over</em>` : ''}<small>${row.assigned_hours}h of ${row.available_hours}h</small></span><span class="figure"><b>${row.assigned_points} pts</b><em class="${row.over_capacity ? 'over' : ''}">${Math.round(row.utilization_percent)}%</em></span></div>
         <span class="load-bar${row.over_capacity ? ' over' : ''}"><i style="width:${width}%"></i><b style="width:${existing}%"></b></span>
       </div>`;
     })
@@ -2774,7 +2799,7 @@ export const backlog = () => {
       <span class="backlog-epic">${epic ? epicChip(epic) : ''}</span>
       <span class="estimate${issue.points ? (Number(issue.points) >= 5 ? ' big' : '') : ' none'}">${issue.points || '—'}</span>
       <span class="backlog-type">${priorityChip(issue.priority)}</span>
-      <span class="backlog-owner">${owner ? `<i class="avatar" style="--hue:${(state.members.indexOf(owner) * 83) % 360}">${initials(owner.name)}</i>${html(owner.name.split(' ')[0])} ${html((owner.name.split(' ')[1] || '').slice(0, 1))}${owner.name.split(' ')[1] ? '.' : ''}` : `${icon('person', 18)}<em>Unassigned</em>`}</span>
+      <span class="backlog-owner">${owner ? `${face(owner)}${html(owner.name.split(' ')[0])} ${html((owner.name.split(' ')[1] || '').slice(0, 1))}${owner.name.split(' ')[1] ? '.' : ''}` : `${icon('person', 18)}<em>Unassigned</em>`}</span>
       <span class="backlog-actions"><button class="icon-button" data-to-sprint="${issue.id}"${state.sprints.length ? '' : ' disabled'} title="Move to ${html(sprint.name || 'the sprint')}" aria-label="Move ${html(issue.title)} to the sprint">${icon('rocket_launch', 18)}</button><button class="icon-button danger" data-drop-issue="${issue.id}" title="Delete" aria-label="Delete ${html(issue.title)}">${icon('delete', 18)}</button></span>
     </div>`;
     })
@@ -3285,7 +3310,7 @@ const teamReview = (review) => {
         ? Math.round((person.days_logged / person.working_days) * 100)
         : 0;
       return `<article class="card roster-card">
-        <div class="standup-who"><i class="avatar large" style="--hue:${member ? (state.members.indexOf(member) * 83) % 360 : 150}">${initials(person.member_name)}</i><div><p><strong>${html(person.member_name)}</strong>${member?.role ? `<span class="tag">${html(member.role)}</span>` : ''}</p><small>${person.leave_days} ${person.leave_days === 1 ? 'day' : 'days'} of leave · ${person.hours_logged}h logged</small></div>${member ? `<button type="button" class="pill-button" data-review-person="${member.id}">Open review${icon('arrow_forward', 16)}</button>` : ''}</div>
+        <div class="standup-who">${face(member, 'large', person.member_name)}<div><p><strong>${html(person.member_name)}</strong>${member?.role ? `<span class="tag">${html(member.role)}</span>` : ''}</p><small>${person.leave_days} ${person.leave_days === 1 ? 'day' : 'days'} of leave · ${person.hours_logged}h logged</small></div>${member ? `<button type="button" class="pill-button" data-review-person="${member.id}">Open review${icon('arrow_forward', 16)}</button>` : ''}</div>
         <div class="roster-stats"><div><span>Stories delivered</span><b>${person.stories_completed} <small>(${person.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i style="width:${share}%"></i></span><b>${share}%</b></p></div><div><span>Journal entries</span><b>${person.entries_logged}</b></div></div>
       </article>`;
     })
@@ -3462,7 +3487,6 @@ const reviews = (tabs) => {
   const consistency = review.working_days
     ? Math.round((review.days_logged / review.working_days) * 100)
     : 0;
-  const hue = who ? (state.members.indexOf(who) * 83) % 360 : 150;
   const points = [
     ...review.highlights,
     ...review.completed_titles.map((title) => `Finished: ${title}`),
@@ -3493,7 +3517,7 @@ const reviews = (tabs) => {
   <div class="split-grid">
     <div class="stack">
       <section class="card panel review-panel">
-        <div class="standup-who"><i class="avatar large" style="--hue:${hue}">${initials(review.member_name)}</i><div><p><strong>${html(review.member_name)}</strong><span class="tag">${html(review.period)}</span></p><small>${html(review.start)} to ${html(review.end)}</small></div><span class="tag ${saved ? 'mint' : ''}">${saved ? `${icon('check', 14)}Review saved` : 'Draft'}</span></div>
+        <div class="standup-who">${face(who, 'large', review.member_name)}<div><p><strong>${html(review.member_name)}</strong><span class="tag">${html(review.period)}</span></p><small>${html(review.start)} to ${html(review.end)}</small></div><span class="tag ${saved ? 'mint' : ''}">${saved ? `${icon('check', 14)}Review saved` : 'Draft'}</span></div>
         <div class="roster-stats"><div><span>Stories delivered</span><b>${review.stories_completed} <small>(${review.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i style="width:${consistency}%"></i></span><b>${consistency}%</b></p></div><div><span>Synthesis status</span><b class="status">${icon(written ? 'verified' : 'fact_check', 18)}${written ? 'Written' : 'Counted'}</b></div></div>
         <h3>Summary</h3>
         <p class="review-summary">${html(review.summary)}</p>
@@ -3539,7 +3563,7 @@ const reviews = (tabs) => {
     </div>
     <div class="stack">
       <section class="card brief-card">
-        <div class="standup-who"><i class="avatar large" style="--hue:${hue}">${initials(review.member_name)}</i><div><p class="brief-kicker">Live prep brief</p><p><strong>${html(review.member_name)}</strong></p></div><span class="tag">${html(periodName(review.period).replace(/ \((so far|next)\)$/, ''))}</span></div>
+        <div class="standup-who">${face(who, 'large', review.member_name)}<div><p class="brief-kicker">Live prep brief</p><p><strong>${html(review.member_name)}</strong></p></div><span class="tag">${html(periodName(review.period).replace(/ \((so far|next)\)$/, ''))}</span></div>
         <div class="gauge-box"><p>Journal consistency</p>${halfGauge(consistency, 'Days written', [[consistency, 'done']])}<p class="gauge-key"><span class="strong"><i class="done"></i>Written (${review.days_logged} days)</span><span class="quiet"><i class="todo"></i>Working days (${review.working_days})</span></p></div>
         <p class="brief-label">${icon('psychology', 16)}Talking points</p>
         ${points.length ? `<ul class="talking-points">${points.map((point) => `<li>${icon('check_circle', 18)}<p>${html(point)}</p></li>`).join('')}</ul>` : '<p class="muted-note">Highlights and finished stories appear here.</p>'}
@@ -3759,7 +3783,6 @@ export const standup = () => {
 
   const person = (row) => {
     const member = state.members.find((item) => item.name === row.member_name);
-    const hue = member ? (state.members.indexOf(member) * 83) % 360 : 150;
     const [label, tone] = row.blocked.length
       ? ['Needs unblocking', 'watch']
       : row.quiet
@@ -3767,9 +3790,9 @@ export const standup = () => {
         : ['On track', 'mint'];
     return `<article class="card standup-person${row.quiet ? ' quiet' : ''}">
     <div class="standup-who">
-      <i class="avatar large" style="--hue:${hue}">${initials(row.member_name)}</i>
+      ${face(member, 'large', row.member_name)}
       <div>
-        <p><strong>${html(row.member_name)}</strong>${member?.role ? `<span class="tag">${html(member.role)}</span>` : ''}</p>
+        <p><strong>${html(row.member_name)}</strong>${member?.title || member?.role ? `<span class="tag">${html(member.title || member.role)}</span>` : ''}</p>
         <small>${row.hours_logged ? `${row.hours_logged}h logged` : 'No hours logged'} · ${row.finished.length} finished · ${row.in_flight.length} in flight</small>
       </div>
       <span class="tag ${tone}"><i class="dot"></i>${label}</span>

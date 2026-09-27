@@ -477,6 +477,13 @@ class TwoFactorDisable(TwoFactorCode):
     password: str = Field(min_length=1, max_length=200)
 
 
+# A photo is resized in the browser before it is sent: 128px square fits easily.
+AVATAR_LENGTH = 60_000
+# Pictures only, and only the kinds a browser shows without scripting, so a
+# photo can go straight into an img tag.
+AVATAR = r"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2})?$"
+
+
 class MemberCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr
@@ -488,12 +495,19 @@ class MemberCreate(BaseModel):
     github_login: str = Field(default="", max_length=100)
     # Their Slack user id, linked the first time they use /standup.
     slack_user_id: str = Field(default="", max_length=40)
+    # What they do, as the team would say it: "Engineering Lead".
+    title: str = Field(default="", max_length=60)
+    # Their photo, small, as a data URL. Empty shows their initials.
+    avatar: str = Field(default="", max_length=AVATAR_LENGTH, pattern=AVATAR)
 
 
 class MemberUpdate(BaseModel):
     capacity_hours_per_day: float | None = Field(default=None, gt=0, le=24)
     skills: str | None = Field(default=None, max_length=300)
     github_login: str | None = Field(default=None, max_length=100)
+    title: str | None = Field(default=None, max_length=60)
+    # Only the person themselves sets their photo. Empty takes it away.
+    avatar: str | None = Field(default=None, max_length=AVATAR_LENGTH, pattern=AVATAR)
     # An update carrying a field this does not know is refused rather than
     # answered 200 with nothing changed -- which is how moving a story into a
     # sprint went unnoticed: the field was dropped and the reply said success.

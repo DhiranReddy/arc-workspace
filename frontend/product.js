@@ -1582,6 +1582,63 @@ const bind = () => {
     };
   });
 
+  // Your own photo and title. A photo is cut to a 128px square here, so what
+  // is sent is a few kilobytes whatever the camera made.
+  const saveProfile = async (changes, done) => {
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/members/${state.user.id}`,
+        { method: 'PATCH', body: JSON.stringify(changes) },
+        state.token,
+      );
+      commit();
+      notify(done);
+    } catch (error) {
+      notify(error.message || 'Could not save that.');
+    }
+  };
+  document.querySelector('#avatar-file')?.addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const bitmap = await createImageBitmap(file);
+      const side = Math.min(bitmap.width, bitmap.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 128;
+      canvas
+        .getContext('2d')
+        .drawImage(
+          bitmap,
+          (bitmap.width - side) / 2,
+          (bitmap.height - side) / 2,
+          side,
+          side,
+          0,
+          0,
+          128,
+          128,
+        );
+      const photo = canvas.toDataURL('image/webp', 0.85);
+      await saveProfile(
+        {
+          avatar: photo.startsWith('data:image/webp')
+            ? photo
+            : canvas.toDataURL('image/jpeg', 0.85),
+        },
+        'Photo saved.',
+      );
+    } catch {
+      notify('That picture could not be read. Try a PNG or JPEG.');
+    }
+  });
+  document
+    .querySelector('#avatar-remove')
+    ?.addEventListener('click', () => saveProfile({ avatar: '' }, 'Photo removed.'));
+  document.querySelector('#title-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveProfile({ title: document.querySelector('#title-text').value.trim() }, 'Title saved.');
+  });
+
   const shiftMonth = (step) => {
     const [year, month] = state.month.split('-').map(Number);
     const moved = new Date(year, month - 1 + step, 1);

@@ -135,6 +135,8 @@ export const syncProjectFromApi = async () => {
               ? 'Lead'
               : 'Member',
         skills: member.skills || '',
+        title: member.title || '',
+        avatar: member.avatar || '',
         githubLogin: member.github_login || '',
         capacityPerDay: member.capacity_hours_per_day,
         focus: member.skills || 'No skills set',
