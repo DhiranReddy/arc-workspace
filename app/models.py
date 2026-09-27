@@ -228,6 +228,7 @@ class UserPublic(BaseModel):
     name: str
     email: EmailStr
     email_notifications: bool = True
+    digest: Literal["off", "daily", "weekly"] = "off"
     # False until the address is confirmed. Accounts from before confirmation
     # existed read as confirmed.
     email_verified: bool = True
@@ -240,6 +241,8 @@ class UserUpdate(BaseModel):
     # Assignment emails and journal reminders. Invitations and password resets
     # are always sent: they are asked for.
     email_notifications: bool | None = None
+    # A summary by email of what changed: every weekday morning, every Monday, or never.
+    digest: Literal["off", "daily", "weekly"] | None = None
     # An update carrying a field this does not know is refused rather than
     # answered 200 with nothing changed -- which is how moving a story into a
     # sprint went unnoticed: the field was dropped and the reply said success.

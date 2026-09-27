@@ -185,7 +185,7 @@ test('the account menu turns emails off, and deleting needs the password', async
   form.querySelector('[name="email_notifications"]').checked = false;
   form.requestSubmit();
   await settle();
-  expect(sent('PATCH', '/auth/me')).toEqual([{ email_notifications: false }]);
+  expect(sent('PATCH', '/auth/me')).toEqual([{ email_notifications: false, digest: 'off' }]);
 
   document.querySelector('#account').click();
   document.querySelector('#delete-account').click();

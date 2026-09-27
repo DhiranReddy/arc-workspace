@@ -90,6 +90,16 @@ def send_assignment(email: str, name: str, project: str, sprint: str, titles: li
     )
 
 
+def send_digest(email: str, name: str, subject: str, sections: list[str]) -> None:
+    _deliver(
+        email,
+        subject,
+        f"Hello {name},\n\n" + "\n\n".join(sections)
+        + f"\n\nOpen the workspace: {_link('/')}\n\n"
+        "Change how often this comes, or stop it, from your account menu.\n",
+    )
+
+
 def send_journal_reminder(email: str, name: str, project: str) -> None:
     _deliver(
         email,

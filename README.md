@@ -322,6 +322,10 @@ against the record beneath them.
   timezone. `PUT .../integrations/slack` takes an incoming webhook address and
   nothing else: the server makes that request, so anything but
   `hooks.slack.com` would let a lead aim it at an internal service.
+- **A digest**, if you ask for one in your account menu: every weekday morning
+  or every Monday at 08:00, what others did in each of your projects since the
+  last one, and your stories still open in the sprint. Only the list -- no
+  model is asked -- and nothing is sent when nothing changed.
 - **Journal reminders** at another time, to whoever has written nothing that
   day and is not away.
 - **Assignment emails** when work lands on someone's name — not to the person

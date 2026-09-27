@@ -384,6 +384,16 @@ const MODALS = {
     submit: 'Save',
     fields: () => `
       <label class="check"><input type="checkbox" name="email_notifications"${state.user?.email_notifications === false ? '' : ' checked'} /> Email me when work is put on my name, and remind me to write up my day</label>
+      <label>A summary of what changed, by email<select name="digest">${[
+        ['off', 'Never'],
+        ['daily', 'Every weekday morning'],
+        ['weekly', 'Every Monday morning'],
+      ]
+        .map(
+          ([value, label]) =>
+            `<option value="${value}"${(state.user?.digest || 'off') === value ? ' selected' : ''}>${label}</option>`,
+        )
+        .join('')}</select></label>
       <div class="account-actions">
         <button type="button" class="button" id="export-data">Download my data</button>
         <button type="button" class="button" id="logout">Sign out</button>
@@ -403,7 +413,10 @@ const MODALS = {
           '/auth/me',
           {
             method: 'PATCH',
-            body: JSON.stringify({ email_notifications: Boolean(data.email_notifications) }),
+            body: JSON.stringify({
+              email_notifications: Boolean(data.email_notifications),
+              digest: data.digest,
+            }),
           },
           state.token,
         )),

@@ -11,15 +11,25 @@ import logging
 import re
 import urllib.request
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from . import emailer
 from .calculations import holiday_weekdays
-from .models import Comment, Issue, Member, Notification, NotificationKind, Project
+from .dependencies import project_today
+from .models import (
+    Comment,
+    Issue,
+    Member,
+    Notification,
+    NotificationKind,
+    Project,
+    WorkStatus,
+)
 from .standup import build_standup
 from .store import store
+from .writer import digest
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +216,7 @@ def run_due(now: datetime) -> list[str]:
 
         if project.journal_reminder_time and clock >= project.journal_reminder_time:
             sent.extend(_remind(project, today))
+    sent.extend(_digests(now))
     return sent
 
 
@@ -229,3 +240,99 @@ def _remind(project: Project, today) -> list[str]:
     return reminded
 
 
+# When digests go out, in the timezone of the person's first project.
+DIGEST_AT = "08:00"
+
+
+def _digests(now: datetime) -> list[str]:
+    """Each person's summary of what changed, on the mornings they asked for.
+
+    Only the list: no model is asked, so a digest to everyone costs nothing but
+    the mail. Nothing is sent when nothing changed and nothing is theirs.
+    """
+    sent, seen = [], set()
+    for project in store.all_projects():
+        for member_id in project.member_ids:
+            if member_id in seen:
+                continue
+            seen.add(member_id)
+            user = store.get_user(member_id)
+            how = user.get("digest", "off") if user else "off"
+            if how == "off" or not wants_email(member_id):
+                continue
+            local = now.astimezone(ZoneInfo(project.timezone))
+            if local.weekday() >= 5 or local.strftime("%H:%M") < DIGEST_AT:
+                continue
+            if how == "weekly" and local.weekday() != 0:
+                continue
+            key = f"digest:{member_id}:{local.date()}"
+            if not store.claim(key):
+                continue
+            # Since the last one: a day, the weekend on a Monday, or a week.
+            days = 7 if how == "weekly" else 3 if local.weekday() == 0 else 1
+            sections = _digest_sections(user, now - timedelta(days=days))
+            if sections:
+                emailer.send_digest(
+                    user["email"],
+                    user["name"],
+                    "Your week in AI Auto Scrum"
+                    if how == "weekly"
+                    else "What changed since yesterday",
+                    sections,
+                )
+                sent.append(key)
+    return sent
+
+
+def _digest_sections(user: dict[str, str], since: datetime) -> list[str]:
+    me = UUID(user["id"])
+    sections = []
+    for project in store.get_user_projects(me):
+        happened = digest(project, user, since, summarise=False)
+        today = project_today(project)
+        running = [
+            sprint
+            for sprint in store.get_project_sprints(project.id)
+            if not sprint.closed_at and sprint.start_date <= today <= sprint.end_date
+        ]
+        mine = [
+            issue
+            for sprint in running
+            for issue in store.get_sprint_issues(sprint.id)
+            if issue.assignee_id == me and issue.status is not WorkStatus.DONE
+        ]
+        if not happened.count and not mine:
+            continue
+        lines = [project.name, "=" * len(project.name)]
+        if happened.count:
+            lines.append(
+                f"{happened.count} {'thing' if happened.count == 1 else 'things'} happened:"
+            )
+            lines += [f"  - {item}" for item in happened.items]
+            if happened.count > len(happened.items):
+                lines.append(f"  and {happened.count - len(happened.items)} more")
+        if mine:
+            lines.append("Still yours in the sprint:")
+            lines += [f"  - {_story(project, issue)}" for issue in mine[:8]]
+        sections.append("\n".join(lines))
+    return sections
+
+
+def _remind(project: Project, today) -> list[str]:
+    holidays = store.get_project_holidays(project)
+    reminded = []
+    for member in store.get_project_members(project):
+        if holiday_weekdays(today, today, holidays, member.id) >= 1:
+            continue  # away all day
+        if store.get_member_work_entries(project.id, member.id, today, today):
+            continue
+        if not wants_email(member.id):
+            continue
+        # Claimed per person, not per project: someone on two projects was
+        # getting told twice on the same evening to write up the same day.
+        key = f"journal:{member.id}:{today}"
+        if not store.claim(key):
+            continue
+        emailer.send_journal_reminder(member.email, member.name, project.name)
+        reminded.append(key)
+    return reminded

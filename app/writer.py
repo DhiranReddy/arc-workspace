@@ -277,8 +277,11 @@ def summarise_thread(project: Project, issue: Issue) -> ThreadSummary:
     )
 
 
-def digest(project: Project, user: dict[str, str], since: datetime) -> Digest:
-    """What others did since you last looked -- not what you did yourself."""
+def digest(
+    project: Project, user: dict[str, str], since: datetime, summarise: bool = True
+) -> Digest:
+    """What others did since you last looked -- not what you did yourself.
+    `summarise=False` keeps it to the list, with no model asked."""
     me = user["id"]
     happened = [
         item
@@ -286,7 +289,7 @@ def digest(project: Project, user: dict[str, str], since: datetime) -> Digest:
         if item.at > since and str(item.actor_id) != me
     ]
     items = [item.message for item in happened[:30]]
-    if len(items) < 3:
+    if len(items) < 3 or not summarise:
         return Digest(count=len(items), items=items[:8], summary=None, generated_by="rules")
     data = _json(model.ask(DIGEST_SYSTEM, "\n".join(f"- {i}" for i in items), max_tokens=300))
     summary = str(data.get("summary", "")).strip()[:800] if data else ""

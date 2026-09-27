@@ -44,6 +44,7 @@ def public_user(user: dict[str, str]) -> UserPublic:
         name=user["name"],
         email=user["email"],
         email_notifications=user.get("email_notifications", "1") == "1",
+        digest=user.get("digest", "off"),
         email_verified=user.get("email_verified", "1") == "1",
         confirmation_pending=user.get("email_verified", "1") != "1" and emailer.delivers(),
     )
@@ -197,5 +198,7 @@ def me(user: dict[str, str] = Depends(current_user)) -> UserPublic:
 def update_me(payload: UserUpdate, user: dict[str, str] = Depends(current_user)) -> UserPublic:
     if payload.email_notifications is not None:
         user["email_notifications"] = "1" if payload.email_notifications else "0"
-        store.add_user(user)
+    if payload.digest is not None:
+        user["digest"] = payload.digest
+    store.add_user(user)
     return public_user(user)
