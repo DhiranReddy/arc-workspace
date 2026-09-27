@@ -24,7 +24,7 @@ import { setupPending, setupSteps } from './setup.js';
 let marks = 0;
 const mark = () => {
   const id = `mark-${(marks += 1)}`;
-  return `<svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e1b4b"/><stop offset="1" stop-color="#312e81"/></linearGradient></defs><rect width="1024" height="1024" rx="232" fill="url(#${id})"/><g transform="translate(-124 -124) scale(1.2427)"><rect x="252" y="330" width="130" height="420" rx="40" fill="#818cf8"/><rect x="447" y="430" width="130" height="320" rx="40" fill="#a5b4fc"/><rect x="642" y="530" width="130" height="220" rx="40" fill="#e0e7ff"/><path d="M707 262l26 68 68 26-68 26-26 68-26-68-68-26 68-26z" fill="#fbbf24"/></g></svg>`;
+  return `<svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f3d27"/><stop offset="1" stop-color="#1c6b45"/></linearGradient></defs><rect width="1024" height="1024" rx="232" fill="url(#${id})"/><g transform="translate(-124 -124) scale(1.2427)"><rect x="252" y="330" width="130" height="420" rx="40" fill="#3fae72"/><rect x="447" y="430" width="130" height="320" rx="40" fill="#7fd4a3"/><rect x="642" y="530" width="130" height="220" rx="40" fill="#d4f3e0"/><path d="M707 262l26 68 68 26-68 26-26 68-26-68-68-26 68-26z" fill="#fbbf24"/></g></svg>`;
 };
 /**
  * The left of the sign-in pages: what the product does, and a glimpse of it.
@@ -272,30 +272,74 @@ const verifyBanner = () =>
   state.user?.confirmation_pending
     ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
     : '';
+/** The sidebar's sections, in the order a day uses them. */
+const NAV = [
+  [
+    'Menu',
+    [
+      ['overview', 'Overview'],
+      ['work', 'Board'],
+      ['backlog', 'Backlog'],
+      ['standup', 'Standup'],
+      ['plan', 'Plan sprint'],
+    ],
+  ],
+  [
+    'Insights',
+    [
+      ['analytics', 'Analytics'],
+      ['sprints', 'Sprints'],
+      ['memory', 'Memory'],
+    ],
+  ],
+  [
+    'Team',
+    [
+      ['calendar', 'Calendar'],
+      ['team', 'Team'],
+    ],
+  ],
+];
+
+/** A count beside a view's name: your open stories on the board, the backlog's size. */
+const navCount = (id) => {
+  const count =
+    id === 'work'
+      ? state.issues.filter((issue) => issue.assignee === state.user?.id && issue.status !== 'done')
+          .length
+      : id === 'backlog'
+        ? Math.max(state.backlogTotal || 0, state.backlog.length)
+        : 0;
+  return count ? `<b class="nav-count">${count > 99 ? '99+' : count}</b>` : '';
+};
+
+/**
+ * The app in its own window: installed from the browser, or the desktop app.
+ * Not shown inside either, nor once someone has closed it.
+ */
+const appCard = () =>
+  window.__TAURI__ ||
+  state.appCardClosed ||
+  window.matchMedia?.('(display-mode: standalone)').matches
+    ? ''
+    : `<div class="app-card"><button type="button" class="app-card-close" id="app-card-close" aria-label="Hide this">✕</button><span class="app-card-mark">${mark()}</span><strong>Get the app</strong><p>Its own window, and notifications that reach you.</p><button type="button" class="app-card-button" id="get-app">${state.installPrompt ? 'Install' : 'Download'}</button></div>`;
+
 export const appTemplate = () =>
-  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><aside class="sidebar"><a class="brand" href="#">${mark()}AI Auto Scrum</a><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${[
-    ['overview', 'Overview'],
-    ['work', 'Board'],
-    ['standup', 'Standup'],
-    ['backlog', 'Backlog'],
-    ['plan', 'Plan sprint'],
-    ['memory', 'Memory'],
-    ['analytics', 'Analytics'],
-    ['sprints', 'Sprints'],
-    ['calendar', 'Calendar'],
-    ['team', 'Team'],
-  ]
-    .map(
-      ([id, label]) =>
-        `<button class="side-link ${state.view === id ? 'active' : ''}" data-view="${id}">${icon(id)}<span class="side-label">${label}</span>${
-          id === 'memory' && unwrittenDays().length
-            ? '<i class="nav-dot" title="Your journal is missing recent days"></i>'
-            : ''
-        }</button>`,
-    )
-    .join(
-      '',
-    )}<div class="side-bottom"><p>${pendingInvites().length ? `${pendingInvites().length} invitation${pendingInvites().length > 1 ? 's' : ''} waiting to be accepted.` : 'Add teammates to plan against their real capacity.'}</p>${isLead() ? '<button id="invite-side">+ Invite teammate</button>' : ''}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 15)}<span>Search or jump to…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}">${spark(14)}<span>Ask AI</span></button>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span>${html(state.user.name.split(' ')[0])}</span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
+  `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><aside class="sidebar"><a class="brand" href="#">${mark()}AI Auto Scrum</a><p class="workspace-label">Workspace</p><button class="project-select" id="project-switch"><span>${html(state.project?.name || 'Set up project')}</span>${icon('chevron', 15)}</button>${NAV.map(
+    ([section, links]) =>
+      `<p class="side-section">${section}</p>${links
+        .map(
+          ([id, label]) =>
+            `<button class="side-link ${state.view === id ? 'active' : ''}" data-view="${id}"${state.view === id ? ' aria-current="page"' : ''}>${icon(id)}<span class="side-label">${label}</span>${navCount(id)}${
+              id === 'memory' && unwrittenDays().length
+                ? '<i class="nav-dot" title="Your journal is missing recent days"></i>'
+                : ''
+            }</button>`,
+        )
+        .join('')}`,
+  ).join(
+    '',
+  )}<div class="side-bottom">${appCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 16)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}">${spark(14)}<span>Ask AI</span></button>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span class="user-who"><b>${html(state.user.name)}</b><small>${html(state.user.email || '')}</small></span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
@@ -334,44 +378,252 @@ export const onboarding = () => {
 export const head = (label, title, copy, action = '') =>
   // The actions are grouped: laid out loose, three buttons spread across the page.
   `<div class="page-head"><div><p class="eyebrow">${label}</p><h1>${title}</h1><p class="subhead">${copy}</p></div>${action && !action.startsWith('<div class="page-actions">') ? `<div class="page-actions">${action}</div>` : action}</div>`;
-export const stats = () => {
-  const sprint = activeSprint();
-  // The server's numbers, which the burndown, analytics and reviews all use.
-  // These were counted from work-log points here, so a team that logs hours
-  // without points -- most of them -- read "0% complete" beside a full board.
-  const points = state.summary?.completed_story_points ?? historyFor(sprint.id).delivered_points;
-  const hours = state.summary?.total_hours_worked ?? 0;
-  const capacity = state.members.reduce((sum, member) => sum + memberStats(member).available, 0);
-  const scoped = state.summary?.scoped_story_points ?? 0;
-  const tile = (value, label, note) =>
-    `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
-  return `<div class="stats">${[
-    tile(
-      `${sprint.commitment ? Math.round((points / sprint.commitment) * 100) : 0}%`,
-      'Complete',
-      `${points} of ${sprint.commitment} points`,
+/** Working days (Monday to Friday) from `from` to `to`, both counted. */
+const workingDaysBetween = (from, to) => {
+  let count = 0;
+  for (let day = new Date(`${from}T00:00:00`); localDay(day) <= to; day.setDate(day.getDate() + 1))
+    if (day.getDay() % 6) count += 1;
+  return count;
+};
+
+const arrow = (view, label) =>
+  `<button type="button" class="card-arrow" data-view="${view}" aria-label="${label}">${icon('arrow', 16)}</button>`;
+
+/**
+ * The four figures a sprint is judged by, the first set in deep green. Each
+ * says where it came from, and leads to where it can be acted on.
+ */
+const statCards = (sprint) => {
+  const done = state.summary?.completed_story_points ?? historyFor(sprint.id).delivered_points;
+  const share = sprint.commitment ? Math.round((done / sprint.commitment) * 100) : 0;
+  const elapsed = (state.summary?.burndown || []).filter(
+    (point) => point.actual_remaining !== null,
+  );
+  const week =
+    elapsed.length > 1
+      ? Math.max(
+          0,
+          elapsed[Math.max(0, elapsed.length - 6)].actual_remaining -
+            elapsed[elapsed.length - 1].actual_remaining,
+        )
+      : 0;
+  const moving = state.issues.filter((issue) => issue.status === 'in_progress');
+  const waiting = state.issues.filter(
+    (issue) =>
+      issue.status !== 'done' &&
+      (issue.risk ||
+        (issue.blockedBy || []).some(
+          (id) => state.issues.find((other) => other.id === id)?.status !== 'done',
+        )),
+  );
+  const today = localDay();
+  const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
+  const card = (title, value, note, view, extra = '') =>
+    `<article class="stat-card${extra}"><div class="stat-card-head"><h2>${title}</h2>${arrow(view, `Open ${title.toLowerCase()}`)}</div><strong>${value}</strong><p>${note}</p></article>`;
+  return `<div class="stat-cards">${[
+    card(
+      'Points done',
+      done,
+      `${week ? `<b class="delta">▲ ${week}</b> this week · ` : ''}${share}% of ${sprint.commitment || 0} committed`,
+      'work',
+      ' hero',
     ),
-    tile(scoped || '—', 'Scoped', `${state.issues.length} issues on the board`),
-    tile(
-      `${Math.round(capacity)}h`,
-      'Capacity',
-      capacity ? `${Math.round((hours / capacity) * 100)}% logged` : 'No sprint yet',
+    card(
+      'In progress',
+      moving.length,
+      `${moving.reduce((sum, issue) => sum + Number(issue.points || 0), 0)} points being worked on`,
+      'work',
     ),
-    tile(
-      state.members.length,
-      state.members.length === 1 ? 'Teammate' : 'Teammates',
-      pendingInvites().length ? `${pendingInvites().length} invited` : 'All active',
+    card(
+      'Needs a look',
+      waiting.length,
+      waiting.length ? 'Running long, or waiting on other work' : 'Nothing running long or stuck',
+      'work',
+    ),
+    card(
+      'Days left',
+      left,
+      sprint.end
+        ? `Ends ${new Date(`${sprint.end}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}`
+        : 'No sprint running',
+      'sprints',
     ),
   ].join('')}</div>`;
 };
+
+/**
+ * Points finished each working day of the sprint: solid for the days gone,
+ * today darkest, and hatched for the days still to come, at the pace the
+ * commitment needs.
+ */
+const sprintDays = () => {
+  const series = state.summary?.burndown || [];
+  if (series.length < 2)
+    return '<p class="chart-empty">Each day’s finished points appear once the sprint has working days.</p>';
+  const needed = series[0].ideal_remaining / Math.max(1, series.length - 1);
+  const today = localDay();
+  // The first day is measured from the whole commitment, which is where the ideal starts.
+  const days = series.map((point, index) => {
+    const before = index ? series[index - 1].actual_remaining : series[0].ideal_remaining;
+    const finished =
+      point.actual_remaining === null || before === null
+        ? null
+        : Math.max(0, before - point.actual_remaining);
+    return { day: point.day, finished, today: point.day === today };
+  });
+  const peak = Math.max(needed, ...days.map((day) => day.finished || 0), 1);
+  return `<div class="day-bars" role="img" aria-label="Points finished each day">${days
+    .map(({ day, finished, today: isToday }) => {
+      const height = Math.max(12, Math.round(((finished ?? needed) / peak) * 100));
+      const name = new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' });
+      return `<div class="day${finished === null ? ' ahead' : ''}${isToday ? ' today' : ''}" title="${html(day)}: ${finished === null ? 'still to come' : `${finished} points finished`}">${isToday && finished !== null ? `<span class="day-value">${finished} pts</span>` : ''}<i style="height:${height}%"></i><small>${name}</small></div>`;
+    })
+    .join('')}</div>`;
+};
+
+/** What comes next: the sprint ending, someone away soon, or today's standup. */
+const nextUp = (sprint) => {
+  const today = localDay();
+  const soon = localDay(new Date(Date.now() + 5 * 86400000));
+  const away = (state.holidays || [])
+    .filter((leave) => leave.end_date >= today && leave.start_date <= soon)
+    .sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
+  const who = away && state.members.find((member) => member.id === away.member_id);
+  const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
+  const date = (day) =>
+    new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    });
+  const [title, detail, button] =
+    sprint.end && left <= 2 && left > 0
+      ? [
+          `${html(sprint.name)} ends ${left === 1 ? 'today' : 'tomorrow'}`,
+          'Time to look back, and plan the next one.',
+          '<button class="button dark next-button" data-view="sprints">Review the sprint</button>',
+        ]
+      : away
+        ? [
+            `${html(who?.name || 'The whole team')} is away`,
+            `${date(away.start_date)} – ${date(away.end_date)}${away.reason ? ` · ${html(away.reason)}` : ''}`,
+            '<button class="button dark next-button" data-view="calendar">Open the calendar</button>',
+          ]
+        : [
+            'Today’s standup',
+            state.project?.standup_post_time
+              ? `Posted to Slack at ${html(state.project.standup_post_time)}`
+              : 'What everyone finished, is doing, and is stuck on',
+            '<button class="button dark next-button" data-view="standup">Open the standup</button>',
+          ];
+  return `<section class="panel next-up"><h2>Next up</h2><p class="next-title">${title}</p><p class="next-detail">${detail}</p>${button}</section>`;
+};
+
+/** Each epic, and when it is likely done. */
+const epicCard = () => {
+  const epics = state.epics.slice(0, 6);
+  return `<section class="panel epic-card"><div class="panel-head"><h2>Epics</h2><button type="button" class="button small" data-view="backlog">${icon('plus', 14)}New</button></div>${
+    epics.length
+      ? `<ul class="epic-lines">${epics
+          .map(
+            (epic) =>
+              `<li><i class="epic-icon" style="--hue:${(state.epics.indexOf(epic) * 67) % 360}"></i><div><b>${html(epic.name)}</b><small>${
+                epic.finish_if_typical
+                  ? `Likely done ${new Date(`${epic.finish_if_typical}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
+                  : html(epic.forecast_note || '')
+              }</small></div></li>`,
+          )
+          .join('')}</ul>`
+      : '<p class="muted-note">Group stories into epics on the backlog, and see when each is likely done.</p>'
+  }</section>`;
+};
+
+/** Who is on what: each person's story in hand, and how it stands. */
+const teamWork = () => {
+  const rows = state.members.map((member) => {
+    const theirs = state.issues.filter((issue) => issue.assignee === member.id);
+    const story =
+      theirs.find((issue) => issue.status === 'in_progress') ||
+      theirs.find((issue) => issue.status === 'todo') ||
+      theirs.find((issue) => issue.status === 'done');
+    const [label, tone] = !story
+      ? ['Free', 'free']
+      : story.risk
+        ? ['Running long', 'risk']
+        : story.status === 'done'
+          ? ['Completed', 'done']
+          : story.status === 'in_progress'
+            ? ['In progress', 'moving']
+            : ['Up next', 'waiting'];
+    return `<li><i class="avatar" style="--hue:${(state.members.indexOf(member) * 83) % 360}">${initials(member.name)}</i><div><b>${html(member.name)}</b><small>${story ? `Working on <strong>${html(story.title)}</strong>` : 'Nothing on the board yet'}</small></div><span class="work-state ${tone}">${label}</span></li>`;
+  });
+  return `<section class="panel team-work"><div class="panel-head"><h2>Who is on what</h2>${isLead() ? `<button type="button" class="button small" id="invite-team">${icon('plus', 14)}Add member</button>` : ''}</div><ul class="work-lines">${rows.join('') || '<li class="muted-note">Invite teammates to see who is on what.</li>'}</ul></section>`;
+};
+
+/** How much of the sprint is done, moving and still to start, as a half circle. */
+const sprintGauge = () => {
+  const points = (status) =>
+    state.issues
+      .filter((issue) => issue.status === status)
+      .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+  const [done, moving, todo] = [points('done'), points('in_progress'), points('todo')];
+  const total = done + moving + todo;
+  const share = total ? Math.round((done / total) * 100) : 0;
+  // A half circle of length π·r, drawn as three strokes laid end to end.
+  const r = 80;
+  const length = Math.PI * r;
+  const arc = (from, part, kind) =>
+    part
+      ? `<path class="${kind}" d="M 20 100 A ${r} ${r} 0 0 1 180 100" pathLength="${length}" stroke-dasharray="${(part / total) * length} ${length}" stroke-dashoffset="${-(from / total) * length}" />`
+      : '';
+  return `<section class="panel gauge-card"><h2>Sprint progress</h2><div class="gauge"><svg viewBox="0 0 200 110" role="img" aria-label="${share}% of the sprint's points done"><defs><pattern id="gauge-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="6" /></pattern></defs><path class="track" d="M 20 100 A ${r} ${r} 0 0 1 180 100" />${total ? arc(0, done, 'done') + arc(done, moving, 'moving') + arc(done + moving, todo, 'todo') : ''}</svg><p><strong>${share}%</strong><span>of the points done</span></p></div><p class="gauge-key"><span><i class="done"></i>Done</span><span><i class="moving"></i>In progress</span><span><i class="todo"></i>To do</span></p></section>`;
+};
+
+const clock = (seconds) =>
+  [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), Math.floor(seconds % 60)]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+
+/** The timer's seconds now: as read, plus however long it has run since. */
+export const timerSeconds = (timer = state.timer) =>
+  timer
+    ? timer.elapsed_seconds + (timer.running ? Math.floor((Date.now() - timer.readAt) / 1000) : 0)
+    : 0;
+
+/** Time on a story: started here or from its panel, stopped into the sprint's log. */
+const timerCard = () => {
+  const timer = state.timer;
+  const mine = state.issues.filter(
+    (issue) => issue.status !== 'done' && (issue.assignee === state.user?.id || !issue.assignee),
+  );
+  return `<section class="timer-card"><h2>Time tracker</h2>${
+    timer
+      ? `<p class="timer-story">${html(timer.label)}</p><p class="timer-clock" id="timer-clock">${clock(timerSeconds(timer))}</p><div class="timer-buttons"><button type="button" class="timer-button" id="timer-toggle" aria-label="${timer.running ? 'Pause' : 'Resume'}">${timer.running ? '❚❚' : '▶'}</button><button type="button" class="timer-button stop" id="timer-stop" aria-label="Stop and log the time">■</button></div>`
+      : mine.length
+        ? `<p class="timer-clock idle">00:00:00</p><div class="timer-start"><select id="timer-story" aria-label="Story to time">${mine
+            .map((issue) => `<option value="${issue.id}">${html(issue.title)}</option>`)
+            .join(
+              '',
+            )}</select><button type="button" class="timer-button" id="timer-start" aria-label="Start the timer">▶</button></div>`
+        : '<p class="timer-story">Nothing of yours in the sprint to time.</p>'
+  }</section>`;
+};
+
 export const overview = () => {
   const sprint = activeSprint();
   const action = state.sprints.length
-    ? `<button class="button ai-outline" id="write-update">${spark(13)}Stakeholder update</button><button class="button dark" id="log-work">Log work <span>↗</span></button>`
-    : '<button class="button dark" id="new-sprint">Create first sprint <span>↗</span></button>';
+    ? `<button class="button ai-outline" id="write-update">${spark(13)}Stakeholder update</button><button class="button dark" id="new-issue">${icon('plus', 15)}Add story</button><button class="button" id="log-work">Log work</button>`
+    : `<button class="button dark" id="new-sprint">${icon('plus', 15)}Create first sprint</button>`;
   // What the sprint needs first -- the summary and what to look at -- then the
-  // numbers behind it. The summary sat at the foot of the page before.
-  return `${onboarding()}${head('Overview', html(sprint.name), sprintRange(sprint), action)}${updatePanel()}${digestPanel()}${insightPanel()}${stats()}<div class="grid-two"><div class="panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(sprint.name)}</span></div>${burndownChart()}</div>${state.activities.length ? activityPanel() : '<div></div>'}</div>${teamPanel()}${state.sprints.length ? sprintPanel() : ''}`;
+  // numbers behind it, in the dashboard's grid.
+  return `${onboarding()}${head('Overview', html(sprint.name), sprint.goal ? html(sprint.goal) : sprintRange(sprint), action)}${updatePanel()}${digestPanel()}${insightPanel()}${statCards(sprint)}<div class="dashboard">
+    <section class="panel days-card"><div class="panel-head"><h2>Sprint days</h2><span class="subhead">Points finished each day</span></div>${sprintDays()}</section>
+    ${nextUp(sprint)}
+    ${epicCard()}
+    ${teamWork()}
+    ${sprintGauge()}
+    ${timerCard()}
+  </div>${state.activities.length ? activityPanel() : ''}`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
@@ -492,6 +744,7 @@ export const analytics = () => {
       ${tile(perPoint === '—' ? '—' : `${perPoint}h`, 'Hours per point', 'what the planner estimates with')}
       ${tile(Math.round(hours) || '—', 'Hours logged', 'across every sprint')}
     </div>
+    <div class="panel burndown-panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(activeSprint().name)}</span></div>${burndownChart()}</div>
     ${forecastPanel()}
     <div class="grid-two">
       <div class="panel">
@@ -1246,6 +1499,14 @@ export const issuePanel = () => {
     <div class="drawer-actions">
       <button class="button dark" id="save-issue" data-issue="${issue.id}">Save changes</button>
       <button class="button" id="cancel-issue">Cancel</button>
+      ${
+        // Time can only be logged against a sprint, so backlog stories have no timer.
+        issue.sprintId && issue.status !== 'done'
+          ? state.timer?.issue_id === issue.id
+            ? '<span class="timing">Being timed</span>'
+            : `<button class="button" id="time-issue" data-issue="${issue.id}">▶ Start timer</button>`
+          : ''
+      }
       ${
         // Worth splitting: work that is not done and too big to sit comfortably in a sprint.
         issue.status !== 'done' && Number(issue.points) >= 5

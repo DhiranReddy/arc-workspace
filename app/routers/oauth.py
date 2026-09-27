@@ -99,9 +99,10 @@ def _who(name: str, access_token: str) -> tuple[str, str]:
 
 
 @router.get("/providers")
-def sign_in_providers() -> dict[str, list[str]]:
-    """Which providers the sign-in page may offer: those set up on this server."""
-    return {"providers": configured()}
+def sign_in_providers() -> dict:
+    """Which providers the sign-in page may offer -- those set up on this server
+    -- and where the desktop app is downloaded, if anywhere."""
+    return {"providers": configured(), "desktop_download_url": settings.desktop_download_url}
 
 
 @router.get("/oauth/{name}/start")

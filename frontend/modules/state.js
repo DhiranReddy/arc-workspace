@@ -69,6 +69,12 @@ export const state = {
   issueLabel: 'all',
   // Google, GitHub: the sign-in providers this server offers.
   providers: [],
+  // Where this server says the desktop app is downloaded, if anywhere.
+  desktopDownload: '',
+  // The browser's offer to install the app, when it has made one.
+  installPrompt: null,
+  // Closed the sidebar's "Get the app" card: not offered again on this device.
+  appCardClosed: storage('appCardClosed', false),
   // Stories drafted from meeting notes, awaiting ticks: { data } or null.
   fromNotes: null,
   // The week written up for people outside the team: { data, loading } or null.
@@ -77,6 +83,8 @@ export const state = {
   editingDescription: null,
   // The backlog check: { review, estimates, loading, estimating }, or null.
   tidy: null,
+  // Your timer in this project: { issue_id, label, running, elapsed_seconds, readAt }.
+  timer: null,
   // The board's columns while a lead edits them; null when nobody is.
   columnsDraft: null,
   // Id of the story open in the side panel, if any. Not persisted: a reload
@@ -159,6 +167,7 @@ export const persist = () => {
     'memories',
     'journal',
     'epics',
+    'appCardClosed',
     'dismissedSuggestions',
     'view',
     'setupDismissed',

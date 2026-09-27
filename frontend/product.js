@@ -27,6 +27,7 @@ import {
   invitationTemplate,
   reviewAsText,
   spark,
+  timerSeconds,
 } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
 import { commands, filterCommands, paletteTemplate } from './modules/palette.js';
@@ -2547,6 +2548,71 @@ const bind = () => {
     }
   });
   document.querySelector('#log-work')?.addEventListener('click', () => modal('work'));
+  // The timer: each change comes back from the server as the timer now stands.
+  const timerAction = async (path, body) => {
+    try {
+      const timer = await apiRequest(
+        `/projects/${state.project.id}/timer${path}`,
+        { method: 'POST', body: body ? JSON.stringify(body) : undefined },
+        state.token,
+      );
+      state.timer = { ...timer, readAt: Date.now() };
+      render();
+    } catch (error) {
+      notify(error.message || 'The timer did not respond.');
+    }
+  };
+  document
+    .querySelector('#time-issue')
+    ?.addEventListener('click', (event) =>
+      timerAction('', { issue_id: event.currentTarget.dataset.issue }),
+    );
+  document
+    .querySelector('#timer-start')
+    ?.addEventListener('click', () =>
+      timerAction('', { issue_id: document.querySelector('#timer-story').value }),
+    );
+  document
+    .querySelector('#timer-toggle')
+    ?.addEventListener('click', () => timerAction(state.timer?.running ? '/pause' : '/resume'));
+  document.querySelector('#timer-stop')?.addEventListener('click', async () => {
+    try {
+      const stopped = await apiRequest(
+        `/projects/${state.project.id}/timer/stop`,
+        { method: 'POST' },
+        state.token,
+      );
+      state.timer = null;
+      notify(
+        stopped.logged_hours
+          ? `${stopped.logged_hours}h logged on ${stopped.label}.`
+          : 'Under a minute, so nothing was logged.',
+      );
+      commit();
+    } catch (error) {
+      notify(error.message || 'Could not stop the timer.');
+    }
+  });
+  document.querySelector('#app-card-close')?.addEventListener('click', () => {
+    state.appCardClosed = true;
+    persist();
+    render();
+  });
+  document.querySelector('#get-app')?.addEventListener('click', async () => {
+    if (state.installPrompt) {
+      state.installPrompt.prompt();
+      const { outcome } = await state.installPrompt.userChoice;
+      state.installPrompt = null;
+      if (outcome === 'accepted') notify('Installed. It opens in its own window from now on.');
+      render();
+    } else if (state.desktopDownload) {
+      window.open(state.desktopDownload, '_blank', 'noopener');
+    } else {
+      notify(
+        'In Chrome or Edge, use the install button in the address bar. In Safari, File → Add to Dock.',
+      );
+    }
+  });
   document.querySelector('#write-update')?.addEventListener('click', async () => {
     state.update = { loading: true };
     render();
@@ -3139,9 +3205,10 @@ const finishProviderSignIn = async () => {
 };
 /** Which providers this server offers on its sign-in page. */
 const loadProviders = async () => {
-  if (state.user) return;
   try {
-    state.providers = (await apiRequest('/auth/providers')).providers || [];
+    const offered = await apiRequest('/auth/providers');
+    state.providers = offered.providers || [];
+    state.desktopDownload = offered.desktop_download_url || '';
     if (!state.user) render();
   } catch {
     /* Password sign-in still works. */
@@ -3164,6 +3231,22 @@ const confirmEmail = async () => {
   }
   render();
 };
+// The timer's clock counts on its own: only its digits change, once a second.
+setInterval(() => {
+  const face = document.querySelector('#timer-clock');
+  if (face && state.timer?.running) {
+    const seconds = timerSeconds();
+    face.textContent = [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
+      .map((part) => String(part).padStart(2, '0'))
+      .join(':');
+  }
+}, 1000);
+// The browser's own offer to install the app, kept for the sidebar's button.
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  state.installPrompt = event;
+  if (state.user) render();
+});
 render();
 finishProviderSignIn();
 loadProviders();

@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     github_client_id: str = ""
     github_client_secret: str = ""
+    # Where people download the desktop app -- a release page -- offered in the
+    # sidebar. Empty: the sidebar offers installing from the browser instead.
+    desktop_download_url: str = ""
     # Where errors are reported: a Sentry DSN (pip install '.[observability]').
     # Empty: they are logged, and only logged.
     sentry_dsn: str = ""

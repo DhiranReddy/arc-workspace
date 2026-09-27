@@ -1,4 +1,4 @@
-/** The overview panel: a burndown drawn from server data, and the narrative. */
+/** The overview's dashboard and narrative, and the burndown (now in Analytics). */
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const SUMMARY = {
@@ -68,7 +68,7 @@ beforeEach(() => {
 });
 
 test('the burndown is drawn from the server series, not invented', async () => {
-  seed({ summary: SUMMARY });
+  seed({ summary: SUMMARY, view: 'analytics' });
   vi.resetModules();
   await import('../product.js');
 
@@ -85,7 +85,7 @@ test('the burndown is drawn from the server series, not invented', async () => {
 });
 
 test('a sprint with no burndown says so instead of drawing a flat line', async () => {
-  seed({ summary: { ...SUMMARY, burndown: [] } });
+  seed({ summary: { ...SUMMARY, burndown: [] }, view: 'analytics' });
   vi.resetModules();
   await import('../product.js');
 
@@ -141,9 +141,43 @@ test('the headline figures are the ones the server counted, not work-log points'
   vi.resetModules();
   await import('../product.js');
 
-  const tiles = [...document.querySelectorAll('.stat')].map((tile) =>
-    tile.textContent.replace(/\s+/g, ' '),
-  );
-  expect(tiles[0]).toContain('40%');
-  expect(tiles[0]).toContain('8 of 20 points');
+  const first = document.querySelector('.stat-card.hero').textContent.replace(/\s+/g, ' ');
+  expect(document.querySelector('.stat-card.hero strong').textContent).toBe('8');
+  expect(first).toContain('40% of 20 committed');
+});
+
+test('the dashboard shows each day, who is on what, and the sprint as a gauge', async () => {
+  seed({
+    summary: SUMMARY,
+    issues: [
+      { id: 'i1', sprintId: 's1', title: 'Refunds', points: 5, status: 'done', assignee: 'u1' },
+      {
+        id: 'i2',
+        sprintId: 's1',
+        title: 'Disputes',
+        points: 3,
+        status: 'in_progress',
+        assignee: 'u1',
+      },
+      { id: 'i3', sprintId: 's1', title: 'Receipts', points: 2, status: 'todo', assignee: null },
+    ],
+  });
+  vi.resetModules();
+  await import('../product.js');
+
+  // Five working days: none, 3 and 5 points finished, then two to come.
+  const days = [...document.querySelectorAll('.day-bars .day')];
+  expect(days).toHaveLength(5);
+  expect(days.filter((day) => day.classList.contains('ahead'))).toHaveLength(2);
+  expect(days.slice(0, 3).map((day) => day.title.split(': ')[1])).toEqual([
+    '0 points finished',
+    '3 points finished',
+    '5 points finished',
+  ]);
+  // Ada's story in hand is the one in progress.
+  const line = document.querySelector('.work-lines li').textContent.replace(/\s+/g, ' ');
+  expect(line).toContain('Working on Disputes');
+  expect(line).toContain('In progress');
+  // 5 of 10 points done.
+  expect(document.querySelector('.gauge p strong').textContent).toBe('50%');
 });

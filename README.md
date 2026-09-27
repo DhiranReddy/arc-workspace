@@ -593,10 +593,18 @@ into an empty shell, so `index.html` holds only a `noscript` message.
 size is a custom property, which is what makes the dark theme a token swap
 rather than a second stylesheet. Add colours as tokens, not as literals.
 
+The look is deep green on a soft grey page: the sidebar and top bar are
+rounded panels of their own, buttons are pills, and the deep green "hero"
+panels -- the headline figure, the time tracker, sign-in -- have their own
+tokens (`--hero-*`), the same in both themes. The overview is a dashboard: the
+sprint's four figures, points finished each day (hatched for the days to
+come), what is next, each epic's likely finish, who is on what, the sprint as a
+gauge, and a time tracker that logs to the sprint when it stops.
+
 Modals are declared one per entry in `MODALS` — fields plus an async submit —
 and every one writes through the API. Drag-and-drop is native HTML5, the
-palette is a filtered list over a plain input, and the burndown and velocity
-charts are inline SVG: the portal still has no runtime dependencies.
+palette is a filtered list over a plain input, and the charts -- the burndown
+and velocity in Analytics, the sprint gauge -- are inline SVG: the portal still has no runtime dependencies.
 
 It works down to 390px: below 900px the sidebar becomes a scrolling tab strip
 and the grid collapses to one column. Anything that cannot usefully reflow

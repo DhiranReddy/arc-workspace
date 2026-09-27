@@ -47,6 +47,10 @@ const PAIRS = [
   ['--nav-text', ['--nav-bg', '--nav-hover', '--nav-active']],
   ['--nav-text-2', ['--nav-bg', '--nav-hover', '--nav-active']],
   ['--ai', ['--surface', '--ai-soft', '--bg']],
+  ['--ink-text', ['--ink']],
+  ['--hero-text', ['--hero-bg', '--hero-bg-2']],
+  ['--hero-text-2', ['--hero-bg']],
+  ['--hero-accent', ['--hero-bg', '--hero-bg-2']],
 ];
 
 for (const theme of ['light', 'dark']) {

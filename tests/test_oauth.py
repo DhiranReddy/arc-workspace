@@ -39,10 +39,10 @@ def sign_in(client, call, after='/'):
 
 def test_only_providers_set_up_are_offered() -> None:
     client = TestClient(app)
-    assert client.get('/auth/providers').json() == {'providers': []}
+    assert client.get('/auth/providers').json() == {'providers': [], 'desktop_download_url': ''}
     assert client.get('/auth/oauth/github/start', follow_redirects=False).status_code == 404
     with patch.multiple(settings, **GITHUB):
-        assert client.get('/auth/providers').json() == {'providers': ['github']}
+        assert client.get('/auth/providers').json()['providers'] == ['github']
 
 
 def test_a_new_person_gets_a_confirmed_account_and_a_session() -> None:

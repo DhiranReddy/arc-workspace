@@ -97,6 +97,7 @@ export const syncProjectFromApi = async () => {
       history,
       finished,
       epics,
+      timer,
     ] = await Promise.all([
       get('/members'),
       // Leads only: what is connected, never the secrets.
@@ -117,6 +118,7 @@ export const syncProjectFromApi = async () => {
         ? get(`/issues?assignee_id=${state.user.id}&completed_since=${weekAgo}`)
         : null,
       get('/epics'),
+      get('/timer'),
     ]);
     if (!stillHere()) return;
     if (members) {
@@ -141,6 +143,8 @@ export const syncProjectFromApi = async () => {
     state.activities = activities || state.activities;
     state.memories = memories || state.memories;
     state.epics = epics || state.epics;
+    // When it was read, so the clock can count on from there without asking again.
+    state.timer = timer ? { ...timer, readAt: Date.now() } : null;
     state.journal = journal || state.journal;
     if (sprints) {
       state.sprints = sprints.map((sprint) => ({
