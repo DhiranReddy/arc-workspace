@@ -1119,7 +1119,9 @@ const bind = () => {
   document.querySelector('#project-switch')?.addEventListener('click', () => modal('project'));
   document.querySelector('#invite-side')?.addEventListener('click', () => modal('invite'));
   document.querySelector('#invite-team')?.addEventListener('click', () => modal('invite'));
-  document.querySelector('#add-holiday')?.addEventListener('click', () => modal('holiday'));
+  document
+    .querySelectorAll('#add-holiday, [data-book-leave-new]')
+    .forEach((button) => (button.onclick = () => modal('holiday')));
   document.querySelector('#new-issue')?.addEventListener('click', () => modal('issue'));
   document.querySelector('[data-new-story]')?.addEventListener('click', () => modal('issue'));
   document.querySelector('#banner-close')?.addEventListener('click', () => {

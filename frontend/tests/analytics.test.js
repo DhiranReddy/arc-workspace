@@ -62,7 +62,7 @@ beforeEach(async () => {
 });
 
 test('the running sprint is left out of average velocity', () => {
-  const tiles = [...document.querySelectorAll('.stat')].map((el) => el.textContent);
+  const tiles = [...document.querySelectorAll('.stat-card')].map((el) => el.textContent);
   const velocity = tiles.find((text) => text.includes('Average velocity'));
 
   // 18 and 24 across two finished sprints, not 14 across three.
@@ -71,7 +71,7 @@ test('the running sprint is left out of average velocity', () => {
 });
 
 test('predictability is measured over finished sprints only', () => {
-  const tiles = [...document.querySelectorAll('.stat')].map((el) => el.textContent);
+  const tiles = [...document.querySelectorAll('.stat-card')].map((el) => el.textContent);
   const predictability = tiles.find((text) => text.includes('Predictability'));
 
   // 18/20 and 24/20 capped at 1 -> (0.9 + 1) / 2 = 95%.
@@ -80,7 +80,7 @@ test('predictability is measured over finished sprints only', () => {
 
 test('the velocity chart still shows every sprint, including the open one', () => {
   // Leaving it off the chart would hide where the team currently is.
-  expect(document.querySelectorAll('.velocity rect')).toHaveLength(6);
+  expect(document.querySelectorAll('.velocity-row')).toHaveLength(3);
 });
 
 test('hours worked by someone who has left still appear under the bars', () => {

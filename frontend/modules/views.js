@@ -609,7 +609,8 @@ const teamWork = (sprint) => {
             ? ['In progress', 'moving']
             : ['Up next', 'waiting'];
     const use = Math.round(stats.utilization || 0);
-    return `<li title="${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}"><div class="who"><i class="avatar" style="--hue:${(state.members.indexOf(member) * 83) % 360}">${initials(member.name)}</i><div><b>${html(member.name)}</b><small class="work-state ${tone}">${label}</small></div></div><p class="load"><span>${stats.points} pts committed</span><b class="${use > 100 ? 'over' : use >= 85 ? 'full' : ''}">${use}% cap</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span><p class="sr-only">${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}</p></li>`;
+    const committed = theirs.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+    return `<li title="${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}"><div class="who"><i class="avatar" style="--hue:${(state.members.indexOf(member) * 83) % 360}">${initials(member.name)}</i><div><b>${html(member.name)}</b><small class="work-state ${tone}">${label}</small></div></div><p class="load"><span>${committed} pts committed</span><b class="${use > 100 ? 'over' : use >= 85 ? 'full' : ''}">${use}% cap</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span><p class="sr-only">${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}</p></li>`;
   });
   const over = state.members.filter((member) => memberStats(member).utilization > 100).length;
   return `<section class="card team-work"><div class="card-head"><div><h2>Team allocation &amp; headroom</h2><p>${html(sprint.name || 'The sprint')}: points committed against each person’s hours</p></div>${
@@ -730,36 +731,18 @@ export const sprintPanel = () =>
         `<div class="sprint-row"><strong>${html(sprint.name)}${sprint.goal ? ` · ${html(sprint.goal)}` : ''}</strong><span>${sprint.start.slice(5)} — ${sprint.end.slice(5)}</span><span>${historyFor(sprint.id).delivered_points} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
     )
     .join('')}</div></section>`;
-/** Committed against delivered, per sprint. The one chart a lead is asked about. */
+/** Committed against delivered, per sprint, as paired capsules: the chart a lead is asked about. */
 const velocityChart = (rows) => {
   if (rows.length < 1) {
     return '<div class="chart-empty">Velocity appears once a sprint has finished.</div>';
   }
-  const width = 560;
-  const height = 210;
-  const pad = { top: 12, right: 12, bottom: 34, left: 34 };
   const ceiling = Math.max(...rows.flatMap((row) => [row.committed, row.delivered]), 1);
-  const band = (width - pad.left - pad.right) / rows.length;
-  const barWidth = Math.min(26, (band - 10) / 2);
-  const y = (value) => pad.top + (1 - value / ceiling) * (height - pad.top - pad.bottom);
-  const base = y(0);
-
-  return `<svg class="velocity" viewBox="0 0 ${width} ${height}" role="img" aria-label="Committed against delivered points per sprint">
-    <line class="axis" x1="${pad.left}" y1="${base}" x2="${width - pad.right}" y2="${base}" />
-    <text class="tick" x="${pad.left - 8}" y="${y(ceiling) + 4}">${ceiling}</text>
-    <text class="tick" x="${pad.left - 8}" y="${base + 4}">0</text>
-    ${rows
-      .map((row, index) => {
-        const left = pad.left + band * index + (band - barWidth * 2 - 4) / 2;
-        return `<g>
-          <rect class="bar-committed" x="${left}" y="${y(row.committed)}" width="${barWidth}" height="${Math.max(1, base - y(row.committed))}" rx="3"><title>${html(row.name)}: ${row.committed} committed</title></rect>
-          <rect class="bar-delivered" x="${left + barWidth + 4}" y="${y(row.delivered)}" width="${barWidth}" height="${Math.max(1, base - y(row.delivered))}" rx="3"><title>${html(row.name)}: ${row.delivered} delivered</title></rect>
-          <text class="tick" x="${left + barWidth + 2}" y="${height - 12}">${html(row.short)}</text>
-        </g>`;
-      })
-      .join('')}
-  </svg>
-  <p class="chart-key"><b class="key-committed"></b> committed <b class="key-delivered"></b> delivered</p>`;
+  return `<div class="velocity-pairs" role="img" aria-label="Committed against delivered points per sprint">${rows
+    .map(
+      (row, index) =>
+        `<div class="pair${index === rows.length - 1 ? ' latest' : ''}"><span class="pair-figure">${row.delivered} / ${row.committed}</span><div class="pair-bars"><i class="committed" style="height:${Math.max(6, (row.committed / ceiling) * 100)}%" title="${html(row.name)}: ${row.committed} committed"></i><i class="delivered" style="height:${Math.max(6, (row.delivered / ceiling) * 100)}%" title="${html(row.name)}: ${row.delivered} delivered"></i></div><b>${html(row.name)}</b><small>${row.committed ? `${Math.round((row.delivered / row.committed) * 100)}%` : '—'}</small></div>`,
+    )
+    .join('')}</div>`;
 };
 
 export const analytics = () => {
@@ -769,6 +752,7 @@ export const analytics = () => {
     .sort((a, b) => (a.start || '').localeCompare(b.start || ''))
     .map((sprint) => ({
       name: sprint.name,
+      goal: sprint.goal,
       short: sprint.name.replace(/[^0-9]/g, '') || sprint.name.slice(0, 3),
       closed: Boolean(sprint.closed_at),
       committed: sprint.commitment || 0,
@@ -807,38 +791,115 @@ export const analytics = () => {
     .map(([key, worked]) => ({ name: names.get(key) || 'Former teammates', hours: worked }))
     .sort((a, b) => b.hours - a.hours);
   const peak = Math.max(...byPerson.map((row) => row.hours), 1);
+  const sprint = activeSprint();
+  const chance =
+    state.summary?.finish_chance?.probability != null ? state.summary.finish_chance : null;
+  const [done, moving, todo] = [
+    sprintPoints('done'),
+    sprintPoints('in_progress'),
+    sprintPoints('todo'),
+  ];
+  const total = done + moving + todo;
+  const share = total ? Math.round((done / total) * 100) : 0;
+  const ceiling = Math.max(1, ...rows.map((row) => Math.max(row.committed, row.delivered)));
+  const narrative = state.narrative;
+  const SIGNAL_ICON = { risk: 'warning', watch: 'error', good: 'verified_user', info: 'info' };
 
-  const tile = (value, label, note) =>
-    `<div class="stat"><strong>${value}</strong><span>${label}</span><small>${note}</small></div>`;
-
-  return `${head('Analytics', 'How the team actually delivers', 'Measured from finished stories and logged hours, not estimates.')}
-    <div class="stats">
-      ${tile(averageVelocity || '—', 'Average velocity', `points per sprint across ${finished.length || 0}`)}
-      ${tile(predictability ? `${predictability}%` : '—', 'Predictability', 'of what was committed')}
-      ${tile(perPoint === '—' ? '—' : `${perPoint}h`, 'Hours per point', 'what the planner estimates with')}
-      ${tile(Math.round(hours) || '—', 'Hours logged', 'across every sprint')}
-    </div>
-    <div class="panel burndown-panel"><div class="panel-head"><div><h2>Burndown</h2><p>Points outstanding per working day</p></div><span class="pill">${html(activeSprint().name)}</span></div>${burndownChart()}</div>
-    ${forecastPanel()}
-    <div class="grid-two">
-      <div class="panel">
-        <div class="panel-head"><div><h2>Velocity</h2><p>Committed against delivered, per sprint</p></div></div>
-        ${velocityChart(rows)}
-      </div>
-      <div class="panel">
-        <div class="panel-head"><div><h2>Where the hours went</h2><p>Logged work by person</p></div></div>
-        ${
-          byPerson.some((row) => row.hours)
-            ? `<div class="hours-list">${byPerson
-                .map(
-                  (row) => `<div class="hours-row">
+  return `${head(
+    'Analytics &amp; Burndown',
+    'How the team actually delivers',
+    'The burndown, the Monte Carlo replay of the team’s own days, and how every sprint landed. Measured from finished stories and logged hours, not estimates.',
+    `${state.sprints.length ? `<span class="filter-pill static">${icon('bolt', 18)}${html(sprint.name)}${sprint.closed_at ? '' : ' (active)'}</span>${sprint.start ? `<span class="filter-pill static">${icon('calendar_today', 18)}${html(shortDate(sprint.start))} – ${html(shortDate(sprint.end))}</span>` : ''}<button class="button dark" id="rebalance" type="button">${icon('autorenew', 18)}Rebalance simulation</button>` : ''}`,
+    { eyebrow: 'Sprint telemetry · Measured, not estimated' },
+  )}
+    <div class="stat-cards">${[
+      statCard({
+        title: 'Monte Carlo on-time',
+        value: chance ? `${chance.probability}%` : '—',
+        chip: chance ? `${icon('casino', 14)}2,000 replays` : '',
+        note: chance ? `of ${chance.days_sampled} days so far` : 'Needs a few working days',
+        hero: true,
+      }),
+      statCard({
+        title: 'Average velocity',
+        value: averageVelocity || '—',
+        unit: 'pts/sprint',
+        note: `${icon('show_chart', 16)}points per sprint across ${finished.length || 0}`,
+      }),
+      statCard({
+        title: 'Hours per point',
+        value: perPoint,
+        unit: perPoint === '—' ? '' : 'hrs',
+        note: '<i class="dot mint"></i>What the planner estimates with',
+      }),
+      statCard({
+        title: 'Predictability',
+        value: predictability ? `${predictability}%` : '—',
+        unit: predictability >= 85 ? 'optimal' : '',
+        note: `${icon('verified', 16)}of what was committed`,
+      }),
+    ].join('')}</div>
+    <div class="split-grid">
+      <div class="stack">
+        <section class="card burndown-panel"><div class="card-head"><div><h2>Burndown</h2><p>Points outstanding each working day, against the ideal line</p></div><p class="legend"><span><i class="line ideal"></i>Ideal line</span><span><i class="done"></i>Actual burn</span></p></div>${burndownChart()}</section>
+        <section class="card"><div class="card-head"><div><h2>Daily velocity rhythm</h2><p>Points finished each day of ${html(sprint.name || 'the sprint')}</p></div><p class="legend"><span><i class="done"></i>Done</span><span><i class="moving"></i>Today</span><span><i class="todo"></i>Still to come</span></p></div>${sprintDays(sprint)}</section>
+        <section class="card"><div class="card-head"><div><h2>Historical sprint velocity &amp; capacity</h2><p>Committed against delivered points, sprint by sprint</p></div>${predictability ? `<span class="tag mint">${icon('trending_up', 14)}${predictability}% delivery accuracy</span>` : ''}</div>
+          ${
+            rows.length
+              ? `<div class="velocity">${rows
+                  .map(
+                    (row) =>
+                      `<div class="velocity-row"><p><b>${html(row.name)}${row.goal ? ` <small>(${html(row.goal)})</small>` : ''}${row.closed ? '' : ' <i class="dot mint" title="Running"></i>'}</b><span>${row.committed} committed / <b>${row.delivered} ${row.closed ? 'delivered' : 'burned'}</b>${row.committed ? ` (${Math.round((row.delivered / row.committed) * 100)}%)` : ''}</span></p><span class="velocity-bar" title="${html(row.name)}: ${row.delivered} of ${row.committed}"><i class="committed" style="width:${(row.committed / ceiling) * 100}%"></i><i class="delivered${row.closed ? '' : ' open'}" style="width:${(row.delivered / ceiling) * 100}%"></i></span></div>`,
+                  )
+                  .join('')}</div>`
+              : '<div class="chart-empty">Velocity appears once a sprint has finished.</div>'
+          }
+        </section>
+        <section class="card"><div class="card-head"><div><h2>Where the hours went</h2><p>Logged work by person</p></div>${hours ? `<span class="tag">${Math.round(hours)}h logged</span>` : ''}</div>
+          ${
+            byPerson.some((row) => row.hours)
+              ? `<div class="hours-list">${byPerson
+                  .map(
+                    (row) => `<div class="hours-row">
                     <span class="person"><i class="avatar">${initials(row.name)}</i>${html(row.name)}</span>
                     <span class="load-bar"><i style="width:${Math.round((row.hours / peak) * 100)}%"></i></span>
                     <span class="figure">${Math.round(row.hours)}h</span>
                   </div>`,
-                )
-                .join('')}</div>`
-            : '<div class="chart-empty">Log work against the sprint to see where time goes.</div>'
+                  )
+                  .join('')}</div>`
+              : '<div class="chart-empty">Log work against the sprint to see where time goes.</div>'
+          }
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('psychology', 20)}</i><h2>AI risk signals</h2></div><span class="tag mint">${narrative?.generated_by && narrative.generated_by !== 'rules' ? html(narrative.generated_by) : 'From your data'}</span></div>
+          ${
+            narrative?.signals?.length
+              ? `<ul class="risk-cards">${narrative.signals
+                  .slice(0, 4)
+                  .map(
+                    (signal) =>
+                      `<li class="${signal.level}"><i class="tile soft">${icon(SIGNAL_ICON[signal.level] || 'info', 18)}</i><p>${html(signal.message)}</p></li>`,
+                  )
+                  .join('')}</ul>`
+              : '<p class="muted-note">Nothing flagged. Risks appear here as the sprint runs.</p>'
+          }
+        </section>
+        <section class="card gauge-card"><div class="card-head centered"><div><h2>Sprint commitment</h2><p>Current completion</p></div></div>${halfGauge(
+          share,
+          'Projected delivery',
+          total
+            ? [
+                [(done / total) * 100, 'done'],
+                [(moving / total) * 100, 'moving'],
+              ]
+            : null,
+        )}<p class="gauge-key boxed"><span class="strong"><i class="done"></i>Delivered (${done}p)</span><span class="quiet"><i class="todo"></i>Remaining (${moving + todo}p)</span></p></section>
+        ${forecastPanel()}
+        ${
+          chance
+            ? `<section class="timer-card replay-card"><div class="timer-head"><p>${icon('science', 18)}Monte Carlo replay</p><span class="timer-key">2,000 runs</span></div><p class="replay-text">The team’s ${chance.days_sampled} working days so far, replayed over the ${chance.days_left} left.${chance.likely_by ? ` Half the replays finish by <b>${html(shortDate(chance.likely_by))}</b>` : ''}${chance.safe_by ? `, and 85 in 100 by <b>${html(shortDate(chance.safe_by))}</b>.` : '.'}</p><div class="replay-margin"><p><span>Likely on time</span><b>${chance.probability}%</b></p><span class="glance-bar"><i style="width:${chance.probability}%"></i></span></div></section>`
+            : ''
         }
       </div>
     </div>`;
@@ -849,56 +910,123 @@ export const sprints = () => {
     .filter((sprint) => (sprint.start || '').startsWith(String(state.year)))
     .sort((a, b) => (b.start || '').localeCompare(a.start || ''));
   const current = activeSprint();
+  const closed = state.sprints.filter((sprint) => sprint.closed_at);
+  const recent = state.sprints
+    .slice()
+    .sort((a, b) => (a.start || '').localeCompare(b.start || ''))
+    .slice(-5)
+    .map((sprint) => ({
+      name: sprint.name,
+      committed: sprint.commitment || 0,
+      delivered: historyFor(sprint.id).delivered_points,
+    }));
+  const scored = closed.filter((sprint) => sprint.commitment);
+  const average = scored.length
+    ? (
+        scored.reduce((sum, sprint) => sum + historyFor(sprint.id).delivered_points, 0) /
+        scored.length
+      ).toFixed(1)
+    : '—';
+  const accuracy = scored.length
+    ? (
+        (scored.reduce(
+          (sum, sprint) =>
+            sum + Math.min(1, historyFor(sprint.id).delivered_points / sprint.commitment),
+          0,
+        ) /
+          scored.length) *
+        100
+      ).toFixed(1)
+    : '—';
+  const decisions = state.memories.filter((item) => item.kind === 'decision').length;
+  const range = (sprint) =>
+    sprint.start
+      ? `${shortDate(sprint.start)} – ${shortDate(sprint.end)}, ${sprint.end.slice(0, 4)}`
+      : '';
 
   const row = (sprint) => {
     const totals = historyFor(sprint.id);
     const delivered = totals.delivered_points;
     const open = totals.stories - totals.done_stories;
-    const share = sprint.commitment
-      ? Math.min(100, Math.round((delivered / sprint.commitment) * 100))
-      : 0;
-    const closed = Boolean(sprint.closed_at);
-    const isCurrent = sprint.id === current.id && !closed;
-    return `<article class="sprint-card${isCurrent ? ' current' : ''}${closed ? ' closed' : ''}">
+    const share = sprint.commitment ? Math.round((delivered / sprint.commitment) * 100) : 0;
+    const isClosed = Boolean(sprint.closed_at);
+    const isCurrent = sprint.id === current.id && !isClosed;
+    return `<article class="card sprint-card${isCurrent ? ' current' : ''}${isClosed ? ' closed' : ''}">
       <div class="sprint-card-head">
-        <div>
-          <h3>${html(sprint.name)}</h3>
-          <p>${sprint.goal ? html(sprint.goal) : 'No goal set'}</p>
-        </div>
-        <span class="pill${isCurrent ? ' marked' : ''}">${html(sprint.status)}</span>
+        <span class="sprint-chip${isCurrent ? ' live' : ''}">${html(sprint.name)}</span>
+        <h3>${sprint.goal ? html(sprint.goal) : 'No goal set'}</h3>
+        ${sprint.start ? `<span class="tag mint">${html(range(sprint))}</span>` : ''}
+        <span class="sprint-status">${icon(isClosed ? 'archive' : isCurrent ? 'bolt' : 'schedule', 16)}${html(sprint.status)}</span>
       </div>
       <div class="sprint-figures">
-        <span><b>${delivered}</b> of ${sprint.commitment} pts</span>
-        <span>${html(sprint.start)} → ${html(sprint.end)}</span>
-        <span>${open} open ${open === 1 ? 'story' : 'stories'}</span>
+        <span>${icon('check_circle', 16)}Delivered: ${delivered}/${sprint.commitment} pts (${share}%)</span>
+        <span>${icon('task_alt', 16)}${totals.done_stories} of ${totals.stories} stories</span>
+        ${open ? `<span>${icon('pending', 16)}${open} open ${open === 1 ? 'story' : 'stories'}</span>` : ''}
       </div>
-      <div class="meter"><i style="width:${share}%"></i></div>
-      ${
-        closed
-          ? `<div class="sprint-card-actions"><p class="sprint-note">Closed. Kept as history.</p><button class="button ai-outline" data-retro="${sprint.id}">${spark(13)}Retrospective</button></div>`
-          : `<div class="sprint-card-actions">
-              <button class="button outline" data-edit-sprint="${sprint.id}">Edit</button>
-              <button class="button outline" data-close-sprint="${sprint.id}">Close sprint</button>
-              ${totals.stories ? '' : `<button class="button outline danger" data-delete-sprint="${sprint.id}">Delete</button>`}
-              <button class="button ai-outline" data-retro="${sprint.id}">${spark(13)}Retrospective</button>
-            </div>`
-      }
+      <div class="sprint-card-actions">
+        <button class="button${isClosed ? ' dark' : ' ai-outline'}" data-retro="${sprint.id}">${spark(13)}${isClosed ? 'Retrospective' : 'Draft retrospective'}</button>
+        ${
+          isClosed
+            ? '<span class="sprint-note">Closed. Kept as history.</span>'
+            : `<button class="button" data-edit-sprint="${sprint.id}">Edit</button>
+              <button class="button" data-close-sprint="${sprint.id}">Close sprint</button>
+              ${totals.stories ? '' : `<button class="button danger" data-delete-sprint="${sprint.id}">Delete</button>`}`
+        }
+      </div>
     </article>`;
   };
+  const f = state.forecast;
+  const curve = f?.average_velocity
+    ? `<section class="timer-card replay-card"><div class="timer-head"><p>${icon('casino', 18)}Velocity spread</p><span class="timer-key">${scored.length} sprints</span></div><p class="replay-text">How much this team delivers in a sprint, from its finished ones.</p><div class="bell"><p><span>Slowest (${f.slowest} pts)</span><b>Typical (${f.average_velocity} pts)</b><span>Fastest (${f.fastest} pts)</span></p><svg viewBox="0 0 200 60" aria-hidden="true"><path d="M5 55 C 60 55, 75 8, 100 8 S 140 55, 195 55" /><line x1="100" y1="8" x2="100" y2="55" /></svg><p class="bell-foot">${accuracy === '—' ? '' : `${accuracy}% predictability`}</p></div><button type="button" class="button wide" data-view="analytics">${icon('refresh', 18)}See the analytics</button></section>`
+    : '';
 
-  return `${head('Sprints', 'Sprint history', 'Every sprint this team has run, and how each one landed.', '<button class="button dark" id="new-sprint">+ New sprint</button>')}
-    ${retroPanel()}
-    <div class="year-nav">
-      <button class="button outline" id="prev-year" aria-label="Previous year">←</button>
-      <strong>${state.year}</strong>
-      <button class="button outline" id="next-year" aria-label="Next year">→</button>
-      <span>${inYear.length} ${inYear.length === 1 ? 'sprint' : 'sprints'}</span>
-    </div>
-    ${
-      inYear.length
-        ? `<div class="sprint-grid">${inYear.map(row).join('')}</div>`
-        : '<div class="chart-empty">No sprints ran in ' + state.year + '.</div>'
-    }`;
+  return `${head(
+    'Sprint History',
+    'Sprint history',
+    'Every sprint this team has run: committed against delivered, and the retrospectives kept in memory.',
+    `<button class="button dark" id="new-sprint">${icon('add', 18)}New sprint</button>`,
+    { eyebrow: 'Closed cycles · Sprint performance &amp; knowledge' },
+  )}
+    <div class="stat-cards">${[
+      statCard({
+        title: 'Completed sprints',
+        value: closed.length,
+        unit: closed.length === 1 ? 'sprint' : 'sprints',
+        chip: `${state.sprints.length} in all`,
+        hero: true,
+      }),
+      statCard({
+        title: 'Average velocity',
+        value: average,
+        unit: 'pts',
+        note: 'Delivered per closed sprint',
+      }),
+      statCard({
+        title: 'Delivery accuracy',
+        value: accuracy === '—' ? '—' : `${accuracy}%`,
+        note: 'Committed vs delivered',
+      }),
+      statCard({
+        title: 'Retrospective actions',
+        value: decisions,
+        unit: 'kept',
+        chip: 'In memory',
+        chipTone: 'soft',
+        note: 'Read by the planner',
+        view: 'memory',
+      }),
+    ].join('')}</div>
+    <div class="split-grid">
+      <div class="stack">
+        <section class="card"><div class="card-head"><div><h2>${recent.length}-sprint velocity trajectory</h2><p>Committed points against what was delivered</p></div><p class="legend"><span><i class="done"></i>Delivered</span><span><i class="moving"></i>Committed</span></p></div>${velocityChart(recent)}</section>
+        <div class="section-head"><h2>${icon('inventory_2', 22)}Sprint ledgers</h2><p><button class="icon-button" id="prev-year" aria-label="Previous year">${icon('chevron_left', 20)}</button><strong>${state.year}</strong><button class="icon-button" id="next-year" aria-label="Next year">${icon('chevron_right', 20)}</button>${inYear.length} ${inYear.length === 1 ? 'sprint' : 'sprints'}</p></div>
+        ${inYear.length ? `<div class="sprint-grid">${inYear.map(row).join('')}</div>` : `<div class="chart-empty">No sprints ran in ${state.year}.</div>`}
+      </div>
+      <div class="stack">
+        ${retroPanel() || `<section class="card"><div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>Retrospectives</h2></div></div><p class="muted-note">Open a sprint’s retrospective to see what went well, what to improve and what to do next, drafted from its data. What you tick is kept in work memory.</p></section>`}
+        ${curve}
+      </div>
+    </div>`;
 };
 
 export const calendar = () => {
@@ -917,10 +1045,19 @@ export const calendar = () => {
   const byMember = new Map(state.members.map((member) => [member.id, member]));
   const leaveOn = (date) =>
     state.holidays.filter((leave) => date >= leave.start_date && date <= leave.end_date);
+  const who = (leave) =>
+    leave.member_id ? byMember.get(leave.member_id)?.name || 'Teammate' : 'Everyone';
+  const hueOf = (leave) => {
+    const member = byMember.get(leave.member_id);
+    return member ? (state.members.indexOf(member) * 83) % 360 : 150;
+  };
 
   const cells = [];
+  const lead = new Date(year, monthIndex, 1 - firstWeekday);
   for (let blank = 0; blank < firstWeekday; blank += 1) {
-    cells.push('<div class="cal-cell empty"></div>');
+    const day = new Date(lead);
+    day.setDate(lead.getDate() + blank);
+    cells.push(`<div class="cal-cell empty"><span class="cal-day">${day.getDate()}</span></div>`);
   }
   for (let day = 1; day <= daysInMonth; day += 1) {
     const date = iso(day);
@@ -929,127 +1066,291 @@ export const calendar = () => {
     const inSprint = sprint.start && date >= sprint.start && date <= sprint.end;
     const away = leaveOn(date);
     const chips = away
-      .slice(0, 3)
+      .slice(0, 2)
       .map((leave) => {
-        const person = byMember.get(leave.member_id);
-        const name = leave.member_id ? person?.name || 'Teammate' : 'Everyone';
+        const name = who(leave);
         const label = `${name} — ${leave.reason || 'Leave'}${leave.half_day ? ' (half day)' : ''}`;
-        return `<i class="cal-away${leave.member_id ? '' : ' team'}" title="${html(label)}">${leave.member_id ? initials(name) : 'All'}</i>`;
+        return leave.member_id
+          ? `<span class="cal-away" title="${html(label)}"><i class="avatar" style="--hue:${hueOf(leave)}">${initials(name)}</i><span><b>${html(name.split(' ')[0])}</b><small>${leave.half_day ? 'Half day' : html(leave.reason || 'Leave')}</small></span></span>`
+          : `<span class="cal-away team" title="${html(label)}"><b>${html(leave.reason || 'Team day off')}</b></span>`;
       })
       .join('');
+    const marks = [
+      sprint.start === date ? `<em class="cal-mark">${html(sprint.name)} start</em>` : '',
+      sprint.end === date ? `<em class="cal-mark">${html(sprint.name)} end</em>` : '',
+    ].join('');
     const classes = [
       'cal-cell',
       weekend ? 'weekend' : '',
       inSprint ? 'in-sprint' : '',
       date === today ? 'today' : '',
       away.length ? 'has-leave' : '',
+      away.some((leave) => !leave.member_id) ? 'team-off' : '',
     ]
       .filter(Boolean)
       .join(' ');
     cells.push(
       `<button class="${classes}" data-book-leave="${date}" aria-label="Book leave on ${date}">
-        <span class="cal-day">${day}</span>
-        <span class="cal-chips">${chips}${away.length > 3 ? `<i class="cal-away more">+${away.length - 3}</i>` : ''}</span>
+        <span class="cal-top"><span class="cal-day">${day}</span>${marks}${date === today ? '<i class="dot mint"></i>' : ''}</span>
+        <span class="cal-chips">${chips}${away.length > 2 ? `<span class="cal-away more">+${away.length - 2}</span>` : ''}</span>
       </button>`,
     );
   }
+  const trailing = (7 - (cells.length % 7)) % 7;
+  for (let extra = 1; extra <= trailing; extra += 1) {
+    cells.push(`<div class="cal-cell empty"><span class="cal-day">${extra}</span></div>`);
+  }
 
-  const upcoming = state.holidays
+  const upcomingLeave = state.holidays
     .filter((leave) => leave.end_date >= today)
-    .sort((a, b) => a.start_date.localeCompare(b.start_date))
+    .sort((a, b) => a.start_date.localeCompare(b.start_date));
+  const upcoming = upcomingLeave
     .slice(0, 6)
     .map((leave) => {
-      const person = byMember.get(leave.member_id);
+      const name = who(leave);
       const span =
         leave.start_date === leave.end_date
-          ? leave.start_date
-          : `${leave.start_date} → ${leave.end_date}`;
+          ? `${shortDay(leave.start_date)} • ${leave.half_day ? 'Half day (0.5d)' : 'Full day (1.0d)'}`
+          : `${shortDate(leave.start_date)} – ${shortDate(leave.end_date)} • ${workingDaysBetween(leave.start_date, leave.end_date)} days`;
+      const inThisSprint =
+        sprint.start && leave.start_date <= sprint.end && leave.end_date >= sprint.start;
       return `<div class="leave-row">
-        <span class="person"><i class="avatar">${leave.member_id ? initials(person ? person.name : '?') : 'All'}</i>${html(leave.member_id ? person?.name || 'Teammate' : 'Everyone')}</span>
-        <span>${html(span)}${leave.half_day ? ' · half day' : ''}</span>
-        <span class="reason">${html(leave.reason || 'Leave')}</span>
-        <button class="link-danger" data-remove-leave="${leave.id}" aria-label="Remove this leave">Remove</button>
+        <div class="leave-who"><i class="avatar" style="--hue:${hueOf(leave)}">${leave.member_id ? initials(name) : 'All'}</i><div><b>${html(name)}</b><small>${html(span)}</small></div><button class="icon-button" data-remove-leave="${leave.id}" aria-label="Remove this leave">${icon('close', 18)}</button></div>
+        <p class="leave-foot"><span class="tag ${inThisSprint ? 'watch' : 'mint'}"><i class="dot"></i>${inThisSprint ? `In ${html(sprint.name)}: planner counts it` : 'Booked'}</span><span class="reason">${html(leave.reason || 'Leave')}</span></p>
       </div>`;
     })
     .join('');
 
+  // Leave inside the sprint, in hours, against everyone's hours in it.
+  const sprintDays = sprint.start ? workingDaysBetween(sprint.start, sprint.end) : 0;
+  const perDay = (member) => Number(member.capacityPerDay ?? 8);
+  const fullHours = state.members.reduce((sum, member) => sum + perDay(member) * sprintDays, 0);
+  let lostHours = 0;
+  if (sprint.start) {
+    for (const member of state.members) {
+      for (
+        let day = new Date(`${sprint.start}T00:00:00`);
+        localDay(day) <= sprint.end;
+        day.setDate(day.getDate() + 1)
+      ) {
+        if (!(day.getDay() % 6)) continue;
+        const date = localDay(day);
+        const leave = state.holidays.find(
+          (item) =>
+            (!item.member_id || item.member_id === member.id) &&
+            date >= item.start_date &&
+            date <= item.end_date,
+        );
+        if (leave) lostHours += perDay(member) * (leave.half_day ? 0.5 : 1);
+      }
+    }
+  }
+  const netHours = Math.round(fullHours - lostHours);
+  const netShare = fullHours ? Math.round((netHours / fullHours) * 100) : 0;
+  const soon = localDay(new Date(Date.now() + 14 * 86400000));
+  const soonDays = upcomingLeave
+    .filter((leave) => leave.start_date <= soon)
+    .reduce(
+      (sum, leave) =>
+        sum +
+        (leave.half_day
+          ? 0.5
+          : workingDaysBetween(
+              leave.start_date < today ? today : leave.start_date,
+              leave.end_date > soon ? soon : leave.end_date,
+            )),
+      0,
+    );
+  const teamDays = upcomingLeave.filter((leave) => !leave.member_id);
+  const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
+
   return `${head(
-    'Calendar',
+    'Team Calendar &amp; Leave',
     'Who is away',
-    'Leave reduces the hours the planner has to work with. Click any day to book it.',
-    '<button class="button" id="calendar-subscribe">Subscribe</button><button class="button dark" id="add-holiday">+ Book leave</button>',
+    'Leave, sprint boundaries and team days off, in one place. Leave reduces the hours the planner has to work with; click any day to book it.',
+    `<button class="button" id="calendar-subscribe">${icon('sync', 18)}Subscribe iCal / Google / Apple</button><button class="button dark" id="add-holiday">${icon('add', 18)}Book leave</button>`,
+    { eyebrow: `Schedule &amp; capacity${sprint.start ? ` · ${html(sprint.name)} running` : ''}` },
   )}
+  <div class="stat-cards">${[
+    statCard({
+      title: 'Upcoming leave',
+      value: soonDays,
+      unit: soonDays === 1 ? 'day' : 'days',
+      chip: '<i class="dot"></i>Next 14 days',
+      note: 'Counted in the plan',
+      hero: true,
+    }),
+    statCard({
+      title: 'Leave booked',
+      value: upcomingLeave.length,
+      unit: upcomingLeave.length === 1 ? 'entry' : 'entries',
+      note: `${icon('check_circle', 16)}From today on`,
+    }),
+    statCard({
+      title: 'Team days off',
+      value: teamDays.length,
+      unit: teamDays.length === 1 ? 'day' : 'days',
+      note: teamDays.length
+        ? `${icon('calendar_today', 16)}${html(shortDate(teamDays[0].start_date))}: ${html(teamDays[0].reason || 'Team day off')}`
+        : 'None booked',
+    }),
+    statCard({
+      title: 'Net capacity impact',
+      value: `−${Math.round(lostHours)}`,
+      unit: 'hrs',
+      chip: `${netShare}% available`,
+      note: sprint.start ? `in ${html(sprint.name)}` : 'No sprint running',
+    }),
+  ].join('')}</div>
   ${
     state.feed
-      ? `<section class="panel feed-panel"><div class="panel-head"><div><h2>Subscribe in your calendar</h2><p>Sprints, everyone’s leave and the standup, in Google Calendar, Outlook or Apple Calendar. Add it “from URL”; it keeps itself up to date.</p></div><button type="button" class="drawer-close" id="feed-close" aria-label="Close">✕</button></div><div class="feed-row"><input id="feed-url" readonly value="${html(state.feed)}" aria-label="Calendar address" /><button type="button" class="button dark" id="feed-copy">Copy</button></div><p class="muted-note">Anyone with this address can see this calendar, so keep it to yourself. <button type="button" class="link-danger" id="feed-reset">Make a new address</button> and the old one stops working.</p></section>`
+      ? `<section class="card feed-panel"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('calendar_month', 20)}</i><div><h2>Live calendar feed (iCal)</h2><p>Sprints, everyone’s leave and the standup, in Google Calendar, Outlook or Apple Calendar. Add it “from URL”; it keeps itself up to date.</p></div></div><button type="button" class="icon-button" id="feed-close" aria-label="Close">${icon('close', 18)}</button></div><div class="feed-row">${icon('key', 18)}<input id="feed-url" readonly value="${html(state.feed)}" aria-label="Calendar address" /><button type="button" class="button dark" id="feed-copy">${icon('content_copy', 16)}Copy feed URL</button></div><p class="rule-note">${icon('shield', 18)}<span>Anyone with this address can see this calendar, so keep it to yourself. <button type="button" class="link-danger" id="feed-reset">Make a new address</button> and the old one stops working.</span></p></section>`
       : ''
   }
-  <div class="panel">
-    <div class="panel-head">
-      <div><h2>${html(monthName)}</h2><p>${sprint.start ? `${html(sprint.name)} runs ${html(sprint.start)} to ${html(sprint.end)}` : 'No sprint running'}</p></div>
-      <div class="month-nav">
-        <button class="button outline" id="prev-month" aria-label="Previous month">←</button>
-        <button class="button outline" id="this-month">Today</button>
-        <button class="button outline" id="next-month" aria-label="Next month">→</button>
-      </div>
+  <div class="split-grid">
+    <div class="stack">
+      <section class="card calendar-card">
+        <div class="card-head">
+          <div class="card-title"><h2 class="month-title">${html(monthName)}</h2></div>
+          <div class="month-nav">
+            <button class="icon-button" id="prev-month" aria-label="Previous month">${icon('chevron_left', 20)}</button>
+            <button class="pill-button" id="this-month">Today</button>
+            <button class="icon-button" id="next-month" aria-label="Next month">${icon('chevron_right', 20)}</button>
+          </div>
+        </div>
+        ${sprint.start ? `<div class="sprint-banner"><p>${icon('bolt', 18)}<b>${html(sprint.name)}${sprint.goal ? `: ${html(sprint.goal)}` : ''}</b><span>• ${html(shortDate(sprint.start))} – ${html(shortDate(sprint.end))} • ${left} working ${left === 1 ? 'day' : 'days'} remaining</span></p><p><span class="tag solid">${sprint.commitment} SP total</span></p></div>` : ''}
+        <div class="cal-scroll"><div class="cal-grid">
+          ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<b class="cal-head">${day}</b>`).join('')}
+          ${cells.join('')}
+        </div></div>
+        <p class="cal-legend"><span><i class="swatch sprint"></i>Sprint window</span><span><i class="swatch leave"></i>Personal leave</span><span><i class="swatch team"></i>Team day off</span></p>
+      </section>
     </div>
-    <div class="cal-scroll"><div class="cal-grid">
-      ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<b class="cal-head">${day}</b>`).join('')}
-      ${cells.join('')}
-    </div></div>
-    <p class="cal-legend"><i class="swatch sprint"></i> sprint days <i class="swatch leave"></i> someone away</p>
-  </div>
-  <div class="section-title" style="margin-top:var(--s6)"><h2>Upcoming leave</h2></div>
-  ${upcoming ? `<div class="leave-list">${upcoming}</div>` : '<div class="chart-empty">No leave booked. Click a day above to add some.</div>'}`;
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><div class="card-title"><h2>Booked team leave</h2><span class="tag mint">${upcomingLeave.length} ${upcomingLeave.length === 1 ? 'entry' : 'entries'}</span></div></div>
+        ${upcoming ? `<div class="leave-list">${upcoming}</div>` : '<p class="muted-note">No leave booked. Click a day to add some.</p>'}
+        <button type="button" class="button wide" data-book-leave-new>${icon('add_circle', 18)}Book new leave</button>
+      </section>
+      ${
+        sprint.start
+          ? `<section class="timer-card capacity-card"><div class="timer-head"><p>Capacity after leave</p><span class="timer-key">${html(sprint.name)}</span></div><p class="capacity-title">Leave comes off the plan</p><p class="timer-kicker">Booked leave lowers each person’s hours in the sprint before any work is placed.</p><div class="capacity-box"><div><b>${netHours} / ${Math.round(fullHours)} hrs</b><small>Net working hours in ${html(sprint.name)}</small></div><span class="ring" style="--share:${netShare}"><b>${netShare}%</b></span></div><button type="button" class="button wide" data-view="plan">${icon('tune', 18)}Plan with this capacity</button></section>`
+          : ''
+      }
+    </div>
+  </div>`;
 };
 
 export const team = () => {
+  const today = localDay();
+  const sprint = activeSprint();
   const away = (member) => {
-    const today = localDay();
     const days = state.holidays
       .filter((leave) => leave.member_id === member.id && leave.end_date >= today)
       .map((leave) =>
         leave.start_date === leave.end_date
-          ? leave.start_date.slice(5)
-          : `${leave.start_date.slice(5)}–${leave.end_date.slice(5)}`,
+          ? shortDate(leave.start_date)
+          : `${shortDate(leave.start_date)}–${shortDate(leave.end_date)}`,
       );
     return days.length ? `Away ${days.slice(0, 2).join(', ')}` : 'No leave booked';
   };
+  const committedBy = (member) =>
+    state.issues
+      .filter((issue) => issue.assignee === member.id)
+      .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+  const committed = state.issues.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+  const stats = state.members.map((member) => memberStats(member));
+  const over = stats.filter((member) => member.utilization > 100).length;
+  const worked = stats.reduce((sum, member) => sum + member.hours, 0);
+  const available = stats.reduce((sum, member) => sum + member.available, 0);
+  const utilization = available ? Math.round((worked / available) * 100) : 0;
+  const SHADES = ['var(--accent)', 'var(--accent-2)', 'var(--mint-2)', 'var(--mint)'];
+  const ceiling = Math.max(sprint.commitment || 0, committed, 1);
+
   const rows = state.members
-    .map((member) => {
-      const stats = memberStats(member);
-      return `<div class="team-row" data-member="${member.id}">
-        <div class="person"><i class="avatar">${initials(member.name)}</i><span>${html(member.name)}${
+    .map((member, index) => {
+      const m = memberStats(member);
+      const mine = committedBy(member);
+      const story =
+        state.issues.find(
+          (issue) => issue.assignee === member.id && issue.status === 'in_progress',
+        ) || state.issues.find((issue) => issue.assignee === member.id && issue.status === 'todo');
+      const pr = story?.pullRequests?.[0];
+      const use = m.utilization;
+      const [tone, word] =
+        use > 100
+          ? ['risk', 'Over capacity']
+          : use >= 85
+            ? ['full', 'At capacity']
+            : ['', 'Healthy'];
+      return `<article class="card team-row" data-member="${member.id}">
+        <div class="standup-who"><i class="avatar large" style="--hue:${(index * 83) % 360}">${initials(member.name)}</i><div><p><strong>${html(member.name)}</strong>${
           isOwner() && member.id !== state.project.owner_id
             ? `<select class="role-select" data-role-member="${member.id}" aria-label="Role for ${html(member.name)}"><option value="member"${member.role === 'Lead' ? '' : ' selected'}>Member</option><option value="lead"${member.role === 'Lead' ? ' selected' : ''}>Lead</option></select>`
-            : `<small>${html(member.role)}</small>`
-        }</span></div>
-        <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
-        <label class="field wide"><span>Skills the planner matches on</span><input type="text" value="${html(member.skills || '')}" placeholder="React, Postgres, CI" data-field="skills" /></label>
-        <label class="field"><span>GitHub username</span><input type="text" value="${html(member.githubLogin || '')}" placeholder="gracehopper" data-field="github_login" /></label>
-        <div class="team-meta">
-          <span class="meter"><i style="width:${Math.min(100, stats.utilization)}%"></i></span>
-          <small>${stats.utilization}% used · ${away(member)}</small>
-        </div>
-        <div class="team-actions">
-          <button class="button outline" data-save-member="${member.id}">Save</button>
-          ${
-            isOwner() && member.id !== state.project.owner_id
-              ? `<button class="link-danger" data-remove-member="${member.id}">Remove</button>`
-              : ''
-          }
-        </div>
-      </div>`;
+            : `<span class="tag mint">${html(member.role)}</span>`
+        }</p><small>${html(member.skills || 'No skills listed yet')}</small></div><p class="points-cap"><b>${mine}</b><small>points committed</small></p></div>
+        <div class="current-work">${
+          story
+            ? `${pr ? `<p>${icon('call_merge', 16)}<code>${html(pr.title || `PR #${pr.number}`)}</code><span class="tag">PR #${pr.number}</span></p>` : ''}<p>${icon(story.status === 'in_progress' ? 'sync' : 'schedule', 16)}<b>${story.number ? `${html(state.project?.key || '')}-${story.number}: ` : ''}${html(story.title)}</b></p>`
+            : `<p>${icon('check_circle', 16)}<b>Nothing in hand</b><span class="tag">Free for work</span></p>`
+        }</div>
+        <div class="capacity-load"><p><span>Capacity load</span><b class="${tone}">${use}% (${word})</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span></div>
+        <div class="team-foot"><span>${icon('calendar_today', 16)}${Math.round(m.hours)}h of ${Math.round(m.available)}h · ${html(away(member))}</span>${
+          isOwner() && member.id !== state.project.owner_id
+            ? `<button class="link-danger" data-remove-member="${member.id}">Remove</button>`
+            : ''
+        }</div>
+        <details class="team-edit"><summary>${icon('tune', 16)}Hours, skills and GitHub</summary>
+          <div class="team-fields">
+            <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
+            <label class="field wide"><span>Skills the planner matches on</span><input type="text" value="${html(member.skills || '')}" placeholder="React, Postgres, CI" data-field="skills" /></label>
+            <label class="field"><span>GitHub username</span><input type="text" value="${html(member.githubLogin || '')}" placeholder="gracehopper" data-field="github_login" /></label>
+            <button class="button dark small" data-save-member="${member.id}">Save</button>
+          </div>
+        </details>
+      </article>`;
     })
     .join('');
+
+  // Two weeks of working days from today: each person's hours, or their leave.
+  const days = [];
+  for (let day = new Date(`${today}T00:00:00`); days.length < 10; day.setDate(day.getDate() + 1)) {
+    if (day.getDay() % 6) days.push(localDay(day));
+  }
+  const matrix = state.members
+    .map((member, index) => {
+      const cells = days
+        .map((date) => {
+          const leave = state.holidays.find(
+            (item) =>
+              (!item.member_id || item.member_id === member.id) &&
+              date >= item.start_date &&
+              date <= item.end_date,
+          );
+          const inSprint = sprint.start && date <= sprint.end;
+          return `<td class="${inSprint ? 'now' : 'next'}"><span class="hours${leave ? (leave.member_id ? ' pto' : ' holiday') : ''}" title="${html(leave ? leave.reason || 'Leave' : 'Working')}">${leave ? (leave.half_day ? 'Half' : leave.member_id ? 'PTO' : 'Off') : `${member.capacityPerDay ?? 8}h`}</span></td>`;
+        })
+        .join('');
+      const leaveDays = days.filter((date) =>
+        state.holidays.some(
+          (item) =>
+            (!item.member_id || item.member_id === member.id) &&
+            date >= item.start_date &&
+            date <= item.end_date,
+        ),
+      ).length;
+      return `<tr><th scope="row"><span class="matrix-who"><i class="avatar" style="--hue:${(index * 83) % 360}">${initials(member.name)}</i><span><b>${html(member.name)}</b><small class="${leaveDays ? 'risk' : ''}">${Math.round(((days.length - leaveDays) / days.length) * 100)}% available</small></span></span></th>${cells}</tr>`;
+    })
+    .join('');
+  const sprintCols = days.filter((date) => sprint.start && date <= sprint.end).length;
+
   const waiting = pendingInvites();
   // Leads only, because only a lead can read or cancel them -- and only when
-  // somebody is actually waiting. An empty panel here is a screen of nothing on
-  // the view a lead opens most, and the count is in the people panel already.
+  // somebody is actually waiting.
   const invited =
     isLead() && waiting.length
-      ? `<div class="panel">
-      <div class="panel-head"><div><h2>${waiting.length} pending ${waiting.length === 1 ? 'invitation' : 'invitations'}</h2><p>Nobody counts toward capacity until they accept.</p></div></div>
+      ? `<section class="card">
+      <div class="card-head"><div><h2>${waiting.length} pending ${waiting.length === 1 ? 'invitation' : 'invitations'}</h2><p>Nobody counts toward capacity until they accept.</p></div></div>
       <div class="invite-list">${waiting
         .map(
           (invite) => `<div class="invite-row">
@@ -1059,14 +1360,61 @@ export const team = () => {
       </div>`,
         )
         .join('')}</div>
-    </div>`
+    </section>`
       : '';
-  return `${head('Team', 'People and capacity', 'Hours and skills are what the planner assigns against. Edit them here.', isLead() ? '<button class="button dark" id="invite-team">+ Invite teammate</button>' : '')}
-    <div class="panel">
-      <div class="panel-head"><div><h2>${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</h2><p>${waiting.length} pending ${waiting.length === 1 ? 'invitation' : 'invitations'}</p></div><button class="button outline" id="book-leave-team">+ Book leave</button></div>
-      <div class="team-list">${rows || '<div class="chart-empty">Invite teammates to plan against their capacity.</div>'}</div>
-    </div>
-    ${invited}`;
+  return `${head(
+    'Members &amp; Capacity Planning',
+    'People and capacity',
+    'Sprint workload, each person’s hours and skills, and who is away. Hours and skills are what the planner assigns against.',
+    `<button class="button" id="book-leave-team">${icon('event_busy', 18)}Book leave</button>${isLead() ? `<button class="button" id="invite-team">${icon('person_add', 18)}Invite member</button><button class="button dark" type="button" data-rebalance>${icon('auto_awesome', 18)}Auto-balance workload (AI)</button>` : ''}`,
+    {
+      eyebrow: `${state.sprints.length ? `${html(sprint.name)} cadence · ` : ''}${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}`,
+    },
+  )}
+    <div class="stat-cards">${[
+      statCard({
+        title: 'Team capacity utilization',
+        value: `${utilization}%`,
+        chip: utilization <= 90 ? 'Healthy band' : 'Stretched',
+        note: `${Math.round(worked)}h of ${Math.round(available)}h worked`,
+        hero: true,
+      }),
+      statCard({
+        title: 'Committed points',
+        value: committed,
+        unit: 'pts',
+        note: `${sprint.commitment || 0} pts committed to ${html(sprint.name || 'the sprint')}`,
+        view: 'work',
+      }),
+      statCard({
+        title: 'Active squad size',
+        value: state.members.length,
+        unit: state.members.length === 1 ? 'person' : 'people',
+        note: `<i class="dot mint"></i>${state.members.filter((member) => away(member) === 'No leave booked').length} with no leave booked`,
+      }),
+      statCard({
+        title: 'Burnout risk',
+        value: over ? 'High' : 'Low',
+        unit: `(${over}/${state.members.length} flagged)`,
+        note: `${icon('check_circle', 16)}${over ? 'Someone is over their hours' : 'Nobody over their hours'}`,
+      }),
+    ].join('')}</div>
+    <section class="card">
+      <div class="card-head"><div><h2>Sprint allocation density</h2><p>Committed story points per person, against the sprint’s commitment</p></div>${sprint.commitment ? `<p class="target">${icon('speed', 18)}Commitment: <b>${sprint.commitment} pts</b></p>` : ''}</div>
+      <div class="segments tall">${state.members.map((member, index) => `<i style="width:${(committedBy(member) / ceiling) * 100}%;background:${SHADES[index % SHADES.length]}" title="${html(member.name)}: ${committedBy(member)} pts"></i>`).join('')}</div>
+      <p class="scale"><span>0 pts</span><span>${Math.round(ceiling / 2)} pts</span><span>${ceiling} pts</span></p>
+      <p class="segment-key">${state.members.map((member, index) => `<span><i style="background:${SHADES[index % SHADES.length]}"></i>${html(member.name)} (${committedBy(member)} pts)</span>`).join('')}${sprint.commitment > committed ? `<span class="quiet"><i></i>Room left (${sprint.commitment - committed} pts)</span>` : ''}</p>
+    </section>
+    <div class="section-head"><h2>Active squad roster</h2><span class="tag mint">${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</span><p>${html(sprint.name || '')} individual point load</p></div>
+    ${rows ? `<div class="team-list">${rows}</div>` : '<div class="chart-empty">Invite teammates to plan against their capacity.</div>'}
+    ${invited}
+    <section class="card">
+      <div class="card-head"><div><h2>Upcoming leave &amp; availability matrix</h2><p>The next two working weeks, with leave taken out</p></div><p class="legend"><span><i class="done"></i>Working</span><span><i class="risk"></i>Leave</span><span><i class="todo"></i>Team day off</span></p></div>
+      <div class="table-scroll"><table class="matrix">
+        <thead><tr><th scope="col">Person</th>${sprintCols ? `<th colspan="${sprintCols}" class="now">${html(sprint.name)} (current)</th>` : ''}${days.length - sprintCols ? `<th colspan="${days.length - sprintCols}" class="next">Lookahead</th>` : ''}</tr><tr><th></th>${days.map((date) => `<th class="${sprint.start && date <= sprint.end ? 'now' : 'next'}">${new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' })}<small>${Number(date.slice(8))}</small></th>`).join('')}</tr></thead>
+        <tbody>${matrix}</tbody>
+      </table></div>
+    </section>`;
 };
 
 /** One integration: what it does, whether it is on, and how to turn it on or off. */
@@ -1561,33 +1909,32 @@ const retroPanel = () => {
   if (!retro) return '';
   const sprint = state.sprints.find((item) => item.id === retro.sprintId);
   if (retro.loading || !retro.data) {
-    return `<section class="panel retro ai"><p class="eyebrow">${spark()}Retrospective · ${html(sprint?.name || '')}</p><div class="ask-turn ai thinking"><span></span><span></span><span></span></div></section>`;
+    return `<section class="card panel retro ai"><div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>${html(sprint?.name || '')} retrospective</h2></div></div><div class="ask-turn ai thinking"><span></span><span></span><span></span></div></section>`;
   }
   const { data } = retro;
   const byModel = data.generated_by !== 'rules';
-  const group = (name, label, items, kind) =>
+  const group = (name, label, glyph, items, kind) =>
     items.length
-      ? `<div class="retro-group"><h3>${label}</h3><ul>${items
+      ? `<div class="retro-group ${name}"><h3>${icon(glyph, 18)}${label}</h3><ul>${items
           .map(
             (item, index) =>
               `<li><label class="check"><input type="checkbox" data-retro-item="${name}:${index}" data-kind="${kind}" checked /> ${html(item)}</label></li>`,
           )
           .join('')}</ul></div>`
       : '';
-  return `<section class="panel retro${byModel ? ' ai' : ''}">
-    <div class="panel-head"><div><p class="eyebrow">${byModel ? spark() : ''}Retrospective · ${html(sprint?.name || '')}</p><h2>How the sprint went</h2></div><button type="button" class="drawer-close" id="retro-close" aria-label="Close">✕</button></div>
-    <ul class="retro-facts">${data.facts.map((fact) => `<li>${html(fact)}</li>`).join('')}</ul>
+  return `<section class="card panel retro${byModel ? ' ai' : ''}">
+    <div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>${html(sprint?.name || '')} retrospective</h2></div>${byModel ? `<span class="tag mint">${spark(12)}${html(data.generated_by)}</span>` : ''}<button type="button" class="icon-button" id="retro-close" aria-label="Close">${icon('close', 18)}</button></div>
+    <div class="retro-facts-box"><p class="brief-kicker">${byModel ? 'Synthesis' : 'From the sprint’s data'}</p><ul class="retro-facts">${data.facts.map((fact) => `<li>${html(fact)}</li>`).join('')}</ul></div>
     <div class="retro-groups">
-      ${group('went_well', 'Went well', data.went_well, 'event')}
-      ${group('to_improve', 'To improve', data.to_improve, 'event')}
-      ${group('actions', 'Next time', data.actions, 'decision')}
+      ${group('went_well', 'What went well', 'thumb_up', data.went_well, 'event')}
+      ${group('to_improve', 'What to improve', 'priority_high', data.to_improve, 'event')}
+      ${group('actions', 'Next time', 'flag', data.actions, 'decision')}
     </div>
     ${
       data.went_well.length + data.to_improve.length + data.actions.length
-        ? '<div class="plan-actions"><button class="button dark" id="retro-save">Save the ticked ones to team memory</button><span class="spacer">Next steps are kept as decisions.</span></div>'
+        ? `<div class="brief-actions"><button class="button dark wide" id="retro-save">${icon('psychology', 18)}Save the ticked ones to work memory</button></div><p class="muted-note">Next steps are kept as decisions, which the planner reads.</p>`
         : ''
     }
-    <p class="refresh">${byModel ? `Written by ${html(data.generated_by)}` : 'From the sprint’s data'}</p>
   </section>`;
 };
 
@@ -1939,24 +2286,76 @@ export const insightPanel = () => {
  */
 export const plan = () => {
   const proposal = state.plan;
+  const sprint = activeSprint();
   const action = state.planning
-    ? '<button class="button dark" disabled>Planning…</button>'
+    ? `<button class="button dark" disabled>${icon('autorenew', 18)}Planning…</button>`
     : `<div class="page-actions">${
         proposal
-          ? '<button class="button" id="make-plan">Re-plan</button>'
-          : '<button class="button dark" id="make-plan">Plan this sprint</button>'
-      }<button class="button" id="rebalance" title="Put owned, unfinished work back in the pot and share it out around current leave">Rebalance</button></div>`;
+          ? `<button class="button" id="discard-plan">${icon('close', 18)}Discard draft</button><button class="button" id="make-plan">${icon('refresh', 18)}Re-plan</button>`
+          : `<button class="button" id="rebalance" title="Put owned, unfinished work back in the pot and share it out around current leave">${icon('balance', 18)}Rebalance</button><button class="button dark" id="make-plan">${icon('rocket_launch', 18)}Plan this sprint</button>`
+      }</div>`;
+  const step = !proposal ? 1 : proposal.assignments.length ? 3 : 2;
+  const steps = `<ol class="plan-steps">${[
+    'Capacity &amp; leave assessment',
+    'Backlog ranking &amp; stories',
+    'Workload balance &amp; skills',
+    'Review &amp; accept',
+  ]
+    .map(
+      (label, index) =>
+        `<li class="${index + 1 < step ? 'done' : index + 1 === step ? 'active' : ''}"><i>${index + 1 < step ? icon('check', 16) : index + 1}</i><span><small>${index + 1 === step ? 'Active phase' : `Step ${index + 1}`}</small>${label}</span></li>`,
+    )
+    .join('')}</ol>`;
   const intro = head(
-    'Plan sprint',
+    state.sprints.length ? `Plan ${html(sprint.name)}` : 'Plan sprint',
     'Assign the work',
-    'Estimates and owners proposed from each teammate’s real availability.',
+    'Estimates and owners proposed from each teammate’s real availability, leave taken out. Nothing is saved until you accept.',
     action,
+    { eyebrow: 'Planning engine · Candidate sprint scoping' },
   );
   if (!state.sprints.length) {
     return `${intro}<div class="chart-empty">Create a sprint first, then add the stories you want planned.</div>`;
   }
+  const available = proposal
+    ? proposal.workload.reduce((sum, row) => sum + Number(row.available_hours || 0), 0)
+    : state.members.reduce((sum, member) => sum + memberStats(member).available, 0);
+  const leaveDays = proposal
+    ? proposal.workload.reduce((sum, row) => sum + (row.holiday_days || 0), 0)
+    : 0;
+  const chance = state.summary?.finish_chance?.probability;
+  const cards = `<div class="stat-cards">${[
+    statCard({
+      title: 'Target commitment',
+      value: sprint.commitment || 0,
+      unit: 'pts',
+      note: proposal
+        ? `${icon('trending_up', 16)}~${proposal.hours_per_point}h a point for this team`
+        : 'Set when the sprint was made',
+      hero: true,
+    }),
+    statCard({
+      title: 'Sprint window',
+      value: sprint.start
+        ? `${html(shortDate(sprint.start))} – ${html(shortDate(sprint.end))}`
+        : '—',
+      note: `<i class="dot mint"></i>${sprint.start ? workingDaysBetween(sprint.start, sprint.end) : 0} working days · ${state.members.length} people`,
+      small: true,
+    }),
+    statCard({
+      title: 'Net squad bandwidth',
+      value: Math.round(available),
+      unit: 'hrs',
+      note: `${icon('event_busy', 16)}${leaveDays ? `After ${leaveDays} days of leave` : 'With booked leave taken out'}`,
+    }),
+    statCard({
+      title: 'Confidence score',
+      value: chance != null ? `${chance}%` : proposal ? `${proposal.headroom_percent}%` : '—',
+      unit: chance != null ? 'on time' : proposal ? 'headroom' : '',
+      note: `${icon('psychology', 16)}${chance != null ? 'Replayed from the team’s own days' : 'Each person’s time left free'}`,
+    }),
+  ].join('')}</div>`;
   if (!proposal) {
-    return `${intro}<div class="chart-empty">Add stories to the board, then plan the sprint. Nothing is saved until you accept it.</div>`;
+    return `${intro}${steps}${cards}<div class="chart-empty">${icon('rocket_launch', 28)}<span>Add stories to the board, then plan the sprint. Owners are proposed around everyone’s hours and leave, and nothing is saved until you accept.</span></div>`;
   }
 
   const options = (selected) =>
@@ -1968,26 +2367,35 @@ export const plan = () => {
       .join('');
 
   if (!proposal.assignments.length && !proposal.unplanned.length) {
-    return `${intro}<div class="chart-empty">${
+    return `${intro}${steps}${cards}<div class="chart-empty">${
       proposal.rebalance
         ? 'Nothing on this board is unfinished, so there is no work to move.'
         : 'Every story on this board already has an owner. Rebalance to share them out again around current leave.'
     }</div>`;
   }
 
+  const all = allStories();
   const rows = proposal.assignments
-    .map(
-      (row) => `<div class="plan-row" data-issue="${row.issue_id}">
-        <div class="title">${html(row.title)}</div>
-        <input type="number" min="0" step="1" value="${row.story_points}" data-field="points" aria-label="Story points for ${html(row.title)}" />
-        <select data-field="assignee" aria-label="Assignee for ${html(row.title)}">${options(row.assignee_id)}</select>
-        <div class="why">${html(row.reason)}</div>
-      </div>`,
-    )
+    .map((row) => {
+      const story = all.find((item) => item.id === row.issue_id);
+      const epic = story && state.epics.find((item) => item.id === story.epicId);
+      return `<div class="plan-row" data-issue="${row.issue_id}">
+        <span class="plan-grip">${icon('drag_indicator', 18)}</span>
+        <div class="plan-story">
+          <p class="plan-meta">${story?.number ? `<b>${html(state.project?.key || '')}-${story.number}</b>` : ''}${epic ? epicChip(epic) : ''}${story?.type && story.type !== 'story' ? `<span class="tag ${story.type === 'bug' ? 'risk' : ''}">${html(story.type)}</span>` : ''}</p>
+          <p class="title">${html(row.title)}</p>
+          <p class="why">${html(row.reason)}</p>
+        </div>
+        <label class="plan-owner">${icon('person', 18)}<select data-field="assignee" aria-label="Assignee for ${html(row.title)}">${options(row.assignee_id)}</select></label>
+        <label class="plan-points"><input type="number" min="0" step="1" value="${row.story_points}" data-field="points" aria-label="Story points for ${html(row.title)}" /><small>pts</small></label>
+      </div>`;
+    })
     .join('');
+  const planned = proposal.assignments.reduce((sum, row) => sum + Number(row.story_points || 0), 0);
+  const fill = sprint.commitment ? Math.round((planned / sprint.commitment) * 100) : 0;
 
   const unplanned = proposal.unplanned.length
-    ? `<div class="plan-unplanned"><p>${proposal.unplanned.length} ${
+    ? `<div class="plan-unplanned"><p>${icon('warning', 18)}${proposal.unplanned.length} ${
         proposal.unplanned.length === 1 ? 'story does' : 'stories do'
       } not fit this sprint</p><ul>${proposal.unplanned
         .map((row) => `<li>${html(row.title)} — ${html(row.reason)}</li>`)
@@ -2006,44 +2414,67 @@ export const plan = () => {
       const existing = row.available_hours
         ? Math.min(100, Math.round((row.existing_hours / row.available_hours) * 100))
         : 0;
-      const leave = row.holiday_days ? `<em>${row.holiday_days}d leave</em>` : '';
-      const note = row.over_capacity
-        ? `<em class="over">${Math.round(row.assigned_hours - row.available_hours)}h over</em>`
-        : '';
+      const member = state.members.find((item) => item.id === row.member_id);
       return `<div class="plan-load-row">
-        <span class="name">${html(row.member_name)}${leave}${note}</span>
+        <div class="plan-load-head"><i class="avatar" style="--hue:${member ? (state.members.indexOf(member) * 83) % 360 : 150}">${initials(row.member_name)}</i><span class="name"><b>${html(row.member_name)}</b>${row.holiday_days ? `<em>${row.holiday_days}d leave</em>` : ''}${row.over_capacity ? `<em class="over">${Math.round(row.assigned_hours - row.available_hours)}h over</em>` : ''}<small>${row.assigned_hours}h of ${row.available_hours}h</small></span><span class="figure"><b>${row.assigned_points} pts</b><em class="${row.over_capacity ? 'over' : ''}">${Math.round(row.utilization_percent)}%</em></span></div>
         <span class="load-bar${row.over_capacity ? ' over' : ''}"><i style="width:${width}%"></i><b style="width:${existing}%"></b></span>
-        <span class="figure">${row.assigned_hours}h of ${row.available_hours}h · ${row.assigned_points} pts</span>
       </div>`;
     })
     .join('');
 
-  return `${intro}
-    <div class="plan-summary">
-      <span>Estimated by <strong>${proposal.generated_by === 'rules' ? 'capacity rules' : html(proposal.generated_by)}</strong></span>
-      <span>This team averages <strong>${proposal.hours_per_point}h</strong> per point</span>
-      <span><strong>${proposal.assignments.length}</strong> ${proposal.assignments.length === 1 ? 'story' : 'stories'} placed</span>
-      <span><strong>${proposal.headroom_percent}%</strong> of each person's time left free</span>
-      ${proposal.rebalance ? '<span><strong>Rebalanced</strong>: owned work may change hands</span>' : ''}
-    </div>
-    ${
-      proposal.assignments.length
-        ? `<div class="plan-table"><div class="plan-row head"><span>Story</span><span>Points</span><span>Owner</span><span>Why</span></div>${rows}</div>`
-        : ''
-    }
-    ${unplanned}
-    <div class="section-title" style="margin-top:var(--s6)"><h2>Resulting workload</h2></div>
-    <div class="plan-load">${load}</div>
-    <p class="plan-legend"><b class="key-planned"></b> total load <b class="key-existing"></b> already assigned before this plan</p>
-    <div class="plan-actions">
-      ${
-        // Accepting has to write something: an owner, or -- on a rebalance --
-        // a story taken off someone it no longer fits. A plan that placed
-        // nothing offered "Accept" anyway, and reported "0 stories assigned".
-        proposal.assignments.length || (proposal.rebalance && proposal.unplanned.length)
-          ? '<button class="button dark" id="apply-plan">Accept and assign</button><button class="button" id="discard-plan">Discard</button><span class="spacer">Nothing is written until you accept.</span>'
-          : '<button class="button" id="discard-plan">Discard</button><span class="spacer">Nothing here to accept. Make room, or split what does not fit, and plan again.</span>'
-      }
+  return `${intro}${steps}${cards}
+    <div class="split-grid">
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><div><h2>Candidate stories</h2><p>Owners and estimates proposed from real availability. Change any before accepting.</p></div><span class="tag">${proposal.assignments.length} ${proposal.assignments.length === 1 ? 'story' : 'stories'} placed</span></div>
+          <div class="plan-summary">
+            <span>${spark(13)}Estimated by <strong>${proposal.generated_by === 'rules' ? 'capacity rules' : html(proposal.generated_by)}</strong></span>
+            <span>This team averages <strong>${proposal.hours_per_point}h</strong> a point</span>
+            <span><strong>${proposal.headroom_percent}%</strong> of each person’s time left free</span>
+            ${proposal.rebalance ? '<span><strong>Rebalanced</strong>: owned work may change hands</span>' : ''}
+          </div>
+          ${proposal.assignments.length ? `<div class="plan-table">${rows}</div>` : ''}
+          <div class="plan-fill"><i class="tile soft">${icon('fact_check', 20)}</i><p><b>${proposal.assignments.length} ${proposal.assignments.length === 1 ? 'story' : 'stories'} staged</b><small>${planned} / ${sprint.commitment} story points planned (${fill}% loaded)</small></p><div><p><span>Commitment fill</span><b>${fill}%</b></p><span class="bar"><i style="width:${Math.min(100, fill)}%"></i></span></div></div>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2>Squad load &amp; capability</h2><span class="tag">${proposal.workload.length} people</span></div>
+          <div class="plan-load">${load}</div>
+          <p class="plan-legend"><b class="key-planned"></b> total load <b class="key-existing"></b> already theirs before this plan</p>
+        </section>
+        <section class="card">
+          <div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>Risk &amp; dependency guard</h2></div><span class="tag ${proposal.unplanned.length || proposal.workload.some((row) => row.over_capacity) ? 'watch' : 'mint'}">${proposal.unplanned.length || proposal.workload.some((row) => row.over_capacity) ? 'Check' : 'Pass'}</span></div>
+          <ul class="guard-list">
+            <li>${icon(proposal.workload.some((row) => row.over_capacity) ? 'warning' : 'check_circle', 20)}<p>${
+              proposal.workload.some((row) => row.over_capacity)
+                ? `${proposal.workload
+                    .filter((row) => row.over_capacity)
+                    .map((row) => html(row.member_name))
+                    .join(', ')} would be over their hours.`
+                : 'Everyone stays within their hours, headroom kept.'
+            }</p></li>
+            ${proposal.workload
+              .filter((row) => row.holiday_days)
+              .map(
+                (row) =>
+                  `<li>${icon('shield', 20)}<p>${html(row.member_name)} is away ${row.holiday_days} ${row.holiday_days === 1 ? 'day' : 'days'}; their share is capped to the hours left.</p></li>`,
+              )
+              .join('')}
+          </ul>
+          ${unplanned}
+          <div class="plan-actions">
+            ${
+              // Accepting has to write something: an owner, or -- on a rebalance --
+              // a story taken off someone it no longer fits. A plan that placed
+              // nothing offered "Accept" anyway, and reported "0 stories assigned".
+              proposal.assignments.length || (proposal.rebalance && proposal.unplanned.length)
+                ? `<button class="button dark wide" id="apply-plan">${icon('rocket_launch', 18)}Accept and assign</button><span class="spacer">Nothing is written until you accept.</span>`
+                : '<span class="spacer">Nothing here to accept. Make room, or split what does not fit, and plan again.</span>'
+            }
+          </div>
+        </section>
+      </div>
     </div>`;
 };
 
@@ -3452,25 +3883,25 @@ export const forecastPanel = () => {
     : '';
 
   if (f.sprints_if_typical === null) {
-    return `<div class="panel forecast">
-      <div class="panel-head"><div><h2>Forecast</h2><p>When the outstanding work lands</p></div></div>
+    return `<section class="card panel forecast">
+      <div class="card-head"><div><h2>Forecast</h2><p>When the outstanding work lands</p></div></div>
       <p class="chart-empty">Not enough finished sprints to say yet.</p>
       ${caveats}
-    </div>`;
+    </section>`;
   }
 
   const plural = (n) => `${n} ${n === 1 ? 'sprint' : 'sprints'}`;
-  return `<div class="panel forecast">
-    <div class="panel-head">
+  return `<section class="card panel forecast">
+    <div class="card-head">
       <div><h2>Forecast</h2><p>${f.backlog_points} points outstanding</p></div>
-      <span class="pill ${f.confidence === 'fair' ? 'marked' : ''}">${html(f.confidence)} confidence</span>
+      <span class="tag ${f.confidence === 'fair' ? 'mint' : ''}">${html(f.confidence)} confidence</span>
     </div>
     <div class="forecast-range">
-      <div><span class="forecast-label">If it goes slowly</span><strong>${plural(f.sprints_if_slow)}</strong><small>${f.slowest} pts a sprint</small></div>
+      <div><span class="forecast-label">If slow</span><strong>${plural(f.sprints_if_slow)}</strong><small>${f.slowest} pts a sprint</small></div>
       <div class="likely"><span class="forecast-label">Typically</span><strong>${plural(f.sprints_if_typical)}</strong><small>${f.average_velocity} pts a sprint</small></div>
-      <div><span class="forecast-label">If it goes well</span><strong>${plural(f.sprints_if_fast)}</strong><small>${f.fastest} pts a sprint</small></div>
+      <div><span class="forecast-label">If well</span><strong>${plural(f.sprints_if_fast)}</strong><small>${f.fastest} pts a sprint</small></div>
     </div>
     ${f.finish_if_typical ? `<p class="forecast-date">At the usual pace that finishes around <strong>${html(f.finish_if_typical)}</strong>.</p>` : ''}
     ${caveats}
-  </div>`;
+  </section>`;
 };
