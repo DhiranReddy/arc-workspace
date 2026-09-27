@@ -151,6 +151,12 @@ itself against who is actually available.
   endpoint, which also carries a burndown and the sprint's risk signals.
 - Ask when the outstanding work will be done, answered as a range from the
   team's own slowest and fastest sprints.
+- See how likely the sprint is to finish: every working day the team has had,
+  the empty ones included, is a sample of what a day delivers, and the days
+  left are replayed from those samples two thousand times. The share that
+  finish is the chance ("72% likely on time"), with the dates by which half
+  and 85 in 100 of the replays had finished. Seeded, so a reload gives the
+  same answer; no answer at all before ten working days of history.
 - See velocity, predictability and hours-per-point across every sprint — the
   last of which is what the planner calibrates its estimates with.
 - Get a written read on the sprint from `GET .../narrative`.

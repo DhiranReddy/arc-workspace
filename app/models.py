@@ -746,6 +746,20 @@ class Forecast(BaseModel):
     caveats: list[str]
 
 
+class FinishChance(BaseModel):
+    """How likely the sprint's open work is done by its last day, from replaying
+    the team's own days again and again."""
+
+    probability: int | None  # percent; None when there is too little history
+    remaining_points: int
+    days_left: int
+    # When half, and when 85 of every hundred, of the replays had finished.
+    likely_by: date | None = None
+    safe_by: date | None = None
+    days_sampled: int
+    note: str = ""
+
+
 class SprintSummary(BaseModel):
     sprint: Sprint
     total_available_hours: float
@@ -758,6 +772,7 @@ class SprintSummary(BaseModel):
     burndown: list[BurndownPoint]
     signals: list[Signal]
     ai_summary: str
+    finish_chance: FinishChance | None = None
 
 
 class MemoryKind(StrEnum):

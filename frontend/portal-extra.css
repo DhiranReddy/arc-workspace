@@ -4027,3 +4027,8 @@ button.backlog-title:hover strong {
   list-style: none;
   font-family: var(--mono);
 }
+.chance {
+  color: var(--accent);
+  font-weight: 600;
+  cursor: help;
+}

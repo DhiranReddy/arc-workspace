@@ -5,10 +5,11 @@ to. The hard part is refusing to answer: a forecast from one sprint, or from a
 backlog half of which has no estimate, reads as authoritative and is not.
 """
 
+import random
 from datetime import date, timedelta
 from statistics import mean
 
-from .models import Confidence, Forecast, Issue, Sprint, WorkStatus
+from .models import Confidence, FinishChance, Forecast, Issue, Sprint, WorkStatus
 
 # Below this many finished sprints there is no spread to speak of, so a range
 # would be invented rather than measured.
@@ -52,8 +53,7 @@ def build_forecast(
         caveats.append("No finished sprints yet.")
     elif len(samples) < ENOUGH_SAMPLES:
         caveats.append(
-            f"Only {len(samples)} finished "
-            f"{'sprint' if len(samples) == 1 else 'sprints'} to go on."
+            f"Only {len(samples)} finished {'sprint' if len(samples) == 1 else 'sprints'} to go on."
         )
     if unestimated:
         share = unestimated / len(outstanding) if outstanding else 0
@@ -111,4 +111,96 @@ def build_forecast(
         finish_if_typical=today + timedelta(days=round(typical * horizon_days)),
         confidence=confidence,
         caveats=caveats,
+    )
+
+
+# Fewer working days of history than this, and the replays would only be
+# repeating a handful of days back at each other.
+ENOUGH_DAYS = 10
+REPLAYS = 2000
+
+
+def _weekdays(start: date, end: date) -> list[date]:
+    days, day = [], start
+    while day <= end:
+        if day.weekday() < 5:
+            days.append(day)
+        day += timedelta(days=1)
+    return days
+
+
+def finish_chance(
+    sprint: Sprint, sprints: list[Sprint], issues: list[Issue], today: date
+) -> FinishChance:
+    """The chance the sprint's open points are done by its last day.
+
+    Every working day the team has had -- closed sprints, and this one up to
+    yesterday -- is a sample of what a day delivers, the empty ones included.
+    The days left are filled with samples drawn at random, two thousand times
+    over; the share of those that finish is the chance. Seeded, so the same
+    history gives the same answer on every reload.
+    """
+    open_points = sum(
+        i.story_points
+        for i in issues
+        if i.sprint_id == sprint.id and i.status is not WorkStatus.DONE
+    )
+    left = _weekdays(max(today, sprint.start_date), sprint.end_date)
+    samples = []
+    for past in sprints:
+        if past.id != sprint.id and not past.closed_at:
+            continue
+        last = past.end_date if past.id != sprint.id else today - timedelta(days=1)
+        finished = {}
+        for issue in issues:
+            if (
+                issue.sprint_id == past.id
+                and issue.status is WorkStatus.DONE
+                and issue.completed_on
+            ):
+                finished[issue.completed_on] = (
+                    finished.get(issue.completed_on, 0) + issue.story_points
+                )
+        samples += [finished.get(day, 0) for day in _weekdays(past.start_date, last)]
+    base = FinishChance(
+        probability=None,
+        remaining_points=open_points,
+        days_left=len(left),
+        days_sampled=len(samples),
+    )
+    if not open_points:
+        return base.model_copy(update={"probability": 100, "note": "Everything is done."})
+    if not left:
+        return base.model_copy(update={"probability": 0, "note": "The sprint has no days left."})
+    if len(samples) < ENOUGH_DAYS or not any(samples):
+        return base.model_copy(
+            update={
+                "note": f"Needs {ENOUGH_DAYS} working days of history; there are {len(samples)}."
+            }
+        )
+    draw = random.Random(f"{sprint.id}:{today}:{open_points}")
+    finished_in = []
+    for _ in range(REPLAYS):
+        done, days = 0, 0
+        # Past the sprint's end too, up to a quarter, to say when it would finish.
+        while done < open_points and days < 60:
+            done += draw.choice(samples)
+            days += 1
+        finished_in.append(days)
+    finished_in.sort()
+    ahead = _weekdays(
+        max(today, sprint.start_date), max(today, sprint.start_date) + timedelta(days=90)
+    )
+
+    def by(share: float) -> date | None:
+        days = finished_in[int(share * (REPLAYS - 1))]
+        return ahead[days - 1] if days < 60 else None
+
+    on_time = sum(1 for days in finished_in if days <= len(left))
+    return base.model_copy(
+        update={
+            "probability": round(on_time / REPLAYS * 100),
+            "likely_by": by(0.5),
+            "safe_by": by(0.85),
+        }
     )

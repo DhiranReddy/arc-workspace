@@ -427,6 +427,18 @@ const statCards = (sprint) => {
   );
   const today = localDay();
   const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
+  // From replaying the team's own days: shown only when there was enough history.
+  const chance =
+    state.summary?.finish_chance?.probability != null ? state.summary.finish_chance : null;
+  const shortDay = (day) =>
+    new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    });
+  const chanceWhy = chance
+    ? `The team's ${chance.days_sampled} working days so far, replayed 2,000 times over the ${chance.days_left} left.${chance.likely_by ? ` Half the replays finish by ${shortDay(chance.likely_by)}` : ''}${chance.safe_by ? `, 85 in 100 by ${shortDay(chance.safe_by)}.` : '.'}`
+    : '';
   const card = (title, value, note, view, extra = '') =>
     `<article class="stat-card${extra}"><div class="stat-card-head"><h2>${title}</h2>${arrow(view, `Open ${title.toLowerCase()}`)}</div><strong>${value}</strong><p>${note}</p></article>`;
   return `<div class="stat-cards">${[
@@ -452,9 +464,7 @@ const statCards = (sprint) => {
     card(
       'Days left',
       left,
-      sprint.end
-        ? `Ends ${new Date(`${sprint.end}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}`
-        : 'No sprint running',
+      `${sprint.end ? `Ends ${new Date(`${sprint.end}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}` : 'No sprint running'}${chance ? ` · <b class="chance" title="${html(chanceWhy)}">${chance.probability}% likely on time</b>` : ''}`,
       'sprints',
     ),
   ].join('')}</div>`;

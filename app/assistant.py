@@ -22,6 +22,7 @@ from uuid import UUID
 from . import model
 from .calculations import build_member_summary
 from .dependencies import project_today
+from .forecast import finish_chance
 from .insights import story_risks
 from .memory import relevant
 from .models import (
@@ -166,6 +167,14 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
             + (f', goal "{sprint.goal}"' if sprint.goal else "")
             + f". {sprint.committed_story_points} points committed, {done} done."
         )
+        chance = finish_chance(sprint, store.get_project_sprints(project.id), everything, today)
+        if chance.probability is not None:
+            lines.append(
+                f"Chance the open work is done by the sprint's last day, from replaying the "
+                f"team's own days: {chance.probability}%"
+                + (f"; half the replays finish by {chance.likely_by}" if chance.likely_by else "")
+                + "."
+            )
         holidays = store.get_project_holidays(project)
         sprint_logs = store.get_sprint_work_logs(sprint)
         lines.append("\nPeople:")

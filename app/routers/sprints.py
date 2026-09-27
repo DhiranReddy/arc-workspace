@@ -12,7 +12,7 @@ from ..dependencies import (
     require_project_sprint,
 )
 from ..dependencies_graph import would_cycle
-from ..forecast import build_forecast
+from ..forecast import build_forecast, finish_chance
 from ..insights import build_burndown, build_signals, story_risks
 from ..memory import event
 from ..models import (
@@ -310,6 +310,11 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
         ai_summary=(
             f"The team completed {completed_points} of {sprint.committed_story_points} "
             f"story points and logged {total_worked} of {total_available} available hours."
+        ),
+        finish_chance=None
+        if sprint.closed_at
+        else finish_chance(
+            sprint, store.get_project_sprints(project.id), store.get_project_issues(project), today
         ),
     )
 
