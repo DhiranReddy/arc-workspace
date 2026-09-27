@@ -62,3 +62,13 @@ def test_errors_go_to_sentry_only_when_asked_and_without_personal_data() -> None
 
     options = fake.init.call_args.kwargs
     assert options['send_default_pii'] is False and options['release'] == 'dev'
+
+
+def test_the_page_and_its_files_are_checked_for_changes_before_reuse() -> None:
+    client = TestClient(app)
+    css = client.get('/static/theme.css')
+    again = client.get('/static/theme.css', headers={'If-None-Match': css.headers['etag']})
+
+    assert css.headers['cache-control'] == 'no-cache'
+    assert client.get('/').headers['cache-control'] == 'no-cache'
+    assert again.status_code == 304  # unchanged: nothing sent again

@@ -63,7 +63,22 @@ async def lifespan(_: FastAPI):
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
+class Revalidated(StaticFiles):
+    """The page's files, which a browser must check are current before reusing.
+
+    Without saying so, a browser guesses how long a file stays fresh from its
+    age -- days, for a stylesheet a week old -- and a new design stayed
+    invisible until someone forced a reload. "no-cache" still caches: an
+    unchanged file costs a 304 and no body.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/static", Revalidated(directory=FRONTEND), name="static")
 # Pages watching a project hear when it changes, and re-read it.
 app.add_middleware(AnnounceChanges)
 app.include_router(auth_router)
@@ -84,7 +99,7 @@ app.include_router(assistant_router)
 
 @app.get("/", include_in_schema=False)
 def frontend():
-    return FileResponse(FRONTEND / "index.html")
+    return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/reset-password", include_in_schema=False)
@@ -95,7 +110,7 @@ def emailed_link():
     # Where the links in emails land. The page reads the token from the query
     # and does the rest; these paths used to answer 404, so a forgotten
     # password could not be reset from the product at all.
-    return FileResponse(FRONTEND / "index.html")
+    return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/client-errors", status_code=204)
