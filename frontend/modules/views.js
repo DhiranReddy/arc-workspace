@@ -352,7 +352,7 @@ export const appTemplate = () =>
         .join('')}`,
   ).join(
     '',
-  )}<p class="side-section">General</p><button class="side-link" id="side-settings">${icon('settings')}<span class="side-label">Settings</span></button><button class="side-link" id="side-logout">${icon('logout')}<span class="side-label">Log out</span></button><div class="side-bottom">${appCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 16)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}">${spark(14)}<span>Ask AI</span></button>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span class="user-who"><b>${html(state.user.name)}</b><small>${html(state.user.email || '')}</small></span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
+  )}<p class="side-section">General</p><button class="side-link" id="side-settings">${icon('settings')}<span class="side-label">Settings</span></button><button class="side-link" id="side-logout">${icon('logout')}<span class="side-label">Log out</span></button><div class="side-bottom">${appCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 16)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask AI" title="Ask AI">${spark(18)}</button>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span class="user-who"><b>${html(state.user.name)}</b><small>${html(state.user.email || '')}</small></span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
@@ -447,29 +447,36 @@ const statCards = (sprint) => {
   const card = (title, value, note, view, extra = '') =>
     `<article class="stat-card${extra}"><div class="stat-card-head"><h2>${title}</h2>${arrow(view, `Open ${title.toLowerCase()}`)}</div><strong>${value}</strong><p>${note}</p></article>`;
   return `<div class="stat-cards">${[
+    // One short line each, led by a small boxed figure, as the design has.
     card(
       'Points done',
       done,
-      `${week ? `<b class="delta">▲ ${week}</b> this week · ` : ''}${share}% of ${sprint.commitment || 0} committed`,
+      week
+        ? `<b class="delta">${week} ▴</b> Finished this week`
+        : `<b class="delta">${share}%</b> Of the commitment`,
       'work',
       ' hero',
     ),
     card(
       'In progress',
       moving.length,
-      `${moving.reduce((sum, issue) => sum + Number(issue.points || 0), 0)} points being worked on`,
+      `<b class="delta">${moving.reduce((sum, issue) => sum + Number(issue.points || 0), 0)}</b> Points being worked on`,
       'work',
     ),
     card(
       'Needs a look',
       waiting.length,
-      waiting.length ? 'Running long, or waiting on other work' : 'Nothing running long or stuck',
+      waiting.length ? 'Running long, or waiting' : 'Nothing stuck',
       'work',
     ),
     card(
       'Days left',
       left,
-      `${sprint.end ? `Ends ${new Date(`${sprint.end}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}` : 'No sprint running'}${chance ? ` · <b class="chance" title="${html(chanceWhy)}">${chance.probability}% likely on time</b>` : ''}`,
+      chance
+        ? `<b class="delta chance" title="${html(chanceWhy)}">${chance.probability}%</b> Likely on time`
+        : sprint.end
+          ? `Ends ${shortDay(sprint.end)}`
+          : 'No sprint running',
       'sprints',
     ),
   ].join('')}</div>`;
@@ -593,14 +600,16 @@ const sprintGauge = () => {
   const [done, moving, todo] = [points('done'), points('in_progress'), points('todo')];
   const total = done + moving + todo;
   const share = total ? Math.round((done / total) * 100) : 0;
-  // A half circle of length π·r, drawn as three strokes laid end to end.
-  const r = 80;
+  // A half circle of length π·r, drawn as three strokes laid end to end, with
+  // the figure sitting inside it, under the arc.
+  const r = 88;
   const length = Math.PI * r;
+  const path = `M 22 112 A ${r} ${r} 0 0 1 198 112`;
   const arc = (from, part, kind) =>
     part
-      ? `<path class="${kind}" d="M 20 100 A ${r} ${r} 0 0 1 180 100" pathLength="${length}" stroke-dasharray="${(part / total) * length} ${length}" stroke-dashoffset="${-(from / total) * length}" />`
+      ? `<path class="${kind}" d="${path}" pathLength="${length}" stroke-dasharray="${(part / total) * length} ${length}" stroke-dashoffset="${-(from / total) * length}" />`
       : '';
-  return `<section class="panel gauge-card"><h2>Sprint progress</h2><div class="gauge"><svg viewBox="0 0 200 110" role="img" aria-label="${share}% of the sprint's points done"><defs><pattern id="gauge-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="6" /></pattern></defs><path class="track" d="M 20 100 A ${r} ${r} 0 0 1 180 100" />${total ? arc(0, done, 'done') + arc(done, moving, 'moving') + arc(done + moving, todo, 'todo') : ''}</svg><p><strong>${share}%</strong><span>of the points done</span></p></div><p class="gauge-key"><span><i class="done"></i>Done</span><span><i class="moving"></i>In progress</span><span><i class="todo"></i>To do</span></p></section>`;
+  return `<section class="panel gauge-card"><h2>Sprint progress</h2><div class="gauge"><svg viewBox="0 0 220 128" role="img" aria-label="${share}% of the sprint's points done"><defs><pattern id="gauge-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="6" /></pattern></defs><path class="track" d="${path}" />${total ? arc(0, done, 'done') + arc(done, moving, 'moving') + arc(done + moving, todo, 'todo') : ''}</svg><p><strong>${share}%</strong><span>Points done</span></p></div><p class="gauge-key"><span><i class="done"></i>Done</span><span><i class="moving"></i>In progress</span><span><i class="todo"></i>To do</span></p></section>`;
 };
 
 const clock = (seconds) =>
@@ -641,13 +650,21 @@ export const overview = () => {
   const about = [sprint.name, sprint.goal].filter(Boolean).map(html).join(' · ');
   // The sprint's figures and the dashboard first, as the day starts; the
   // written read on it and the activity underneath, for whoever wants more.
-  return `${onboarding()}${head('Dashboard', html(sprint.name), sprint.start ? `${about}. Plan, track and finish the sprint together.` : sprintRange(sprint), action)}${updatePanel()}${digestPanel()}${statCards(sprint)}<div class="dashboard">
-    <section class="panel days-card"><div class="panel-head"><h2>Sprint days</h2><span class="subhead">Points finished each day</span></div>${sprintDays()}</section>
-    ${nextUp(sprint)}
-    ${epicCard()}
-    ${teamWork()}
-    ${sprintGauge()}
-    ${timerCard()}
+  return `${onboarding()}${head('Dashboard', html(sprint.name), sprint.start ? `${about}. Plan, prioritise and finish it together.` : sprintRange(sprint), action)}${updatePanel()}${digestPanel()}${statCards(sprint)}<div class="dashboard">
+    <div class="dash-left">
+      <div class="dash-row dash-top">
+        <section class="panel days-card"><div class="panel-head"><h2>Sprint days</h2><span class="subhead">Points finished each day</span></div>${sprintDays()}</section>
+        ${nextUp(sprint)}
+      </div>
+      <div class="dash-row dash-bottom">
+        ${teamWork()}
+        ${sprintGauge()}
+      </div>
+    </div>
+    <div class="dash-right">
+      ${epicCard()}
+      ${timerCard()}
+    </div>
   </div>${insightPanel()}${state.activities.length ? activityPanel() : ''}`;
 };
 export const activityPanel = () =>

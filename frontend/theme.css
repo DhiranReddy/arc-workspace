@@ -1338,3 +1338,156 @@ h3 {
   font-size: 12.5px;
   font-weight: 500;
 }
+
+/* The dashboard, laid out as the design: under the four figures, the chart
+   and what is next share three columns over who is on what and the gauge;
+   the fourth column runs the epics down to the time tracker. Sized so a
+   laptop screen holds it whole. */
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, calc((100% - 48px) / 4 * 3 + 32px)) minmax(0, 1fr);
+  grid-template-areas: none;
+  gap: 16px;
+}
+.dashboard .panel,
+.dashboard .timer-card {
+  grid-area: auto;
+  margin: 0;
+}
+.dash-left {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 16px;
+  min-width: 0;
+}
+.dash-row {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.dash-top {
+  grid-template-columns: minmax(0, calc((100% - 16px) / 3 * 2 + 0px)) minmax(0, 1fr);
+}
+.dash-bottom {
+  grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
+}
+.dash-right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.dash-right .epic-card {
+  flex: 1;
+}
+
+.stat-card {
+  gap: 4px;
+  min-height: 0;
+  padding: 22px 24px 20px;
+}
+.stat-card strong {
+  margin: 8px 0 6px;
+  font-size: 52px;
+  line-height: 1;
+}
+.stat-card p {
+  overflow: hidden;
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.delta {
+  margin-right: 4px;
+  padding: 0 4px;
+}
+.card-arrow {
+  width: 40px;
+  height: 40px;
+}
+
+.dashboard .panel {
+  padding: 22px 24px;
+}
+.day-bars {
+  height: 150px;
+  margin-top: 8px;
+}
+.next-title {
+  margin-top: 12px;
+  font-size: 24px;
+}
+.next-button {
+  padding: 14px;
+}
+.work-lines {
+  gap: 16px;
+  margin-top: 10px;
+}
+.work-lines .avatar {
+  width: 42px;
+  height: 42px;
+}
+.epic-lines {
+  gap: 16px;
+  margin-top: 10px;
+}
+
+/* The gauge: a thick arc across the card, its figure inside, under it. */
+.gauge {
+  margin-top: 8px;
+}
+.gauge path {
+  stroke-width: 34;
+}
+.gauge p {
+  bottom: 2px;
+}
+.gauge p strong {
+  font-size: 44px;
+}
+.gauge-key {
+  margin-top: 14px;
+  gap: 8px 18px;
+  font-size: 13.5px;
+}
+
+.timer-card {
+  gap: 4px;
+  padding: 22px 24px;
+}
+.timer-clock {
+  margin: 10px 0 12px;
+  font-size: 44px;
+}
+.timer-button {
+  width: 50px;
+  height: 50px;
+}
+
+/* Ask AI: a round button, as the design's two in the top bar. */
+.ask-button {
+  width: 50px;
+  padding: 0;
+  justify-content: center;
+}
+
+@media (max-width: 1280px) {
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dash-right {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .dash-top,
+  .dash-bottom,
+  .dash-right {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ask-button {
+    width: 40px;
+  }
+}

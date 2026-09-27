@@ -143,7 +143,7 @@ test('the headline figures are the ones the server counted, not work-log points'
 
   const first = document.querySelector('.stat-card.hero').textContent.replace(/\s+/g, ' ');
   expect(document.querySelector('.stat-card.hero strong').textContent).toBe('8');
-  expect(first).toContain('40% of 20 committed');
+  expect(first).toContain('Finished this week');
 });
 
 test('the dashboard shows each day, who is on what, and the sprint as a gauge', async () => {
