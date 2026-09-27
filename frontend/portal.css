@@ -6,12 +6,12 @@
    Every colour is a token, which is what makes the dark theme a token swap
    rather than a second stylesheet. */
 
-/* Inter, served with the app rather than from a font service: no outside
-   request, and the desktop app has it offline. Licence in fonts/. */
+/* Plus Jakarta Sans, served with the app rather than from a font service: no
+   outside request. SIL Open Font License, in fonts/. */
 @font-face {
-  font-family: 'Inter';
-  src: url('fonts/InterVariable.woff2') format('woff2');
-  font-weight: 100 900;
+  font-family: 'Plus Jakarta Sans';
+  src: url('fonts/PlusJakartaSans-Variable-latin.woff2') format('woff2');
+  font-weight: 200 800;
   font-style: normal;
   font-display: swap;
 }
@@ -24,66 +24,71 @@
      2.89:1 and the dark accent at 3.89:1 before. Re-measure if you change one. */
 
   /* Neutrals ------------------------------------------------------------ */
-  /* A soft grey-green page, white cards raised on it: the cards carry the
-     structure, so borders can stay hairlines. */
-  --bg: #eef0ed;
+  /* Three layers, as in the design: a grey outside, a white frame holding
+     the app, soft grey panels inside it -- the sidebar, the top bar, the
+     page -- and white cards on those. */
+  --page: #eaeced;
+  --frame: #ffffff;
+  --bg: #f7f7f7;
   --surface: #ffffff;
-  --surface-2: #f5f6f4;
-  --surface-3: #e9ece8;
-  --border: #e3e7e2;
-  --border-strong: #cfd6ce;
+  --surface-2: #f5f6f5;
+  --surface-3: #ececec;
+  --border: #ececec;
+  --border-strong: #d9dcdb;
   /* The deep green of the one button on a screen that matters most. */
-  --ink: #175a3b;
+  --ink: #17583a;
   --ink-text: #ffffff;
 
   /* Text ---------------------------------------------------------------- */
-  --text: #111a14;
-  --text-2: #525c55;
-  --text-3: #5c665f;
+  --text: #111312;
+  --text-2: #5f6664;
+  --text-3: #636a68;
 
   /* Accent and semantics ------------------------------------------------ */
-  --accent: #1b6a44;
-  --accent-hover: #145535;
-  --accent-soft: #e5f2ea;
+  --accent: #1d7a4f;
+  --accent-hover: #166240;
+  --accent-soft: #e6f4ec;
   --accent-text: #ffffff;
-  /* Lighter greens for charts, where they are shapes rather than text. */
-  --accent-2: #3fae72;
-  --accent-3: #9fdcba;
+  /* The greens of the charts: mid, light and dark, and the hatching grey. */
+  --accent-2: #227d53;
+  --accent-3: #5fbd92;
+  --accent-4: #13452d;
+  --hatch: #89908e;
 
-  --risk: #c53030;
+  --risk: #b3261e;
   --risk-soft: #fdeeee;
-  --watch: #955a00;
-  --watch-soft: #fdf4e4;
-  --good: #16784f;
-  --good-soft: #e6f5ec;
+  --watch: #8d6612;
+  --watch-soft: #fdf7e3;
+  --good: #1d6f47;
+  --good-soft: #e8f6ee;
 
-  /* The sidebar: a light panel beside the page, green where you are. */
-  --nav-bg: #f7f8f6;
-  --nav-hover: #eef1ed;
-  --nav-active: #e5f0e9;
-  --nav-border: #e3e7e2;
-  --nav-text: #111a14;
-  --nav-text-2: #56605a;
-  --nav-accent: #1b6a44;
+  /* The sidebar: a grey panel, green where you are. */
+  --nav-bg: #f7f7f7;
+  --nav-hover: #eeefee;
+  --nav-active: #e6f4ec;
+  --nav-border: #e6e8e7;
+  --nav-text: #111312;
+  --nav-text-2: #5f6664;
+  --nav-accent: #1f7f53;
 
   /* Deep green panels -- the headline card, the timer, sign-in -- with their
      own text colours, the same in both themes. */
-  --hero-bg: #0f3d27;
-  --hero-bg-2: #1c6b45;
-  --hero-text: #f2f8f4;
-  --hero-text-2: #b9d6c5;
-  --hero-accent: #b6f36b;
+  --hero-bg: #15442d;
+  --hero-bg-2: #1c744c;
+  --hero-text: #f7ffdf;
+  --hero-text-2: #c9f5b4;
+  --hero-accent: #d7ff84;
 
   /* What the AI wrote or found, marked the same way everywhere so it can be
      told at a glance from what people wrote. */
-  --ai: #9a5806;
+  --ai: #8f5206;
   --ai-soft: #fff7e6;
   --ai-spark: #f59e0b;
 
   /* Type ---------------------------------------------------------------- */
   --sans:
-    Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
-    Arial, sans-serif;
+    'Plus Jakarta Sans', Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
   --text-xs: 11.5px;
@@ -103,9 +108,9 @@
   --s6: 32px;
   --s7: 48px;
 
-  --radius: 16px;
-  --radius-sm: 10px;
-  --radius-lg: 22px;
+  --radius: 20px;
+  --radius-sm: 12px;
+  --radius-lg: 26px;
   --radius-pill: 999px;
 
   /* Two layers: a hairline of colour, then a soft spread. Flat panels with a
@@ -120,28 +125,32 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b0e0c;
-    --surface: #141916;
-    --surface-2: #1a201c;
-    --surface-3: #212924;
-    --border: #252e28;
-    --border-strong: #334038;
+    --page: #050706;
+    --frame: #0c0f0d;
+    --bg: #131815;
+    --surface: #1a201c;
+    --surface-2: #212823;
+    --surface-3: #29312b;
+    --border: #262e29;
+    --border-strong: #354039;
     /* Inverted: the high-contrast button is a light green with dark ink. */
     --ink: #6fd19b;
     --ink-text: #0a1a11;
 
-    --text: #e8eee9;
-    --text-2: #a0aca4;
-    --text-3: #8f9b93;
+    --text: #edf2ee;
+    --text-2: #a4afa8;
+    --text-3: #939e97;
 
     --accent: #62c992;
     --accent-hover: #7dd6a6;
-    --accent-soft: #15271d;
+    --accent-soft: #16291f;
     /* The accent is light enough to read as text on a dark surface, which
        means white on it no longer contrasts. Fills carry dark ink instead. */
     --accent-text: #0a1a11;
     --accent-2: #2f9a60;
-    --accent-3: #1f5b3b;
+    --accent-3: #5fbd92;
+    --accent-4: #0f3322;
+    --hatch: #6d7672;
 
     --risk: #f07a7a;
     --risk-soft: #2c1a1c;
@@ -150,12 +159,12 @@
     --good: #5cc790;
     --good-soft: #12271c;
 
-    --nav-bg: #111512;
-    --nav-hover: #19201b;
-    --nav-active: #1b2b21;
+    --nav-bg: #131815;
+    --nav-hover: #1b221e;
+    --nav-active: #1a2c22;
     --nav-border: #222a25;
-    --nav-text: #e8eee9;
-    --nav-text-2: #a3aea6;
+    --nav-text: #edf2ee;
+    --nav-text-2: #a7b2ab;
     --nav-accent: #62c992;
 
     --ai: #fbbf24;

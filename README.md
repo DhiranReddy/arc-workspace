@@ -628,13 +628,18 @@ into an empty shell, so `index.html` holds only a `noscript` message.
 size is a custom property, which is what makes the dark theme a token swap
 rather than a second stylesheet. Add colours as tokens, not as literals.
 
-The look is deep green on a soft grey page: the sidebar and top bar are
-rounded panels of their own, buttons are pills, and the deep green "hero"
-panels -- the headline figure, the time tracker, sign-in -- have their own
-tokens (`--hero-*`), the same in both themes. The overview is a dashboard: the
-sprint's four figures, points finished each day (hatched for the days to
-come), what is next, each epic's likely finish, who is on what, the sprint as a
-gauge, and a time tracker that logs to the sprint when it stops.
+The look is layered: a grey outside, a white frame holding the app, soft grey
+panels inside it -- the sidebar, the top bar, the page -- and flat white cards
+on those. Type is Plus Jakarta Sans (SIL Open Font License, in
+`frontend/fonts/`) at a medium weight, with nothing in capitals; buttons are
+deep green pills or dark outlines, and tags small tinted chips. `theme.css`,
+loaded last, carries that design over the components in `portal.css` and
+`portal-extra.css`. The deep green "hero" panels -- the headline figure, the
+time tracker, sign-in -- have their own tokens (`--hero-*`), the same in both
+themes. The dashboard is the sprint's four figures, points finished each day
+(hatched for the days to come), what is next, each epic's likely finish, who is
+on what, the sprint as a gauge, and a time tracker that logs to the sprint when
+it stops.
 
 Modals are declared one per entry in `MODALS` — fields plus an async submit —
 and every one writes through the API. Drag-and-drop is native HTML5, the

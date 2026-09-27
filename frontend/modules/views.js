@@ -54,7 +54,7 @@ const authAside = () => {
 };
 
 export const invitationTemplate = () =>
-  `<div class="auth-page">${authAside()}<section class="auth-form-side"><div class="auth-card"><p class="eyebrow">Team invitation</p><h2>Ready to join?</h2><p class="hint">Accept this invitation to open the project workspace and see the team’s sprint.</p><button class="auth-submit" id="accept-invite" type="button">Join project <span>↗</span></button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></div></section></div>`;
+  `<div class="auth-page">${authAside()}<section class="auth-form-side"><div class="auth-card"><p class="eyebrow">Team invitation</p><h2>Ready to join?</h2><p class="hint">Accept this invitation to open the project workspace and see the team’s sprint.</p><button class="auth-submit" id="accept-invite" type="button">Join project</button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></div></section></div>`;
 const AUTH = {
   signin: {
     eyebrow: 'Welcome back',
@@ -137,7 +137,7 @@ export const authTemplate = (mode) => {
     .map((field) => AUTH_FIELDS[field])
     .join(
       '',
-    )}<p class="auth-error" id="auth-error" role="status"></p><button class="auth-submit" type="submit">${screen.submit} <span>↗</span></button></form>${
+    )}<p class="auth-error" id="auth-error" role="status"></p><button class="auth-submit" type="submit">${screen.submit}</button></form>${
     mode === 'signin'
       ? '<p class="auth-forgot"><button type="button" class="link-quiet" data-auth="forgot">Forgot your password?</button></p>'
       : ''
@@ -171,6 +171,10 @@ const PATHS = {
   check: '<rect x="3.5" y="3.5" width="13" height="13" rx="3"/><path d="m7 10.2 2 2 4-4.4"/>',
   pull: '<circle cx="6" cy="5" r="1.8"/><circle cx="6" cy="15" r="1.8"/><circle cx="14" cy="15" r="1.8"/><path d="M6 6.8v6.4M14 13.2V8.5a2 2 0 0 0-2-2H9.5m1.5-1.8L9.2 6.5 11 8.3"/>',
   bell: '<path d="M6 8.5a4 4 0 0 1 8 0c0 4 1.6 5.2 1.6 5.2H4.4S6 12.5 6 8.5z"/><path d="M8.6 16.2a1.6 1.6 0 0 0 2.8 0"/>',
+  settings:
+    '<circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M4.9 15.1l1.4-1.4M13.7 6.3l1.4-1.4"/>',
+  logout:
+    '<path d="M8 4H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/><path d="M12 6.5 15.5 10 12 13.5M15.5 10H8"/>',
 };
 
 /** The spark that marks what the AI wrote, the same one as in the mark. */
@@ -286,7 +290,7 @@ const NAV = [
   [
     'Menu',
     [
-      ['overview', 'Overview'],
+      ['overview', 'Dashboard'],
       ['work', 'Board'],
       ['backlog', 'Backlog'],
       ['standup', 'Standup'],
@@ -348,7 +352,7 @@ export const appTemplate = () =>
         .join('')}`,
   ).join(
     '',
-  )}<div class="side-bottom">${appCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 16)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}">${spark(14)}<span>Ask AI</span></button>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span class="user-who"><b>${html(state.user.name)}</b><small>${html(state.user.email || '')}</small></span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
+  )}<p class="side-section">General</p><button class="side-link" id="side-settings">${icon('settings')}<span class="side-label">Settings</span></button><button class="side-link" id="side-logout">${icon('logout')}<span class="side-label">Log out</span></button><div class="side-bottom">${appCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="AI Auto Scrum">${mark()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 16)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}">${spark(14)}<span>Ask AI</span></button>${bell()}<button class="user-chip" id="account" aria-label="Account menu"><i class="avatar">${initials(state.user.name)}</i><span class="user-who"><b>${html(state.user.name)}</b><small>${html(state.user.email || '')}</small></span>${icon('chevron', 14)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${assistantPanel()}</div>`;
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
     ? `${html(sprint.start)} to ${html(sprint.end)} · ${sprint.commitment} points committed`
@@ -385,8 +389,9 @@ export const onboarding = () => {
 };
 
 export const head = (label, title, copy, action = '') =>
-  // The actions are grouped: laid out loose, three buttons spread across the page.
-  `<div class="page-head"><div><p class="eyebrow">${label}</p><h1>${title}</h1><p class="subhead">${copy}</p></div>${action && !action.startsWith('<div class="page-actions">') ? `<div class="page-actions">${action}</div>` : action}</div>`;
+  // A title and a line under it, and the page's actions together at its right.
+  // The longer title the page used to carry is its tooltip now, not a second heading.
+  `<div class="page-head"><div><h1 title="${title}">${label}</h1><p class="subhead">${copy}</p></div>${action && !action.startsWith('<div class="page-actions">') ? `<div class="page-actions">${action}</div>` : action}</div>`;
 /** Working days (Monday to Friday) from `from` to `to`, both counted. */
 const workingDaysBetween = (from, to) => {
   let count = 0;
@@ -615,7 +620,7 @@ const timerCard = () => {
   const mine = state.issues.filter(
     (issue) => issue.status !== 'done' && (issue.assignee === state.user?.id || !issue.assignee),
   );
-  return `<section class="timer-card"><h2>Time tracker</h2>${
+  return `<section class="timer-card"><div class="timer-head"><h2>Time tracker</h2><button type="button" class="timer-manual" id="log-work">Log by hand</button></div>${
     timer
       ? `<p class="timer-story">${html(timer.label)}</p><p class="timer-clock" id="timer-clock">${clock(timerSeconds(timer))}</p><div class="timer-buttons"><button type="button" class="timer-button" id="timer-toggle" aria-label="${timer.running ? 'Pause' : 'Resume'}">${timer.running ? '❚❚' : '▶'}</button><button type="button" class="timer-button stop" id="timer-stop" aria-label="Stop and log the time">■</button></div>`
       : mine.length
@@ -631,18 +636,19 @@ const timerCard = () => {
 export const overview = () => {
   const sprint = activeSprint();
   const action = state.sprints.length
-    ? `<button class="button ai-outline" id="write-update">${spark(13)}Stakeholder update</button><button class="button dark" id="new-issue">${icon('plus', 15)}Add story</button><button class="button" id="log-work">Log work</button>`
-    : `<button class="button dark" id="new-sprint">${icon('plus', 15)}Create first sprint</button>`;
-  // What the sprint needs first -- the summary and what to look at -- then the
-  // numbers behind it, in the dashboard's grid.
-  return `${onboarding()}${head('Overview', html(sprint.name), sprint.goal ? html(sprint.goal) : sprintRange(sprint), action)}${updatePanel()}${digestPanel()}${insightPanel()}${statCards(sprint)}<div class="dashboard">
+    ? `<button class="button dark" id="new-issue">${icon('plus', 16)}Add story</button><button class="button outline" id="write-update">${spark(14)}Stakeholder update</button>`
+    : `<button class="button dark" id="new-sprint">${icon('plus', 16)}Create first sprint</button>`;
+  const about = [sprint.name, sprint.goal].filter(Boolean).map(html).join(' · ');
+  // The sprint's figures and the dashboard first, as the day starts; the
+  // written read on it and the activity underneath, for whoever wants more.
+  return `${onboarding()}${head('Dashboard', html(sprint.name), sprint.start ? `${about}. Plan, track and finish the sprint together.` : sprintRange(sprint), action)}${updatePanel()}${digestPanel()}${statCards(sprint)}<div class="dashboard">
     <section class="panel days-card"><div class="panel-head"><h2>Sprint days</h2><span class="subhead">Points finished each day</span></div>${sprintDays()}</section>
     ${nextUp(sprint)}
     ${epicCard()}
     ${teamWork()}
     ${sprintGauge()}
     ${timerCard()}
-  </div>${state.activities.length ? activityPanel() : ''}`;
+  </div>${insightPanel()}${state.activities.length ? activityPanel() : ''}`;
 };
 export const activityPanel = () =>
   `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
@@ -922,7 +928,7 @@ export const calendar = () => {
     'Calendar',
     'Who is away',
     'Leave reduces the hours the planner has to work with. Click any day to book it.',
-    '<button class="button" id="calendar-subscribe">Subscribe</button><button class="button dark" id="add-holiday">+ Book leave <span>↗</span></button>',
+    '<button class="button" id="calendar-subscribe">Subscribe</button><button class="button dark" id="add-holiday">+ Book leave</button>',
   )}
   ${
     state.feed
@@ -1231,7 +1237,7 @@ export const work = () => {
     state.sprints.length
       ? `Everything committed to ${html(sprint.name)}.`
       : 'Create a sprint, then add the work it commits to.',
-    '<button class="button dark" id="new-issue">+ Add story <span>↗</span></button>',
+    '<button class="button dark" id="new-issue">+ Add story</button>',
   )}
     <div class="planning-signal">
       <div><span class="eyebrow">Planning signal</span><strong>${committed} / ${sprint.commitment} pts scoped</strong><p>${coverage > 100 ? `Overcommitted by ${committed - sprint.commitment} points.` : `${sprint.commitment - committed} points of sprint room remain.`}</p></div>
@@ -1696,9 +1702,9 @@ export const plan = () => {
     ? '<button class="button dark" disabled>Planning…</button>'
     : `<div class="page-actions">${
         proposal
-          ? '<button class="button" id="make-plan">Re-plan <span>↻</span></button>'
-          : '<button class="button dark" id="make-plan">Plan this sprint <span>✦</span></button>'
-      }<button class="button" id="rebalance" title="Put owned, unfinished work back in the pot and share it out around current leave">Rebalance <span>⇄</span></button></div>`;
+          ? '<button class="button" id="make-plan">Re-plan</button>'
+          : '<button class="button dark" id="make-plan">Plan this sprint</button>'
+      }<button class="button" id="rebalance" title="Put owned, unfinished work back in the pot and share it out around current leave">Rebalance</button></div>`;
   const intro = head(
     'Plan sprint',
     'Assign the work',
@@ -1794,7 +1800,7 @@ export const plan = () => {
         // a story taken off someone it no longer fits. A plan that placed
         // nothing offered "Accept" anyway, and reported "0 stories assigned".
         proposal.assignments.length || (proposal.rebalance && proposal.unplanned.length)
-          ? '<button class="button dark" id="apply-plan">Accept and assign <span>↗</span></button><button class="button" id="discard-plan">Discard</button><span class="spacer">Nothing is written until you accept.</span>'
+          ? '<button class="button dark" id="apply-plan">Accept and assign</button><button class="button" id="discard-plan">Discard</button><span class="spacer">Nothing is written until you accept.</span>'
           : '<button class="button" id="discard-plan">Discard</button><span class="spacer">Nothing here to accept. Make room, or split what does not fit, and plan again.</span>'
       }
     </div>`;
@@ -2020,7 +2026,7 @@ export const backlog = () => {
   const sprint = activeSprint();
   const points = state.backlog.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
   const action = state.sprints.length
-    ? `<button class="button dark" id="plan-from-backlog">Plan into ${html(sprint.name)} <span>✦</span></button>`
+    ? `<button class="button outline" id="plan-from-backlog">${spark(14)}Plan into ${html(sprint.name)}</button>`
     : '';
   const narrowed = state.issueEpic !== 'all' || state.issueLabel !== 'all';
   const matching = state.backlog.filter(filtered);
@@ -2067,7 +2073,9 @@ export const backlog = () => {
     shown < total
       ? `<div class="plan-actions"><button class="button" id="backlog-more">Show ${Math.min(BACKLOG_PAGE, total - shown)} more</button><span class="spacer">${total - shown} not shown</span></div>`
       : '';
-  return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button" id="new-backlog-issue">+ Add story</button><button class="button ai-outline" id="stories-from-notes">${spark(13)}From notes</button>${state.backlog.length && !state.tidy ? `<button class="button ai-outline" id="tidy-backlog">${spark(13)}Tidy up</button>` : ''}${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
+  // Two actions in view, as every page has; the rest wait in More.
+  const extras = `<details class="more-menu"><summary class="button outline">More ${icon('chevron', 14)}</summary><div class="more-list"><button type="button" id="stories-from-notes">${spark(13)}Stories from meeting notes</button>${state.backlog.length && !state.tidy ? `<button type="button" id="tidy-backlog">${spark(13)}Tidy up the backlog</button>` : ''}${isLead() ? `<button type="button" id="import-csv">${icon('arrow', 14)}Import a CSV</button>` : ''}</div></details>`;
+  return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button dark" id="new-backlog-issue">${icon('plus', 16)}Add story</button>${action}${extras}`)}
     ${preview}
     ${triagePanel()}
     ${notesPanel()}
@@ -2281,7 +2289,7 @@ const journal = (tabs) => {
       <label class="journal-day-field">Day<input type="date" id="journal-day" value="${state.journalDay || today}" max="${today}" required /></label>
       <textarea id="journal-text" rows="5" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR&#10;Paired with Ada on the search index"></textarea>
       <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Show these in the team’s standup</label>
-      <div class="plan-actions"><button class="button dark" type="submit">Add to journal <span>↗</span></button><span class="spacer">Each line becomes its own entry.</span></div>
+      <div class="plan-actions"><button class="button dark" type="submit">Add to journal</button><span class="spacer">Each line becomes its own entry.</span></div>
     </form>
   </section>
   ${
@@ -2601,7 +2609,7 @@ const knowledge = (tabs) => {
                 </label></li>`,
               )
               .join('')}</ul>
-            <div class="plan-actions"><button class="button dark" id="keep-proposals">Remember ticked <span>↗</span></button><button class="button" id="discard-proposals">Discard</button></div>`
+            <div class="plan-actions"><button class="button dark" id="keep-proposals">Remember ticked</button><button class="button" id="discard-proposals">Discard</button></div>`
           : `<p class="muted-note">Nothing in those notes looked worth keeping.</p><div class="plan-actions"><button class="button" id="discard-proposals">Try other notes</button></div>`
         : `<textarea id="memory-notes-text" rows="6" maxlength="8000" aria-label="Notes to pull memory from" placeholder="- Grace will own the billing migration&#10;- We agreed: no releases on Fridays"></textarea>
           <div class="plan-actions"><button class="button" id="extract-memory"${state.memoryExtracting ? ' disabled' : ''}>${state.memoryExtracting ? 'Reading…' : 'Find what to remember'}</button></div>`

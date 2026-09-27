@@ -9,7 +9,7 @@ import { html, initials } from './format.js';
 import { allStories, inBacklog, state } from './state.js';
 
 const VIEWS = [
-  ['overview', 'Overview'],
+  ['overview', 'Dashboard'],
   ['work', 'Board'],
   ['standup', 'Standup'],
   ['backlog', 'Backlog'],

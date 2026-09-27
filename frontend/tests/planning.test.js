@@ -114,7 +114,7 @@ test('planning from the backlog asks for a plan even with an old one on screen',
   await settle();
 
   expect(planRequests()).toEqual(['?include_backlog=true']);
-  expect(document.querySelector('.page-head h1').textContent).toBe('Assign the work');
+  expect(document.querySelector('.page-head h1').textContent).toBe('Plan sprint');
 });
 
 test('re-planning keeps the backlog stories in', async () => {

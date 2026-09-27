@@ -34,7 +34,7 @@ test('every view, action and story is reachable', () => {
 });
 
 test('the current view is marked so you know where you are', () => {
-  const current = commands(actions).find((command) => command.label === 'Overview');
+  const current = commands(actions).find((command) => command.label === 'Dashboard');
   expect(current.hint).toBe('current');
 });
 

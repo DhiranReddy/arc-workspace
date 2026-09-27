@@ -1,0 +1,1340 @@
+/* The design, laid over the components in portal.css and portal-extra.css.
+
+   One look for every page, taken from the reference: a grey outside, a white
+   frame holding the app, soft grey panels inside it -- the sidebar, the top
+   bar, the page -- and flat white cards on those. Type is one weight lighter
+   than a dashboard usually is, nothing is shouted in capitals, buttons are
+   deep green pills or dark outlines, and tags are small tinted chips.
+   Loaded last, so it decides. */
+
+/* The frame --------------------------------------------------------------- */
+
+body {
+  background: var(--page);
+  color: var(--text);
+  font-size: 15px;
+  letter-spacing: 0;
+  word-spacing: 0.02em;
+}
+h1,
+h2,
+h3 {
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+
+.app {
+  gap: 14px;
+  min-height: calc(100vh - 32px);
+  margin: 16px;
+  padding: 14px;
+  border-radius: 36px;
+  background: var(--frame);
+  box-shadow: 0 30px 60px -40px rgb(16 24 20 / 25%);
+}
+.sidebar {
+  top: 30px;
+  height: calc(100vh - 60px);
+  gap: 2px;
+  padding: 28px 18px 18px;
+  border-radius: 28px;
+  background: var(--nav-bg);
+}
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.topbar {
+  position: static;
+  height: auto;
+  margin: 0;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 28px;
+  background: var(--bg);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.content {
+  flex: 1;
+  padding: 32px 28px 40px;
+  border-radius: 28px;
+  background: var(--bg);
+}
+
+/* Sidebar */
+.sidebar > .brand {
+  gap: 12px;
+  padding: 0 10px 20px;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.sidebar > .brand .mark {
+  width: 38px;
+  height: 38px;
+}
+.workspace-label,
+.side-section {
+  margin: 16px 12px 6px;
+  color: var(--nav-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.workspace-label {
+  display: none;
+}
+.project-select {
+  margin: 0 0 4px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 15px;
+  font-weight: 500;
+}
+.side-link {
+  gap: 14px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: var(--nav-text-2);
+  font-size: 16px;
+  font-weight: 400;
+}
+.side-link .icon {
+  width: 21px;
+  height: 21px;
+}
+.side-link:hover {
+  background: var(--nav-hover);
+  color: var(--nav-text);
+}
+.side-link.active {
+  background: none;
+  color: var(--nav-text);
+  font-weight: 500;
+}
+.side-link.active .icon {
+  color: var(--nav-accent);
+}
+/* A thick green bar at the very edge of the panel, as in the design. */
+.side-link.active::before {
+  inset-inline-start: -18px;
+  top: 4px;
+  bottom: 4px;
+  width: 7px;
+  border-radius: 0 8px 8px 0;
+  background: var(--nav-accent);
+}
+.nav-count {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--hero-bg);
+  color: var(--hero-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.side-bottom {
+  padding-top: 18px;
+}
+.app-card {
+  gap: 6px;
+  padding: 18px;
+  border-radius: 22px;
+  background:
+    repeating-radial-gradient(
+      circle at 120% 130%,
+      transparent 0 18px,
+      rgb(80 200 130 / 9%) 18px 19.5px
+    ),
+    radial-gradient(90% 80% at 100% 100%, rgb(31 127 83 / 55%), transparent 70%), #071d11;
+}
+.app-card strong {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.side-bottom .app-card-button {
+  margin-top: 10px;
+  padding: 11px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #155035, #1e774d);
+  font-weight: 500;
+}
+
+/* Top bar */
+.kbd-hint {
+  min-width: 360px;
+  gap: 12px;
+  padding: 12px 12px 12px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 15px;
+}
+.kbd-hint kbd {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: #e0e2e6;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 12px;
+}
+.inbox-button,
+.ask-button {
+  height: 50px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: none;
+}
+.inbox-button {
+  width: 50px;
+}
+.ask-button {
+  gap: 8px;
+  padding: 0 20px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.ask-button .spark {
+  color: var(--ai-spark);
+}
+.user-chip .avatar {
+  width: 50px;
+  height: 50px;
+  background: #f4c9b8;
+  color: #5b2a17;
+  font-size: 15px;
+}
+.user-who b {
+  font-size: 16px;
+  font-weight: 500;
+}
+.user-who small {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+/* Page heads: a title and a line under it; nothing in capitals above it. */
+.page-head {
+  align-items: flex-start;
+  margin-bottom: 26px;
+}
+.page-head .eyebrow {
+  display: none;
+}
+.page-head h1 {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.page-head .subhead {
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 16px;
+}
+.page-actions {
+  gap: 12px;
+  padding-top: 4px;
+}
+
+/* Buttons ------------------------------------------------------------------ */
+
+.button {
+  gap: 8px;
+  padding: 12px 22px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.button:hover {
+  background: var(--surface-2);
+}
+.button.dark {
+  border-color: transparent;
+  background: linear-gradient(135deg, #155035, #1e774d);
+  color: #fff;
+  box-shadow: none;
+}
+.button.dark:hover {
+  background: linear-gradient(135deg, #124630, #1a6a44);
+}
+.button.outline,
+.button.ai-outline {
+  border-color: #0f3d27;
+  background: transparent;
+  color: var(--text);
+}
+.button.outline:hover,
+.button.ai-outline:hover {
+  background: var(--surface);
+}
+.button.ai-outline .spark,
+.button.outline .spark {
+  color: var(--ai-spark);
+}
+.button.small {
+  padding: 7px 16px;
+  border-color: #0f3d27;
+  background: transparent;
+  font-size: 14px;
+}
+.button.danger {
+  border-color: var(--risk);
+  background: transparent;
+  color: var(--risk);
+}
+.link-danger,
+.link-quiet {
+  color: var(--text-3);
+  font-weight: 500;
+}
+.link-danger:hover {
+  color: var(--risk);
+}
+
+/* A menu of the page's other actions. */
+.more-menu {
+  position: relative;
+}
+.more-menu summary {
+  list-style: none;
+  cursor: pointer;
+}
+.more-menu summary::-webkit-details-marker {
+  display: none;
+}
+.more-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  display: grid;
+  min-width: 250px;
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 18px 40px -16px rgb(16 24 20 / 30%);
+}
+.more-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.more-list button:hover {
+  background: var(--surface-2);
+}
+.more-list .spark {
+  color: var(--ai-spark);
+}
+
+/* Cards --------------------------------------------------------------------- */
+
+.panel,
+.stat,
+.board-column,
+.backlog-list,
+.sprint-card,
+.forecast,
+.setup,
+.activity-list {
+  border: 0;
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.panel {
+  padding: 24px;
+}
+.panel.ai,
+.panel.insight {
+  background: var(--surface);
+}
+.panel-head {
+  align-items: center;
+  margin-bottom: 16px;
+}
+.panel-head h2,
+.section-title h2,
+.dashboard .panel h2,
+.timer-card h2 {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+.panel-head p,
+.section-title .subhead {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+/* Small labels above a card's title: sentence case, quiet. */
+.panel .eyebrow,
+.eyebrow {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.field-label {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.muted-note {
+  color: var(--text-2);
+}
+.chart-empty {
+  border: 0;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text-2);
+}
+.grid-two {
+  gap: 16px;
+}
+
+/* The old figure tiles on Analytics, in the stat cards' shape. */
+.stats {
+  gap: 16px;
+}
+.stat {
+  padding: 22px 24px;
+}
+.stat strong {
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+.stat span {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 500;
+}
+.stat small {
+  color: var(--good);
+}
+
+/* Form fields: filled, borderless, soft. --------------------------------------- */
+
+.content input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+.content select,
+.content textarea,
+.drawer input:not([type='checkbox'], [type='radio']),
+.drawer select,
+.drawer textarea,
+.modal input:not([type='checkbox'], [type='radio'], [type='file']),
+.modal select,
+.modal textarea {
+  min-height: 46px;
+  padding: 11px 16px;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  box-shadow: none;
+}
+.content textarea,
+.drawer textarea,
+.modal textarea {
+  min-height: 0;
+}
+.content input:focus,
+.content select:focus,
+.content textarea:focus,
+.drawer input:focus,
+.drawer select:focus,
+.drawer textarea:focus,
+.modal input:focus,
+.modal select:focus,
+.modal textarea:focus {
+  border-color: var(--accent-3);
+  outline: none;
+  background: var(--surface);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+/* A field on the grey page itself sits white, as the search does. */
+.board-tools input:not([type='checkbox']),
+.board-tools select {
+  background: var(--surface);
+}
+.board-tools label,
+.form-grid label,
+.drawer label,
+.modal label,
+.panel label {
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.content input[type='checkbox'],
+.drawer input[type='checkbox'],
+.modal input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+/* Tags: small, tinted, with a hairline of their own colour. ------------------ */
+
+.pill,
+.work-state,
+.planning-status,
+.issue-tag,
+.label-chip,
+.epic-chip,
+.triage-source,
+.pr-state {
+  padding: 2px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.work-state.done,
+.planning-status,
+.pr-state.merged {
+  border-color: #cde8d6;
+  background: #eefaf2;
+  color: #2b6a44;
+}
+.work-state.moving,
+.pr-state.open {
+  border-color: #efdfa6;
+  background: #fffbea;
+  color: #8d6612;
+}
+.work-state.risk,
+.planning-status.warning,
+.triage-source.sentry {
+  border-color: #f2c7c9;
+  background: #fff3f3;
+  color: #a3252e;
+}
+.epic-chip {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* The dashboard -------------------------------------------------------------- */
+
+.stat-cards {
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.stat-card {
+  gap: 6px;
+  min-height: 186px;
+  padding: 24px;
+  border-radius: 26px;
+  box-shadow: none;
+}
+.stat-card h2 {
+  font-size: 20px;
+  font-weight: 500;
+}
+.stat-card strong {
+  margin-top: 10px;
+  font-size: 58px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.stat-card p {
+  color: var(--good);
+  font-size: 14px;
+}
+.delta {
+  padding: 0 5px;
+  border: 1.5px solid currentColor;
+  border-radius: 6px;
+  color: var(--good);
+  font-size: 11px;
+  font-weight: 600;
+}
+.card-arrow {
+  width: 42px;
+  height: 42px;
+  border: 1.5px solid var(--text);
+  background: transparent;
+  color: var(--text);
+}
+.stat-card.hero {
+  background:
+    radial-gradient(70% 60% at 0% 0%, rgb(0 0 0 / 22%), transparent 70%),
+    linear-gradient(135deg, #15442d 0%, #1b6241 55%, #1c744c 100%);
+  color: var(--hero-text);
+}
+.stat-card.hero strong {
+  color: var(--hero-text);
+}
+.stat-card.hero p,
+.stat-card.hero .delta {
+  color: var(--hero-text-2);
+}
+.stat-card.hero .delta {
+  color: var(--hero-accent);
+}
+.stat-card.hero .card-arrow {
+  border-color: transparent;
+  background: #fff;
+  color: #0f2a1c;
+}
+.chance {
+  color: var(--good);
+}
+
+.dashboard {
+  gap: 16px;
+}
+/* Tall pills; the days to come hatched grey. */
+.day-bars {
+  gap: 14px;
+  height: 210px;
+}
+.day i {
+  width: min(100%, 64px);
+  background: var(--accent-2);
+}
+.day.today i {
+  background: var(--accent-3);
+}
+.day.ahead i {
+  border: 0;
+  background: repeating-linear-gradient(-45deg, var(--hatch) 0 2.5px, transparent 2.5px 8px);
+  opacity: 0.9;
+}
+.day small {
+  color: var(--text-2);
+  font-size: 14px;
+}
+.day-value {
+  top: -10px;
+  padding: 2px 8px;
+  border-color: var(--accent-3);
+  border-radius: 8px;
+  color: var(--accent);
+  font-size: 11px;
+}
+.next-title {
+  margin-top: 18px;
+  color: #1f6f47;
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+.next-detail {
+  color: var(--text-2);
+  font-size: 15px;
+}
+.next-button {
+  padding: 16px;
+  font-size: 16px;
+}
+.epic-lines,
+.work-lines {
+  gap: 20px;
+}
+.epic-lines b,
+.work-lines b {
+  font-size: 16px;
+  font-weight: 500;
+}
+.epic-lines small,
+.work-lines small {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.work-lines small strong {
+  font-weight: 500;
+}
+.epic-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50% 50% 50% 12%;
+}
+.work-lines .avatar {
+  width: 46px;
+  height: 46px;
+  font-size: 13px;
+}
+.gauge path {
+  stroke-width: 38;
+}
+.gauge .done {
+  stroke: var(--accent-2);
+}
+.gauge .moving {
+  stroke: var(--accent-4);
+}
+.gauge .track {
+  stroke: transparent;
+}
+.gauge pattern rect {
+  fill: var(--hatch);
+}
+.gauge p strong {
+  font-size: 48px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.gauge p span {
+  color: #2b5a37;
+  font-size: 14px;
+}
+.gauge-key {
+  gap: 10px 22px;
+  color: var(--text);
+  font-size: 14px;
+}
+.gauge-key i {
+  width: 16px;
+  height: 16px;
+}
+.gauge-key .done {
+  background: var(--accent-2);
+}
+.gauge-key .moving {
+  background: var(--accent-4);
+}
+.timer-card {
+  padding: 24px;
+  border-radius: 26px;
+  background:
+    repeating-radial-gradient(
+      circle at 105% 115%,
+      transparent 0 20px,
+      rgb(120 220 150 / 7%) 20px 22px
+    ),
+    radial-gradient(80% 90% at 0% 0%, #1d5a36, transparent 70%),
+    linear-gradient(160deg, #163f24, #03140a);
+}
+.timer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.timer-card h2 {
+  color: #fff;
+}
+.timer-manual {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--hero-text-2);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.timer-clock {
+  font-size: 50px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.timer-button {
+  width: 54px;
+  height: 54px;
+  background: #fff;
+  color: #0f2a1c;
+}
+.timer-button.stop {
+  background: #e5323c;
+}
+
+/* The board ----------------------------------------------------------------- */
+
+.board {
+  gap: 16px;
+}
+.board-column {
+  padding: 18px;
+}
+.board-column-head {
+  padding: 2px 4px 14px;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+.board-column-head h2 {
+  font-size: 18px;
+  font-weight: 500;
+  text-transform: none;
+}
+.board-column-head span {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.issue-card {
+  margin-bottom: 12px;
+  padding: 16px 18px;
+  border: 1.5px solid transparent;
+  border-radius: 20px;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.issue-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: none;
+  transform: none;
+}
+.issue-card.done {
+  background: var(--surface-2);
+}
+/* Finished work steps back by its colour, not by fading: faded text fails to
+   be read. */
+.issue-card.done h3 {
+  color: var(--text-2);
+}
+.issue-card h3 {
+  font-size: 16px;
+  font-weight: 500;
+}
+.issue-type {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.issue-key {
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.issue-points {
+  padding: 1px 8px;
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.issue-note {
+  color: var(--text-2);
+}
+.board-drop.drop-target {
+  border-radius: 20px;
+  background: var(--accent-soft);
+}
+.planning-signal {
+  border: 0;
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.planning-signal .eyebrow {
+  color: var(--text-2);
+}
+.planning-meter {
+  height: 10px;
+  background: var(--surface-3);
+}
+.planning-meter i {
+  background: linear-gradient(90deg, #155035, #227d53);
+}
+.board-tools {
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+/* Lists on cards ---------------------------------------------------------------- */
+
+.backlog-list {
+  padding: 8px;
+}
+.backlog-row {
+  padding: 14px 16px;
+  border-bottom: 0;
+  border-radius: 18px;
+}
+.backlog-row + .backlog-row {
+  margin-top: 4px;
+}
+.backlog-row:hover {
+  background: var(--surface-2);
+}
+.backlog-title strong {
+  font-size: 16px;
+  font-weight: 500;
+}
+.sprint-row,
+.activity-item,
+.invite-row,
+.memory-row,
+.leave-row,
+.hours-row,
+.plan-row,
+.standup-person {
+  border-color: var(--border);
+}
+.avatar {
+  background: #e6f4ec;
+  color: #16492f;
+  font-weight: 600;
+}
+
+/* The story panel and dialogs -------------------------------------------------- */
+
+.drawer {
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  height: auto;
+  padding: 28px;
+  border: 0;
+  border-radius: 30px;
+  background: var(--surface);
+  box-shadow: -30px 0 60px -30px rgb(16 24 20 / 30%);
+}
+.drawer .pill {
+  text-transform: capitalize;
+}
+.modal-backdrop {
+  background: rgb(10 20 14 / 35%);
+  backdrop-filter: blur(3px);
+}
+.modal {
+  padding: 30px;
+  border: 0;
+  border-radius: 30px;
+  background: var(--surface);
+}
+.modal h2 {
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.modal .eyebrow {
+  color: var(--text-2);
+}
+.modal-actions .close {
+  padding: 12px 22px;
+  border: 1.5px solid #0f3d27;
+  border-radius: 999px;
+  background: transparent;
+  font-weight: 500;
+}
+.modal-actions .button.dark,
+.modal [type='submit'].button {
+  padding: 12px 24px;
+}
+
+/* The assistant, the inbox and the palette: floating cards. */
+.assistant,
+.inbox-panel,
+.palette {
+  border: 0;
+  border-radius: 26px;
+  box-shadow: 0 30px 60px -30px rgb(16 24 20 / 35%);
+}
+.ask-turn.mine p {
+  border-radius: 18px 18px 4px;
+  background: linear-gradient(135deg, #155035, #1e774d);
+  color: #fff;
+}
+.toast {
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 16px 40px -16px rgb(16 24 20 / 35%);
+}
+
+/* Signing in ------------------------------------------------------------------- */
+
+.auth-page {
+  min-height: calc(100vh - 32px);
+  margin: 16px;
+  padding: 14px;
+  gap: 14px;
+  border-radius: 36px;
+  background: var(--frame);
+}
+.auth-aside {
+  border-radius: 28px;
+  background:
+    repeating-radial-gradient(
+      circle at 110% 120%,
+      transparent 0 26px,
+      rgb(120 220 150 / 6%) 26px 28px
+    ),
+    radial-gradient(90% 80% at 100% 100%, #1c744c, transparent 70%), #0f3322;
+}
+.auth-aside h1 {
+  font-weight: 500;
+}
+.auth-form-side {
+  border-radius: 28px;
+  background: var(--bg);
+}
+.auth-card h2 {
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.auth-form input {
+  min-height: 50px;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 15px;
+}
+.auth-form input:focus {
+  border-color: var(--accent-3);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.auth-submit {
+  padding: 15px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #155035, #1e774d);
+  font-weight: 500;
+}
+.auth-provider {
+  border: 1.5px solid #0f3d27;
+  border-radius: 999px;
+  background: transparent;
+  font-weight: 500;
+}
+
+/* Dark ------------------------------------------------------------------------ */
+
+@media (prefers-color-scheme: dark) {
+  .button.outline,
+  .button.ai-outline,
+  .button.small,
+  .modal-actions .close,
+  .auth-provider {
+    border-color: var(--border-strong);
+  }
+  .card-arrow {
+    border-color: var(--text-2);
+  }
+  .kbd-hint kbd {
+    background: var(--surface-3);
+  }
+  .next-title {
+    color: var(--accent);
+  }
+  .gauge p span {
+    color: var(--text-2);
+  }
+  .work-state.done,
+  .planning-status,
+  .pr-state.merged {
+    border-color: #245b3c;
+    background: #12271c;
+    color: #7fd6a4;
+  }
+  .work-state.moving,
+  .pr-state.open {
+    border-color: #5a4a1c;
+    background: #2a2115;
+    color: #e6bb61;
+  }
+  .work-state.risk,
+  .planning-status.warning,
+  .triage-source.sentry {
+    border-color: #6b2c30;
+    background: #2c1a1c;
+    color: #f5a3a7;
+  }
+  .avatar {
+    background: #1d3326;
+    color: #bfe8cf;
+  }
+  .user-chip .avatar {
+    background: #5b3a2c;
+    color: #ffe3d6;
+  }
+}
+
+/* A phone: the frame is the screen's own edges; panels become the page. ------- */
+
+@media (max-width: 900px) {
+  .app,
+  .auth-page {
+    min-height: 100vh;
+    margin: 0;
+    padding: 0;
+    gap: 0;
+    border-radius: 0;
+  }
+  .main {
+    display: contents;
+  }
+  .sidebar {
+    top: 60px;
+    height: auto;
+    padding: 8px 12px;
+    border-radius: 0;
+  }
+  .side-section,
+  #side-settings,
+  #side-logout {
+    display: none;
+  }
+  .side-link.active::before {
+    display: none;
+  }
+  .side-link.active {
+    background: var(--nav-active);
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    height: 60px;
+    padding: 0 14px;
+    border-radius: 0;
+  }
+  .content {
+    padding: 20px 16px 32px;
+    border-radius: 0;
+  }
+  .kbd-hint {
+    min-width: 0;
+  }
+  .inbox-button,
+  .ask-button {
+    height: 40px;
+  }
+  .inbox-button {
+    width: 40px;
+  }
+  .ask-button {
+    padding: 0 12px;
+  }
+  .user-chip .avatar {
+    width: 36px;
+    height: 36px;
+  }
+  .page-head h1 {
+    font-size: 30px;
+  }
+  .stat-card strong {
+    font-size: 44px;
+  }
+  .drawer {
+    inset: 0;
+    border-radius: 0;
+  }
+  .auth-aside,
+  .auth-form-side {
+    border-radius: 0;
+  }
+}
+
+/* A short screen keeps the menu whole: the app card is the one that goes. */
+@media (max-height: 940px) and (min-width: 901px) {
+  .side-bottom {
+    display: none;
+  }
+}
+
+/* Flags on a card are its outline, not a bar down its rounded side. */
+.issue-card.at-risk,
+.issue-card.blocked {
+  border-width: 1.5px;
+}
+.issue-card.at-risk {
+  border-color: #efdfa6;
+  box-shadow: none;
+}
+.issue-card.blocked {
+  border-color: #f2c7c9;
+  box-shadow: none;
+}
+
+/* Buttons inside cards are a size down, and the plain ones are outlined, as
+   the design's "+ New" and "+ Add Member". The page's own actions keep
+   their full size. */
+.content .button {
+  padding: 8px 18px;
+  font-size: 14px;
+}
+.content .page-actions .button,
+.content .next-button {
+  padding: 12px 22px;
+  font-size: 15px;
+}
+.content .next-button {
+  padding: 16px;
+  font-size: 16px;
+}
+.content .button:not(.dark, .danger),
+.drawer .button:not(.dark, .danger),
+.modal .button:not(.dark, .danger) {
+  border-color: #0f3d27;
+  background: transparent;
+}
+.content .button:not(.dark, .danger):hover,
+.drawer .button:not(.dark, .danger):hover,
+.modal .button:not(.dark, .danger):hover {
+  background: var(--surface-2);
+}
+
+/* Nothing in capitals: labels are sentence case, quiet and small. */
+.auth-or,
+.cal-head,
+.forecast-label,
+.journal-day-field,
+.palette-group,
+.plan-row.head,
+.standup-label,
+.issue-type,
+.stat > span,
+.preview-col p {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.stat > span {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 500;
+}
+.standup-label,
+.forecast-label,
+.plan-row.head,
+.cal-head {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Standup: one flat card a person. */
+.standup-person {
+  padding: 22px 24px;
+  border: 0;
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.standup-person.quiet {
+  background: var(--surface);
+  opacity: 0.8;
+}
+.standup-who strong,
+.standup-who b {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+/* Sprints: white cards, the running one ringed in green. */
+.sprint-card {
+  padding: 22px;
+  border: 1.5px solid transparent;
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.sprint-card.current {
+  border-color: var(--accent-3);
+  box-shadow: none;
+}
+.sprint-card.closed {
+  background: var(--surface);
+}
+.sprint-card-actions {
+  flex-wrap: wrap;
+}
+
+/* The calendar: soft filled days; the sprint's days tinted green. */
+.cal-cell {
+  min-height: 78px;
+  padding: 10px 12px;
+  border: 1.5px solid transparent;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.cal-cell:hover {
+  border-color: var(--accent-3);
+  background: var(--surface);
+}
+.cal-cell.weekend {
+  background: var(--surface);
+  color: var(--text-3);
+}
+.cal-cell.in-sprint {
+  border-color: transparent;
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+.cal-cell.empty {
+  background: none;
+}
+
+/* Planning signal and backlog rows: the row's own buttons small. */
+.backlog-row .button {
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.epic-form .button {
+  flex: none;
+}
+
+/* Dense rows -- a teammate's settings, a plan's lines -- use smaller fields,
+   and no box of their own until pointed at. */
+.team-row {
+  border: 0;
+  border-radius: 18px;
+}
+.team-row:hover {
+  background: var(--surface-2);
+}
+.team-row:hover input,
+.team-row:hover select {
+  background: var(--surface);
+}
+.team-row input:not([type='checkbox']),
+.team-row select,
+.plan-row input,
+.plan-row select,
+.leave-row select,
+.column-row input,
+.column-row select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.team-row .field span {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}

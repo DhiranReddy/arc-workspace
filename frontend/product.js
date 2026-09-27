@@ -966,7 +966,7 @@ const modal = (type, options = {}) => {
   if (!spec) return;
   document.body.insertAdjacentHTML(
     'beforeend',
-    `<div class="modal-backdrop" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-label="${spec.title}"><p class="eyebrow">${spec.eyebrow}</p><h2>${spec.title}</h2><p>${spec.blurb}</p><form class="form-grid" id="modal-form">${spec.fields(options)}<p class="modal-error" id="modal-error"></p><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submit} <span>↗</span></button></div></form></div></div>`,
+    `<div class="modal-backdrop" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-label="${spec.title}"><p class="eyebrow">${spec.eyebrow}</p><h2>${spec.title}</h2><p>${spec.blurb}</p><form class="form-grid" id="modal-form">${spec.fields(options)}<p class="modal-error" id="modal-error"></p><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submit}</button></div></form></div></div>`,
   );
   const backdrop = document.querySelector('#modal');
   const close = () => backdrop.remove();
@@ -999,7 +999,7 @@ const modal = (type, options = {}) => {
     } catch (failure) {
       error.textContent = failure.message || 'That did not save. Try again.';
       button.disabled = false;
-      button.innerHTML = `${spec.submit} <span>↗</span>`;
+      button.innerHTML = `${spec.submit}`;
     }
   };
 };
@@ -2819,6 +2819,8 @@ const bind = () => {
       notify('Press ⌘C to copy it.');
     }
   });
+  document.querySelector('#side-settings')?.addEventListener('click', () => modal('account'));
+  document.querySelector('#side-logout')?.addEventListener('click', () => signOut());
   document.querySelector('#app-card-close')?.addEventListener('click', () => {
     state.appCardClosed = true;
     persist();
@@ -3037,7 +3039,7 @@ document.addEventListener(
         error.classList.add('ok');
         error.textContent = sent.status;
         button.disabled = false;
-        button.innerHTML = `${authSubmitLabel(mode)} <span>↗</span>`;
+        button.innerHTML = `${authSubmitLabel(mode)}`;
         return;
       }
       const body =
@@ -3061,7 +3063,7 @@ document.addEventListener(
     } catch (requestError) {
       error.textContent = requestError.message;
       button.disabled = false;
-      button.innerHTML = `${authSubmitLabel(mode)} <span>↗</span>`;
+      button.innerHTML = `${authSubmitLabel(mode)}`;
     }
   },
   true,

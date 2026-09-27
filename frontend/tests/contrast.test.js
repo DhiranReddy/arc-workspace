@@ -49,7 +49,7 @@ const PAIRS = [
   ['--ai', ['--surface', '--ai-soft', '--bg']],
   ['--ink-text', ['--ink']],
   ['--hero-text', ['--hero-bg', '--hero-bg-2']],
-  ['--hero-text-2', ['--hero-bg']],
+  ['--hero-text-2', ['--hero-bg', '--hero-bg-2']],
   ['--hero-accent', ['--hero-bg', '--hero-bg-2']],
 ];
 

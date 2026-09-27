@@ -12,7 +12,12 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   // Two at most: each worker signs one person up, against a limit of five an hour.
   workers: 2,
-  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure' },
+  // A laptop's window: the board's cards sit where a person would drag them.
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    trace: 'retain-on-failure',
+    viewport: { width: 1440, height: 900 },
+  },
   webServer: {
     command: `${process.env.PYTHON || 'python'} -m uvicorn app.main:app --port ${PORT}`,
     url: `http://127.0.0.1:${PORT}/health`,
