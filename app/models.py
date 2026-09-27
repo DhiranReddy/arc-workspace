@@ -364,12 +364,23 @@ class Integrations(BaseModel):
     github_secret: str | None = None
     # The client secret of a Sentry integration, which signs what Sentry sends.
     sentry_secret: str | None = None
+    # A Slack app's signing secret, which signs its /standup commands.
+    slack_signing_secret: str | None = None
 
 
 class IntegrationStatus(BaseModel):
     slack_connected: bool
     github_connected: bool
     sentry_connected: bool = False
+    slack_command_connected: bool = False
+
+
+class SlackCommandConnect(BaseModel):
+    signing_secret: str = Field(min_length=16, max_length=200)
+
+
+class SlackLink(BaseModel):
+    token: str = Field(min_length=1, max_length=2000)
 
 
 class SentryConnect(BaseModel):
@@ -448,6 +459,8 @@ class MemberCreate(BaseModel):
     skills: str = Field(default="", max_length=300)
     # Their GitHub username, to match the author of a merged pull request.
     github_login: str = Field(default="", max_length=100)
+    # Their Slack user id, linked the first time they use /standup.
+    slack_user_id: str = Field(default="", max_length=40)
 
 
 class MemberUpdate(BaseModel):

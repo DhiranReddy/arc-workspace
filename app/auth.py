@@ -144,6 +144,30 @@ def decode_two_factor_challenge(token: str, lookup) -> dict[str, str] | None:
     return user
 
 
+def create_slack_link(project_id: UUID, slack_user: str, hours: int = 24) -> str:
+    """What /standup hands someone Slack does not know yet: opened while signed
+    in, it says their Slack account is them."""
+    expires = datetime.now(UTC) + timedelta(hours=hours)
+    return _encode(
+        {
+            "purpose": "slack-link",
+            "project": str(project_id),
+            "slack": slack_user,
+            "exp": str(int(expires.timestamp())),
+        }
+    )
+
+
+def decode_slack_link(token: str) -> tuple[UUID, str] | None:
+    data = _verified_payload(token)
+    if not data or data.get("purpose") != "slack-link":
+        return None
+    try:
+        return UUID(data["project"]), str(data["slack"])
+    except (KeyError, ValueError):
+        return None
+
+
 def create_calendar_token(user: dict[str, str], project_id: UUID) -> str:
     """The key in a calendar subscription's address. Calendar apps fetch without
     signing in, so the address is the permission: bound to one person, one

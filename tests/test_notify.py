@@ -131,6 +131,7 @@ def test_a_slack_webhook_must_be_slacks_and_never_leaves_the_server() -> None:
 
     assert connected.json() == {
         'slack_connected': True, 'github_connected': False, 'sentry_connected': False,
+        'slack_command_connected': False,
     }
     for path in ('/projects', f'{base}/activity'):
         response = client.get(path, headers=grace)

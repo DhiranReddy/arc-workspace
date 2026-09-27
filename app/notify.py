@@ -90,6 +90,8 @@ def standup_text(project: Project, today) -> str | None:
         lines.append(f"• *{person.member_name}*: " + ("; ".join(parts) or "nothing recorded"))
     if report.ownerless_in_flight:
         lines.append("In flight with no owner: " + ", ".join(report.ownerless_in_flight))
+    if store.get_integrations(project.id).slack_signing_secret:
+        lines.append("_Add yours with /standup what you did; what is next; what is in the way._")
     return "\n".join(lines)
 
 

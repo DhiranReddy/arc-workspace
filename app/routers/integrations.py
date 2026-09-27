@@ -34,6 +34,7 @@ def _status(project_id: UUID) -> IntegrationStatus:
         slack_connected=bool(integrations.slack_webhook_url),
         github_connected=bool(integrations.github_secret),
         sentry_connected=bool(integrations.sentry_secret),
+        slack_command_connected=bool(integrations.slack_signing_secret),
     )
 
 

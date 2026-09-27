@@ -149,6 +149,8 @@ export const state = {
   // A story a link points at: /stories/<id>. Opened once signed in.
   storyLink: location.pathname.match(/^\/stories\/([0-9a-f-]{36})$/)?.[1] || '',
   verifyToken: emailedToken('/verify-email'),
+  // Arrived from /standup's link, to join a Slack account to this one.
+  slackLink: emailedToken('/slack-link'),
 };
 export const colors = ['red', 'gold', 'blue', 'green'];
 export const persist = () => {

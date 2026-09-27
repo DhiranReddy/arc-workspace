@@ -338,6 +338,13 @@ against the record beneath them.
   or every Monday at 08:00, what others did in each of your projects since the
   last one, and your stories still open in the sprint. Only the list -- no
   model is asked -- and nothing is sent when nothing changed.
+- **The standup answered in Slack**: `/standup finished refunds; starting
+disputes; blocked: waiting on keys` puts a journal line per thing into
+  today, shared -- which is what the standup view already reads. A lead turns
+  it on with the Slack app's signing secret, which signs every command (older
+  than five minutes is refused), and points the app's slash command at the
+  address shown. Slack does not say who someone is here, so a first /standup
+  replies with a link that, opened while signed in, joins the accounts.
 - **Journal reminders** at another time, to whoever has written nothing that
   day and is not away.
 - **Assignment emails** when work lands on someone's name — not to the person

@@ -1032,6 +1032,14 @@ export const team = () => {
             : `<label>Sentry client secret<input type="password" id="sentry-secret" autocomplete="off" placeholder="From your Sentry integration" /></label><button class="button" id="sentry-connect" type="button">Connect Sentry</button>`
         }
       </div>
+      <div class="board-tools slack-tools">
+        ${
+          state.integrations?.slack_command_connected
+            ? `<span class="pill">/standup connected</span><code class="webhook-address">${html(location.origin)}/integrations/slack/${html(state.project.id)}/command</code><button class="link-danger" id="slack-command-disconnect" type="button">Disconnect</button>`
+            : `<label>Slack signing secret<input type="password" id="slack-signing-secret" autocomplete="off" placeholder="For the /standup command" /></label><button class="button" id="slack-command-connect" type="button">Turn on /standup</button>`
+        }
+      </div>
+      <p class="muted-note">With /standup on, people answer the standup in Slack and it lands in their journal. In your Slack app, make a /standup slash command whose request URL is the address shown once it is on.</p>
       <p class="muted-note">New GitHub issues and Sentry errors arrive in the backlog's triage list, drafted as stories, for someone to take in or dismiss. For Sentry, make an internal integration with an issue webhook to the address shown once connected.</p>
       ${
         isOwner() && state.members.length > 1

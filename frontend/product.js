@@ -1623,6 +1623,27 @@ const bind = () => {
     const url = document.querySelector('#slack-webhook').value.trim();
     if (await slack('PUT', '', { webhook_url: url })) notify('Slack connected.');
   });
+  const slackCommand = async (method, body) => {
+    try {
+      state.integrations = await apiRequest(
+        `/projects/${state.project.id}/integrations/slack-command`,
+        { method, body: body ? JSON.stringify(body) : undefined },
+        state.token,
+      );
+      render();
+      notify(method === 'PUT' ? '/standup is on.' : '/standup is off.');
+    } catch (error) {
+      notify(error.message || 'That did not work.');
+    }
+  };
+  document.querySelector('#slack-command-connect')?.addEventListener('click', () =>
+    slackCommand('PUT', {
+      signing_secret: document.querySelector('#slack-signing-secret').value,
+    }),
+  );
+  document
+    .querySelector('#slack-command-disconnect')
+    ?.addEventListener('click', () => slackCommand('DELETE'));
   document.querySelector('#sentry-connect')?.addEventListener('click', async () => {
     try {
       state.integrations = await apiRequest(
@@ -3387,6 +3408,8 @@ const signedIn = async (user, token) => {
   state.user = user;
   state.token = token;
   persist();
+  // Signed in to follow /standup's link: finish what it was for.
+  linkSlack();
   // Ask the server which projects this account has. This browser may never
   // have seen them -- a new device, or straight after signing out -- and
   // "none here" was sending returning users to create a project they had.
@@ -3432,6 +3455,23 @@ const loadProviders = async () => {
     /* Password sign-in still works. */
   }
 };
+/** Arrived from /standup's link: join that Slack account to this one. */
+const linkSlack = async () => {
+  const token = state.slackLink;
+  if (!token || !state.token) return;
+  state.slackLink = '';
+  window.history.replaceState({}, '', '/');
+  try {
+    const { project } = await apiRequest(
+      '/slack/link',
+      { method: 'POST', body: JSON.stringify({ token }) },
+      state.token,
+    );
+    notify(`Slack is linked for ${project}. Use /standup again.`);
+  } catch (error) {
+    notify(error.message || 'That link did not work.');
+  }
+};
 /** Arrived from the link that confirms an address: confirm it, then carry on. */
 const confirmEmail = async () => {
   const token = state.verifyToken;
@@ -3467,6 +3507,7 @@ window.addEventListener('beforeinstallprompt', (event) => {
 });
 render();
 finishProviderSignIn();
+linkSlack();
 loadProviders();
 if (state.verifyToken) confirmEmail();
 openLinkedStory();
