@@ -394,6 +394,19 @@ const MODALS = {
             `<option value="${value}"${(state.user?.digest || 'off') === value ? ' selected' : ''}>${label}</option>`,
         )
         .join('')}</select></label>
+      <section class="two-factor" aria-label="Two-step sign-in">
+        <p class="field-label">Two-step sign-in</p>
+        <p class="muted-note">${
+          state.user?.two_factor
+            ? 'On: signing in asks for a code from your authenticator app.'
+            : 'Off. Turn it on and signing in also asks for a code from an app on your phone.'
+        }</p>
+        <div id="two-factor-area">${
+          state.user?.two_factor
+            ? '<button type="button" class="button" id="two-factor-off">Turn off</button>'
+            : '<button type="button" class="button" id="two-factor-on">Turn on</button>'
+        }</div>
+      </section>
       <div class="account-actions">
         <button type="button" class="button" id="export-data">Download my data</button>
         <button type="button" class="button" id="logout">Sign out</button>
@@ -424,6 +437,68 @@ const MODALS = {
       return data.email_notifications ? 'Emails are on.' : 'Emails are off.';
     },
     bind: (close) => {
+      const area = document.querySelector('#two-factor-area');
+      const failed = (error) =>
+        area.insertAdjacentHTML(
+          'beforeend',
+          `<p class="modal-error">${html(error.message || 'That did not work.')}</p>`,
+        );
+      // Turning it on: the secret into the app, a code back to prove it, then
+      // the recovery codes, shown this once.
+      document.querySelector('#two-factor-on')?.addEventListener('click', async () => {
+        try {
+          const setup = await apiRequest('/auth/2fa/setup', { method: 'POST' }, state.token);
+          const key = setup.secret.match(/.{1,4}/g).join(' ');
+          area.innerHTML = `<ol class="two-factor-steps">
+            <li>In your authenticator app, add an account with this key -- or, on your phone, <a href="${html(setup.link)}">open it in the app</a>.<code class="two-factor-key">${html(key)}</code></li>
+            <li><label>Then the code it shows<input id="two-factor-code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="123456" /></label></li>
+          </ol><button type="button" class="button dark" id="two-factor-confirm">Turn on</button>`;
+          document.querySelector('#two-factor-confirm').onclick = async () => {
+            try {
+              const { recovery_codes: codes } = await apiRequest(
+                '/auth/2fa/enable',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({ code: document.querySelector('#two-factor-code').value }),
+                },
+                state.token,
+              );
+              state.user = { ...state.user, two_factor: true };
+              persist();
+              area.innerHTML = `<p><b>It is on.</b> Keep these recovery codes somewhere safe: each signs you in once if your phone is lost. They are not shown again.</p><ul class="recovery-codes">${codes.map((code) => `<li><code>${html(code)}</code></li>`).join('')}</ul><a class="button" download="ai-auto-scrum-recovery-codes.txt" href="data:text/plain;charset=utf-8,${encodeURIComponent(codes.join('\n'))}">Download them</a>`;
+            } catch (error) {
+              failed(error);
+            }
+          };
+        } catch (error) {
+          failed(error);
+        }
+      });
+      document.querySelector('#two-factor-off')?.addEventListener('click', () => {
+        area.innerHTML = `<label>Your password<input type="password" id="two-factor-password" autocomplete="current-password" /></label><label>A current code, or a recovery code<input id="two-factor-code" autocomplete="one-time-code" maxlength="20" /></label><button type="button" class="button danger" id="two-factor-confirm">Turn off</button>`;
+        document.querySelector('#two-factor-confirm').onclick = async () => {
+          try {
+            state.user = {
+              ...state.user,
+              ...(await apiRequest(
+                '/auth/2fa/disable',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    password: document.querySelector('#two-factor-password').value,
+                    code: document.querySelector('#two-factor-code').value,
+                  }),
+                },
+                state.token,
+              )),
+            };
+            persist();
+            area.innerHTML = '<p>Two-step sign-in is off.</p>';
+          } catch (error) {
+            failed(error);
+          }
+        };
+      });
       document.querySelector('#logout').onclick = () => {
         close();
         signOut();
@@ -2895,17 +2970,22 @@ document.addEventListener(
         return;
       }
       const body =
-        mode === 'reset'
-          ? await authRequest('reset-password', {
-              token: state.resetToken,
-              password: data.password,
-            })
-          : await authRequest(mode === 'signup' ? 'signup' : 'login', data);
+        mode === '2fa'
+          ? await authRequest('2fa/verify', { challenge: state.twoFactor, code: data.code })
+          : mode === 'reset'
+            ? await authRequest('reset-password', {
+                token: state.resetToken,
+                password: data.password,
+              })
+            : await authRequest(mode === 'signup' ? 'signup' : 'login', data);
       if (mode === 'reset') {
         state.resetToken = '';
         window.history.replaceState({}, '', '/');
         notify('Password changed. Every other device has been signed out.');
       }
+      // The password was right; the code from the authenticator app is next.
+      if (body.two_factor) return askForCode(body.challenge);
+      state.twoFactor = '';
       await signedIn(body.user, body.access_token);
     } catch (requestError) {
       error.textContent = requestError.message;
@@ -3245,6 +3325,13 @@ const checkNews = async () => {
     });
   }
 };
+/** The second step of signing in: the code from the authenticator app. */
+const askForCode = (challenge) => {
+  state.twoFactor = challenge;
+  document.body.innerHTML = authTemplate('2fa');
+  bind();
+  document.querySelector('#auth-form input[name="code"]')?.focus();
+};
 /** Signed in, by password or by a provider: take them to what they came for. */
 const signedIn = async (user, token) => {
   state.user = user;
@@ -3273,9 +3360,10 @@ const signedIn = async (user, token) => {
  */
 const finishProviderSignIn = async () => {
   const back = new URLSearchParams(location.hash.slice(1));
-  if (!back.has('oauth') && !back.has('oauth-error')) return;
+  if (!back.has('oauth') && !back.has('oauth-error') && !back.has('oauth-2fa')) return;
   window.history.replaceState({}, '', `${location.pathname}${location.search}`);
   if (back.has('oauth-error')) return notify(back.get('oauth-error'));
+  if (back.has('oauth-2fa')) return askForCode(back.get('oauth-2fa'));
   const token = back.get('oauth');
   try {
     await signedIn(await apiRequest('/auth/me', {}, token), token);

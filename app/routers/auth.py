@@ -3,13 +3,15 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
-from .. import emailer, ratelimit
+from .. import emailer, ratelimit, totp
 from ..auth import (
     create_access_token,
     create_reset_token,
+    create_two_factor_challenge,
     create_verify_token,
     decode_access_token,
     decode_reset_token,
+    decode_two_factor_challenge,
     decode_verify_token,
     hash_password,
     verify_password,
@@ -22,6 +24,11 @@ from ..models import (
     LoginRequest,
     PasswordReset,
     PasswordResetRequest,
+    TwoFactorAnswer,
+    TwoFactorChallenge,
+    TwoFactorCode,
+    TwoFactorDisable,
+    TwoFactorSetup,
     UserCreate,
     UserPublic,
     UserUpdate,
@@ -45,6 +52,7 @@ def public_user(user: dict[str, str]) -> UserPublic:
         email=user["email"],
         email_notifications=user.get("email_notifications", "1") == "1",
         digest=user.get("digest", "off"),
+        two_factor=bool(user.get("totp_secret")),
         email_verified=user.get("email_verified", "1") == "1",
         confirmation_pending=user.get("email_verified", "1") != "1" and emailer.delivers(),
     )
@@ -55,6 +63,30 @@ def _send_verification(user: dict[str, str], background_tasks: BackgroundTasks) 
     background_tasks.add_task(
         send_verification, user["email"], user["name"], f"/verify-email?token={token}"
     )
+
+
+def signed_in(user: dict[str, str]) -> AuthResponse | TwoFactorChallenge:
+    """A session -- or, with two-step sign-in on, the challenge for its code."""
+    if user.get("totp_secret"):
+        return TwoFactorChallenge(challenge=create_two_factor_challenge(user))
+    return AuthResponse(access_token=_token_for(user), user=public_user(user))
+
+
+def _second_step(user: dict[str, str], code: str) -> bool:
+    """Whether a code from the app, or an unused recovery code, is right. Either
+    is spent once used."""
+    step = totp.accepted_step(user["totp_secret"], code, int(user.get("totp_last_step", "0")))
+    if step is not None:
+        user["totp_last_step"] = str(step)
+        store.add_user(user)
+        return True
+    left = [h for h in user.get("totp_recovery", "").split(",") if h]
+    if totp.hashed(code) in left:
+        left.remove(totp.hashed(code))
+        user["totp_recovery"] = ",".join(left)
+        store.add_user(user)
+        return True
+    return False
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=201)
@@ -84,8 +116,8 @@ def signup(
     return AuthResponse(access_token=_token_for(user), user=public_user(user))
 
 
-@router.post("/login", response_model=AuthResponse)
-def login(payload: LoginRequest, request: Request) -> AuthResponse:
+@router.post("/login", response_model=AuthResponse | TwoFactorChallenge)
+def login(payload: LoginRequest, request: Request) -> AuthResponse | TwoFactorChallenge:
     email = payload.email.lower().strip()
     # Keyed on the account as well as the address, so one attacker on a shared
     # network cannot lock everyone else out of their own account.
@@ -93,7 +125,7 @@ def login(payload: LoginRequest, request: Request) -> AuthResponse:
     user = store.find_user_by_email(email)
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    return AuthResponse(access_token=_token_for(user), user=public_user(user))
+    return signed_in(user)
 
 
 @router.post("/forgot-password", status_code=202)
@@ -116,8 +148,8 @@ def forgot_password(
     return {"status": "If that address has an account, a reset link is on its way."}
 
 
-@router.post("/reset-password", response_model=AuthResponse)
-def reset_password(payload: PasswordReset, request: Request) -> AuthResponse:
+@router.post("/reset-password", response_model=AuthResponse | TwoFactorChallenge)
+def reset_password(payload: PasswordReset, request: Request) -> AuthResponse | TwoFactorChallenge:
     """Set a new password and sign every existing session out.
 
     Bumping the token version is the point: whoever prompted the reset should
@@ -134,7 +166,78 @@ def reset_password(payload: PasswordReset, request: Request) -> AuthResponse:
     # with before them.
     user["email_verified"] = "1"
     store.add_user(user)
+    # A reset link proves the inbox, not the phone: the code is still asked for.
+    return signed_in(user)
+
+
+@router.post("/2fa/verify", response_model=AuthResponse)
+def verify_second_step(payload: TwoFactorAnswer, request: Request) -> AuthResponse:
+    """The code that completes a sign-in the first step started."""
+    user = decode_two_factor_challenge(payload.challenge, store.get_user)
+    if not user or not user.get("totp_secret"):
+        raise HTTPException(status_code=401, detail="That sign-in expired. Start again.")
+    # Per account: six digits must not be guessable a few thousand times over.
+    ratelimit.check(
+        ratelimit.client_key(request, "2fa-verify", user["id"]), limit=5, window_seconds=600
+    )
+    if not _second_step(user, payload.code):
+        raise HTTPException(status_code=401, detail="That code is not right. Try the current one.")
     return AuthResponse(access_token=_token_for(user), user=public_user(user))
+
+
+@router.post("/2fa/setup", response_model=TwoFactorSetup)
+def start_two_factor(user: dict[str, str] = Depends(current_user)) -> TwoFactorSetup:
+    """A new secret for the authenticator app. Nothing changes until a code
+    from it is confirmed."""
+    secret = totp.new_secret()
+    user["totp_pending"] = secret
+    store.add_user(user)
+    link = totp.setup_link(secret, user["email"], "AI Auto Scrum")
+    return TwoFactorSetup(secret=secret, link=link)
+
+
+@router.post("/2fa/enable")
+def enable_two_factor(
+    payload: TwoFactorCode, request: Request, user: dict[str, str] = Depends(current_user)
+) -> dict[str, list[str]]:
+    """Turn it on with a code proving the app has the secret. The recovery
+    codes come back this once, and are kept only as hashes."""
+    ratelimit.check(
+        ratelimit.client_key(request, "2fa-manage", user["id"]), limit=5, window_seconds=600
+    )
+    pending = user.get("totp_pending")
+    step = totp.accepted_step(pending, payload.code, 0) if pending else None
+    if step is None:
+        raise HTTPException(status_code=400, detail="That code is not right. Try the current one.")
+    codes = totp.recovery_codes()
+    user.update(
+        totp_secret=pending,
+        totp_last_step=str(step),
+        totp_recovery=",".join(totp.hashed(code) for code in codes),
+    )
+    user.pop("totp_pending", None)
+    store.add_user(user)
+    return {"recovery_codes": codes}
+
+
+@router.post("/2fa/disable", response_model=UserPublic)
+def disable_two_factor(
+    payload: TwoFactorDisable, request: Request, user: dict[str, str] = Depends(current_user)
+) -> UserPublic:
+    """Turn it off: the password and a current code, both."""
+    ratelimit.check(
+        ratelimit.client_key(request, "2fa-manage", user["id"]), limit=5, window_seconds=600
+    )
+    if not user.get("totp_secret"):
+        return public_user(user)
+    if not verify_password(payload.password, user["password_hash"]) or not _second_step(
+        user, payload.code
+    ):
+        raise HTTPException(status_code=401, detail="The password or the code is not right")
+    for field in ("totp_secret", "totp_last_step", "totp_recovery"):
+        user.pop(field, None)
+    store.add_user(user)
+    return public_user(user)
 
 
 @router.post("/verify-email", response_model=UserPublic)

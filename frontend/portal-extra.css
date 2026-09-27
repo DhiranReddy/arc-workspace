@@ -3986,3 +3986,44 @@ button.backlog-title:hover strong {
   font-family: var(--mono);
   font-size: var(--text-xs);
 }
+
+/* Two-step sign-in, in the account menu. */
+.two-factor {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+#two-factor-area {
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+}
+.two-factor-steps {
+  display: grid;
+  gap: var(--s3);
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: var(--text-sm);
+}
+.two-factor-key {
+  display: block;
+  margin-top: var(--s1);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: var(--text-md);
+  letter-spacing: 0.08em;
+  word-break: break-all;
+}
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s1) var(--s4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+}

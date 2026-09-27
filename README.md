@@ -44,6 +44,12 @@ itself against who is actually available.
 - Forgot your password? The sign-in page asks for a reset link, and the link
   lands on a page that sets a new one. Both used to be missing: the API could
   reset a password, but the emailed link answered 404.
+- Turn on **two-step sign-in** from the account menu: after the password --
+  or a reset link, or Google or GitHub -- signing in asks for the code from an
+  authenticator app (any: Google Authenticator, 1Password, Authy). A code
+  works once; eight recovery codes, kept only as hashes, cover a lost phone;
+  turning it off needs the password and a code; and neither the secret nor
+  the recovery codes ever appear in a data export.
 - Hold a session with a bearer token. Signing out ends
   that device's session; **Sign out everywhere** (`POST /auth/logout?everywhere=true`)
   ends every one, as a password reset does. Each sign-in carries its own session

@@ -80,6 +80,14 @@ const AUTH = {
     submit: 'Send the link',
     other: ['Remembered it?', 'signin', 'Sign in'],
   },
+  '2fa': {
+    eyebrow: 'Two-step sign-in',
+    title: 'Enter your code.',
+    hint: 'The six digits your authenticator app shows for AI Auto Scrum -- or one of your recovery codes.',
+    fields: ['code'],
+    submit: 'Sign in',
+    other: ['Lost your phone?', 'signin', 'Use a recovery code above, or start again'],
+  },
   reset: {
     eyebrow: 'New password',
     title: 'Choose a new password.',
@@ -95,6 +103,7 @@ const AUTH_FIELDS = {
     '<label>Work email<input name="email" type="email" required autocomplete="email" placeholder="you@company.com" /></label>',
   password:
     '<label>Password<input name="password" type="password" required placeholder="••••••••" /></label>',
+  code: '<label>Code<input name="code" required autocomplete="one-time-code" inputmode="text" maxlength="20" placeholder="123 456" /></label>',
   'new-password':
     '<label>New password<input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters" /></label>',
 };

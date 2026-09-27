@@ -67,6 +67,8 @@ export const state = {
   epics: storage('epics', []),
   issueEpic: 'all',
   issueLabel: 'all',
+  // The challenge a right password earned, while its code is asked for.
+  twoFactor: '',
   // Google, GitHub: the sign-in providers this server offers.
   providers: [],
   // Where this server says the desktop app is downloaded, if anywhere.

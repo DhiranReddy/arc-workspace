@@ -11,7 +11,17 @@ from ..models import AccountDeletion, NotificationInbox, NotificationsRead, Proj
 from ..store import store
 
 router = APIRouter(prefix="/auth/me", tags=["account"])
-PRIVATE = ("password_hash", "token_version")
+# Secrets that prove who someone is: never written out, even to them. A copy of
+# the authenticator secret in a download is a second phone.
+PRIVATE = (
+    "password_hash",
+    "token_version",
+    "totp_secret",
+    "totp_pending",
+    "totp_recovery",
+    "totp_last_step",
+    "calendar_version",
+)
 
 
 def dump(items) -> list[dict]:

@@ -229,6 +229,7 @@ class UserPublic(BaseModel):
     email: EmailStr
     email_notifications: bool = True
     digest: Literal["off", "daily", "weekly"] = "off"
+    two_factor: bool = False
     # False until the address is confirmed. Accounts from before confirmation
     # existed read as confirmed.
     email_verified: bool = True
@@ -405,6 +406,30 @@ class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserPublic
+
+
+class TwoFactorChallenge(BaseModel):
+    """The password was right; now the code from the authenticator app."""
+
+    two_factor: bool = True
+    challenge: str
+
+
+class TwoFactorCode(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+
+
+class TwoFactorAnswer(TwoFactorCode):
+    challenge: str = Field(min_length=1, max_length=2000)
+
+
+class TwoFactorSetup(BaseModel):
+    secret: str
+    link: str
+
+
+class TwoFactorDisable(TwoFactorCode):
+    password: str = Field(min_length=1, max_length=200)
 
 
 class MemberCreate(BaseModel):

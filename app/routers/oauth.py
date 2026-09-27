@@ -21,7 +21,12 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from .. import ratelimit
-from ..auth import create_oauth_state, decode_oauth_state, hash_password
+from ..auth import (
+    create_oauth_state,
+    create_two_factor_challenge,
+    decode_oauth_state,
+    hash_password,
+)
 from ..config import settings
 from ..store import store
 from .auth import _token_for
@@ -183,4 +188,7 @@ def callback(
         user["token_version"] = str(int(user.get("token_version", "1")) + 1)
         user["email_verified"] = "1"
     store.add_user(user)
+    # The provider vouches for the address, not for the phone.
+    if user.get("totp_secret"):
+        return _back(after, **{"oauth-2fa": create_two_factor_challenge(user)})
     return _back(after, oauth=_token_for(user))

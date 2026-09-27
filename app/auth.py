@@ -118,6 +118,32 @@ def decode_verify_token(token: str, lookup) -> dict[str, str] | None:
     return user
 
 
+def create_two_factor_challenge(user: dict[str, str], minutes: int = 5) -> str:
+    """Proof the first step was passed, good for a few minutes, for the second."""
+    expires = datetime.now(UTC) + timedelta(minutes=minutes)
+    return _encode(
+        {
+            "purpose": "2fa",
+            "sub": user["id"],
+            "ver": user.get("token_version", "1"),
+            "exp": str(int(expires.timestamp())),
+        }
+    )
+
+
+def decode_two_factor_challenge(token: str, lookup) -> dict[str, str] | None:
+    data = _verified_payload(token)
+    if not data or data.get("purpose") != "2fa":
+        return None
+    try:
+        user = lookup(UUID(data["sub"]))
+    except (KeyError, ValueError):
+        return None
+    if not user or data.get("ver") != user.get("token_version", "1"):
+        return None
+    return user
+
+
 def create_calendar_token(user: dict[str, str], project_id: UUID) -> str:
     """The key in a calendar subscription's address. Calendar apps fetch without
     signing in, so the address is the permission: bound to one person, one
