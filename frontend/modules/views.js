@@ -1025,6 +1025,14 @@ export const team = () => {
             : `<label>Slack webhook<input type="url" id="slack-webhook" placeholder="https://hooks.slack.com/services/…" /></label><button class="button" id="slack-connect" type="button">Connect Slack</button>`
         }
       </div>
+      <div class="board-tools slack-tools">
+        ${
+          state.integrations?.sentry_connected
+            ? `<span class="pill">Sentry connected</span><code class="webhook-address">${html(location.origin)}/integrations/sentry/${html(state.project.id)}</code><button class="link-danger" id="sentry-disconnect" type="button">Disconnect</button>`
+            : `<label>Sentry client secret<input type="password" id="sentry-secret" autocomplete="off" placeholder="From your Sentry integration" /></label><button class="button" id="sentry-connect" type="button">Connect Sentry</button>`
+        }
+      </div>
+      <p class="muted-note">New GitHub issues and Sentry errors arrive in the backlog's triage list, drafted as stories, for someone to take in or dismiss. For Sentry, make an internal integration with an issue webhook to the address shown once connected.</p>
       ${
         isOwner() && state.members.length > 1
           ? `<div class="board-tools transfer-tools">
@@ -1931,6 +1939,29 @@ const updatePanel = () => {
   </section>`;
 };
 
+/** What came in from GitHub or Sentry, drafted as stories, waiting for a person. */
+const triagePanel = () => {
+  const waiting = state.triage || [];
+  if (!waiting.length) return '';
+  const SOURCE = { github: 'GitHub issue', sentry: 'Sentry error' };
+  return `<section class="panel triage ai">
+    <div class="panel-head"><div><p class="eyebrow">${spark()}Needs triage</p><h2>${waiting.length} ${waiting.length === 1 ? 'report' : 'reports'} from outside the team</h2></div></div>
+    <ul class="triage-list">${waiting
+      .map(
+        (item) => `<li>
+        <span class="triage-source ${html(item.source)}">${SOURCE[item.source] || html(item.source)}</span>
+        ${
+          item.draft
+            ? `<b>${html(item.draft.title)}</b><p>${html(plainText(item.draft.description).slice(0, 220))}</p><small>${item.draft.story_points ? `${item.draft.story_points} pts · ` : ''}${html(item.draft.issue_type)}${item.draft.acceptance.length ? ` · ${item.draft.acceptance.length} to check` : ''}${item.url ? ` · <a href="${html(item.url)}" target="_blank" rel="noopener noreferrer">the original</a>` : ''}</small>`
+            : `<b>${html(item.title)}</b><p class="muted-note">Drafting a story from it…</p>`
+        }
+        <div class="triage-actions"><button type="button" class="button dark small" data-triage-accept="${item.id}">Take into backlog</button><button type="button" class="button small" data-triage-dismiss="${item.id}">Dismiss</button></div>
+      </li>`,
+      )
+      .join('')}</ul>
+  </section>`;
+};
+
 /** Stories a meeting's notes asked for, ticked to be added to the backlog. */
 const notesPanel = () => {
   const drafts = state.fromNotes?.data;
@@ -2030,6 +2061,7 @@ export const backlog = () => {
       : '';
   return `${head('Backlog', 'Work waiting to be scheduled', summary, `<button class="button" id="new-backlog-issue">+ Add story</button><button class="button ai-outline" id="stories-from-notes">${spark(13)}From notes</button>${state.backlog.length && !state.tidy ? `<button class="button ai-outline" id="tidy-backlog">${spark(13)}Tidy up</button>` : ''}${isLead() ? '<button class="button" id="import-csv">Import CSV</button>' : ''}${action}`)}
     ${preview}
+    ${triagePanel()}
     ${notesPanel()}
     ${tidyPanel()}
     ${epicsPanel()}

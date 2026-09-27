@@ -1623,6 +1623,56 @@ const bind = () => {
     const url = document.querySelector('#slack-webhook').value.trim();
     if (await slack('PUT', '', { webhook_url: url })) notify('Slack connected.');
   });
+  document.querySelector('#sentry-connect')?.addEventListener('click', async () => {
+    try {
+      state.integrations = await apiRequest(
+        `/projects/${state.project.id}/integrations/sentry`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ client_secret: document.querySelector('#sentry-secret').value }),
+        },
+        state.token,
+      );
+      render();
+      notify('Sentry connected. Point its issue webhook at the address shown.');
+    } catch (error) {
+      notify(error.message || 'Could not connect Sentry.');
+    }
+  });
+  document.querySelector('#sentry-disconnect')?.addEventListener('click', async () => {
+    try {
+      state.integrations = await apiRequest(
+        `/projects/${state.project.id}/integrations/sentry`,
+        { method: 'DELETE' },
+        state.token,
+      );
+      render();
+      notify('Sentry disconnected.');
+    } catch (error) {
+      notify(error.message || 'Could not disconnect Sentry.');
+    }
+  });
+  // Triage: into the backlog as drafted, or gone.
+  const triage = async (id, verdict) => {
+    try {
+      const taken = await apiRequest(
+        `/projects/${state.project.id}/triage/${id}/${verdict}`,
+        { method: 'POST', body: verdict === 'accept' ? '{}' : undefined },
+        state.token,
+      );
+      state.triage = state.triage.filter((item) => item.id !== id);
+      commit();
+      notify(verdict === 'accept' ? `${taken.title} is in the backlog.` : 'Dismissed.');
+    } catch (error) {
+      notify(error.message || 'That did not work.');
+    }
+  };
+  document.querySelectorAll('[data-triage-accept]').forEach((button) => {
+    button.onclick = () => triage(button.dataset.triageAccept, 'accept');
+  });
+  document.querySelectorAll('[data-triage-dismiss]').forEach((button) => {
+    button.onclick = () => triage(button.dataset.triageDismiss, 'dismiss');
+  });
   document.querySelector('#slack-disconnect')?.addEventListener('click', async () => {
     if (await slack('DELETE')) notify('Slack disconnected.');
   });

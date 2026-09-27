@@ -587,3 +587,48 @@ def stakeholder_update(project: Project, today) -> StakeholderUpdate:
         facts=facts,
         generated_by="rules",
     )
+
+
+TRIAGE_SYSTEM = f"""You turn a report from outside the team -- a GitHub issue someone opened, an
+error Sentry caught -- into a backlog story the team could pick up. Write
+- title: what needs doing, short and plain, under 80 characters -- not the error text
+- description: two or three sentences: what goes wrong, for whom, and where
+- acceptance: two to four testable lines saying it is fixed or done
+- points: 1, 2, 3, 5, 8 or 13, judged against the team's recent stories
+- type: bug for something broken, otherwise story, task or feature
+{DATA}
+Reply with JSON only:
+{{"title": "...", "description": "...", "acceptance": ["..."], "points": 3, "type": "bug"}}"""
+
+
+def triage_draft(project: Project, source: str, title: str, body: str) -> StoryDraft:
+    """A story drafted from an outside report. Without a model, the report as it came."""
+    fallback = StoryDraft(
+        title=title[:200],
+        description=body[:3000],
+        issue_type=IssueType.BUG if source == "sentry" else IssueType.STORY,
+    )
+    recent = sorted(store.get_project_issues(project), key=lambda i: i.number, reverse=True)[:15]
+    known = "\n".join(f"- {i.title} ({i.story_points} pts)" for i in recent if i.story_points)
+    where = "Sentry error" if source == "sentry" else "GitHub issue"
+    data = _json(
+        model.ask(
+            TRIAGE_SYSTEM,
+            f"Team's recent stories:\n{known or '(none yet)'}\n\n{where}: {title}\n{body[:3000]}",
+            max_tokens=700,
+        )
+    )
+    if not data or not str(data.get("title", "")).strip():
+        return fallback
+    try:
+        issue_type = IssueType(str(data.get("type", "")).lower())
+    except ValueError:
+        issue_type = fallback.issue_type
+    return StoryDraft(
+        title=str(data["title"]).strip()[:200],
+        description=str(data.get("description", "")).strip()[:3000],
+        acceptance=_lines(data.get("acceptance"), 6),
+        story_points=_points(data.get("points")),
+        issue_type=issue_type,
+        generated_by=model.name(),
+    )

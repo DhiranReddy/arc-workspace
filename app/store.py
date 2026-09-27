@@ -23,6 +23,7 @@ from .models import (
     SavedReview,
     Sprint,
     Timer,
+    TriageItem,
     WorkEntry,
     WorkLog,
 )
@@ -49,6 +50,7 @@ class MemoryStore:
         self.epics: dict[UUID, Epic] = {}
         self.attachments: dict[UUID, Attachment] = {}
         self.timers: dict[UUID, Timer] = {}
+        self.triage: dict[UUID, TriageItem] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -287,6 +289,15 @@ class MemoryStore:
     def save_epic(self, epic: Epic) -> Epic:
         return self._put("epics", epic)
 
+    def save_triage(self, item: TriageItem) -> TriageItem:
+        return self._put("triage", item)
+
+    def get_triage(self, item_id: UUID) -> TriageItem | None:
+        return self.triage.get(item_id)
+
+    def get_project_triage(self, project_id: UUID) -> list[TriageItem]:
+        return [item for item in self.triage.values() if item.project_id == project_id]
+
     def save_timer(self, timer: Timer) -> Timer:
         return self._put("timers", timer)
 
@@ -424,6 +435,7 @@ class MongoStore(MemoryStore):
         "epics": Epic,
         "attachments": Attachment,
         "timers": Timer,
+        "triage": TriageItem,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -445,6 +457,7 @@ class MongoStore(MemoryStore):
         "notifications": ["user_id", "created_at"],
         "epics": ["project_id"],
         "attachments": ["project_id"],
+        "triage": ["project_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -563,6 +576,12 @@ class MongoStore(MemoryStore):
 
     def get_timer(self, user_id: UUID) -> Timer | None:
         return self._one("timers", Timer, id=str(user_id))
+
+    def get_triage(self, item_id: UUID) -> TriageItem | None:
+        return self._one("triage", TriageItem, id=str(item_id))
+
+    def get_project_triage(self, project_id: UUID) -> list[TriageItem]:
+        return self._many("triage", TriageItem, project_id=str(project_id))
 
     def delete_timer(self, user_id: UUID) -> None:
         self._delete("timers", user_id)

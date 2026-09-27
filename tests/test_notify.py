@@ -129,7 +129,9 @@ def test_a_slack_webhook_must_be_slacks_and_never_leaves_the_server() -> None:
                       json={'webhook_url': WEBHOOK}).status_code == 403
     connected = client.put(f'{base}/integrations/slack', headers=ada, json={'webhook_url': WEBHOOK})
 
-    assert connected.json() == {'slack_connected': True, 'github_connected': False}
+    assert connected.json() == {
+        'slack_connected': True, 'github_connected': False, 'sentry_connected': False,
+    }
     for path in ('/projects', f'{base}/activity'):
         response = client.get(path, headers=grace)
         assert 'hooks.slack.com' not in response.text

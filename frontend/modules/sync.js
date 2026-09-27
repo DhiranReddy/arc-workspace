@@ -98,6 +98,7 @@ export const syncProjectFromApi = async () => {
       finished,
       epics,
       timer,
+      triage,
     ] = await Promise.all([
       get('/members'),
       // Leads only: what is connected, never the secrets.
@@ -119,6 +120,7 @@ export const syncProjectFromApi = async () => {
         : null,
       get('/epics'),
       get('/timer'),
+      get('/triage'),
     ]);
     if (!stillHere()) return;
     if (members) {
@@ -143,6 +145,7 @@ export const syncProjectFromApi = async () => {
     state.activities = activities || state.activities;
     state.memories = memories || state.memories;
     state.epics = (epics || state.epics).filter((epic) => !state.pendingDeletes.has(epic.id));
+    state.triage = triage || [];
     // When it was read, so the clock can count on from there without asking again.
     state.timer = timer ? { ...timer, readAt: Date.now() } : null;
     state.journal = journal || state.journal;

@@ -85,6 +85,8 @@ export const state = {
   editingDescription: null,
   // The backlog check: { review, estimates, loading, estimating }, or null.
   tidy: null,
+  // Reports from GitHub or Sentry waiting to be taken in or dismissed.
+  triage: [],
   // Your calendar subscription address, while it is shown.
   feed: null,
   // Deleted, but still within Undo's few seconds: hidden, not yet gone.

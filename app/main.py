@@ -25,6 +25,7 @@ from .routers.oauth import router as oauth_router
 from .routers.projects import router as projects_router
 from .routers.sprints import router as sprints_router
 from .routers.timers import router as timers_router
+from .routers.triage import router as triage_router
 from .store import MongoStore, store
 
 start_logging()
@@ -73,6 +74,7 @@ app.include_router(epics_router)
 app.include_router(attachments_router)
 app.include_router(timers_router)
 app.include_router(calendar_router)
+app.include_router(triage_router)
 app.include_router(memory_router)
 app.include_router(integrations_router)
 app.include_router(assistant_router)

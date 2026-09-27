@@ -6,7 +6,7 @@ import re
 import secrets
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 
 from ..dependencies import current_user, project_today, require_project_lead
 from ..importer import read_csv
@@ -33,6 +33,7 @@ def _status(project_id: UUID) -> IntegrationStatus:
     return IntegrationStatus(
         slack_connected=bool(integrations.slack_webhook_url),
         github_connected=bool(integrations.github_secret),
+        sentry_connected=bool(integrations.sentry_secret),
     )
 
 
@@ -117,6 +118,7 @@ def disconnect_github(
 async def github_event(
     project_id: UUID,
     request: Request,
+    background_tasks: BackgroundTasks,
     x_hub_signature_256: str = Header(default=""),
     x_github_event: str = Header(default=""),
 ) -> None:
@@ -134,6 +136,26 @@ async def github_event(
     expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, x_hub_signature_256):
         raise HTTPException(status_code=401, detail="Signature does not match")
+    if x_github_event == "issues":
+        # A newly opened issue waits in triage, drafted as a story.
+        try:
+            payload = json.loads(body)
+            opened = payload["issue"]
+        except (KeyError, TypeError, ValueError):
+            return
+        if payload.get("action") == "opened" and "pull_request" not in opened:
+            from .triage import take_in
+
+            take_in(
+                project_id,
+                "github",
+                str(opened.get("id") or opened.get("number")),
+                str(opened.get("html_url") or ""),
+                str(opened.get("title") or ""),
+                str(opened.get("body") or ""),
+                background_tasks,
+            )
+        return
     if x_github_event != "pull_request":
         return
     try:

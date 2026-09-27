@@ -362,11 +362,18 @@ class Integrations(BaseModel):
     id: UUID  # the project's id
     slack_webhook_url: str | None = None
     github_secret: str | None = None
+    # The client secret of a Sentry integration, which signs what Sentry sends.
+    sentry_secret: str | None = None
 
 
 class IntegrationStatus(BaseModel):
     slack_connected: bool
     github_connected: bool
+    sentry_connected: bool = False
+
+
+class SentryConnect(BaseModel):
+    client_secret: str = Field(min_length=16, max_length=200)
 
 
 class SlackConnect(BaseModel):
@@ -1211,6 +1218,34 @@ class StakeholderUpdate(BaseModel):
     body: str
     facts: list[str]
     generated_by: str
+
+
+class TriageItem(BaseModel):
+    """Something reported elsewhere -- a GitHub issue, a Sentry error -- waiting
+    for a person to take it into the backlog, drafted as a story, or not."""
+
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    source: Literal["github", "sentry"]
+    external_id: str
+    url: str = ""
+    title: str
+    body: str = ""
+    # The story the model drafted from it. None while it is being written.
+    draft: StoryDraft | None = None
+    status: Literal["new", "accepted", "dismissed"] = "new"
+    issue_id: UUID | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class TriageAccept(BaseModel):
+    """The draft as the person left it. Anything omitted is taken as drafted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    story_points: int | None = Field(default=None, ge=0)
+    issue_type: IssueType | None = None
 
 
 class Retrospective(BaseModel):

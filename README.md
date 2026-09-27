@@ -483,6 +483,13 @@ marks model-written text with a spark.
   epic is likely done -- written from facts gathered here and shown beside
   it. Edit it, then copy it or open it in your own email; the product sends
   nothing.
+- **Triage.** A GitHub issue someone opens, or an error Sentry catches, waits
+  in the backlog's triage list drafted as a story -- title, description,
+  acceptance, size, bug or not -- for someone to take in (as the drafter left
+  it, or with their own points) or dismiss. Nothing reaches the backlog on its
+  own, the same report twice is kept once, and the drafting happens after the
+  webhook has been answered. Sentry is connected with its integration's client
+  secret, which signs what it sends (`POST /integrations/sentry/{project_id}`).
 - **Running long.** A story in progress well past what its size usually takes
   this team -- judged by its own hours per point and the owner's daily hours --
   is flagged on its card, with why in its panel, and raised as a signal.
