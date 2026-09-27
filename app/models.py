@@ -525,6 +525,40 @@ class WorkLogCreate(BaseModel):
 
 class WorkLog(WorkLogCreate):
     id: UUID = Field(default_factory=uuid4)
+    # The story the time was spent on, when a timer logged it. Its hours count
+    # toward a point's cost once that story is finished, at the story's points.
+    issue_id: UUID | None = None
+
+
+class Timer(BaseModel):
+    """Someone's running (or paused) timer on a story. One each, keyed by person."""
+
+    id: UUID  # the person's id
+    project_id: UUID
+    issue_id: UUID
+    # When the current run began; None while paused.
+    started_at: datetime | None = None
+    # Seconds already run before it, across pauses.
+    banked: float = 0
+
+    def elapsed(self, now: datetime) -> float:
+        return self.banked + ((now - self.started_at).total_seconds() if self.started_at else 0)
+
+
+class TimerStart(BaseModel):
+    issue_id: UUID
+
+
+class TimerView(BaseModel):
+    issue_id: UUID
+    label: str
+    running: bool
+    elapsed_seconds: int
+
+
+class TimerStopped(BaseModel):
+    logged_hours: float
+    label: str
 
 
 class MemberSprintSummary(BaseModel):

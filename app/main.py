@@ -23,6 +23,7 @@ from .routers.memory import router as memory_router
 from .routers.oauth import router as oauth_router
 from .routers.projects import router as projects_router
 from .routers.sprints import router as sprints_router
+from .routers.timers import router as timers_router
 from .store import MongoStore, store
 
 start_logging()
@@ -69,6 +70,7 @@ app.include_router(projects_router)
 app.include_router(sprints_router)
 app.include_router(epics_router)
 app.include_router(attachments_router)
+app.include_router(timers_router)
 app.include_router(memory_router)
 app.include_router(integrations_router)
 app.include_router(assistant_router)

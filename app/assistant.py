@@ -121,7 +121,7 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
     everything = store.get_project_issues(project)
     by_id = {issue.id: issue for issue in everything}
     logs = store.get_project_work_logs(project)
-    rate = hours_per_point(logs)
+    rate = hours_per_point(logs, everything)
 
     people: dict[str, Member] = {}
     firsts: dict[str, list[Member]] = {}

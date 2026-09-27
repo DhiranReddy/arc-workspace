@@ -113,6 +113,7 @@ def delete_my_account(
             _leave_project(project, me)
     store.delete_where("holidays", member_id=me)
     store.delete_where("notifications", user_id=me)
+    store.delete_where("timers", id=me)
     store.delete_where("members", id=me)
     store.delete_user(me)
 
@@ -173,6 +174,7 @@ def _delete_project(project: Project) -> None:
         "notifications",
         "epics",
         "attachments",
+        "timers",
     ):
         store.delete_where(collection, project_id=project.id)
     store.delete_where("integrations", id=project.id)

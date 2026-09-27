@@ -79,10 +79,23 @@ Return only JSON: {"assignments": [{"issue_id": "...", "points": N,
 "assignee_id": "..." or null, "reason": "..."}]}"""
 
 
-def hours_per_point(work_logs: list[WorkLog]) -> float:
-    """What a point has actually cost this team, from their own logged work."""
-    points = sum(log.story_points for log in work_logs)
-    hours = sum(log.hours_worked for log in work_logs)
+def hours_per_point(work_logs: list[WorkLog], issues: list[Issue] = ()) -> float:
+    """What a point has actually cost this team, from their own logged work.
+
+    Time a timer logged against a story counts once that story is finished, at
+    the story's points: an open story's hours would make a point look dearer
+    than it is, and they come with no points of their own.
+    """
+    points = sum(log.story_points for log in work_logs if not log.issue_id)
+    hours = sum(log.hours_worked for log in work_logs if not log.issue_id)
+    finished = {
+        issue.id: issue.story_points
+        for issue in issues
+        if issue.status is WorkStatus.DONE and issue.story_points
+    }
+    timed = {log.issue_id for log in work_logs if log.issue_id in finished}
+    points += sum(finished[issue_id] for issue_id in timed)
+    hours += sum(log.hours_worked for log in work_logs if log.issue_id in timed)
     if points <= 0 or hours <= 0:
         return DEFAULT_HOURS_PER_POINT
     return round(hours / points, 2)
@@ -103,6 +116,7 @@ def build_plan(
     headroom: float = DEFAULT_HEADROOM,
     memories: list[Memory] = (),
     journal: list[WorkEntry] = (),
+    finished: list[Issue] = (),
 ) -> AssignmentPlan:
     """Propose owners and estimates for this sprint's stories.
 
@@ -119,7 +133,7 @@ def build_plan(
     better evidence of what they know than a skills field typed in once. Only
     lines their writers shared are read.
     """
-    rate = hours_per_point(work_logs)
+    rate = hours_per_point(work_logs, finished)
     capacity = {}
     for member in members:
         working_days, holiday_days, available = member_capacity(sprint, member, holidays)

@@ -22,6 +22,7 @@ from .models import (
     Project,
     SavedReview,
     Sprint,
+    Timer,
     WorkEntry,
     WorkLog,
 )
@@ -47,6 +48,7 @@ class MemoryStore:
         self.notifications: dict[UUID, Notification] = {}
         self.epics: dict[UUID, Epic] = {}
         self.attachments: dict[UUID, Attachment] = {}
+        self.timers: dict[UUID, Timer] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -285,6 +287,15 @@ class MemoryStore:
     def save_epic(self, epic: Epic) -> Epic:
         return self._put("epics", epic)
 
+    def save_timer(self, timer: Timer) -> Timer:
+        return self._put("timers", timer)
+
+    def get_timer(self, user_id: UUID) -> Timer | None:
+        return self.timers.get(user_id)
+
+    def delete_timer(self, user_id: UUID) -> None:
+        self.timers.pop(user_id, None)
+
     def add_attachment(self, attachment: Attachment) -> Attachment:
         return self._put("attachments", attachment)
 
@@ -412,6 +423,7 @@ class MongoStore(MemoryStore):
         "notifications": Notification,
         "epics": Epic,
         "attachments": Attachment,
+        "timers": Timer,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -548,6 +560,12 @@ class MongoStore(MemoryStore):
 
     def get_attachment(self, attachment_id: UUID) -> Attachment | None:
         return self._one("attachments", Attachment, id=str(attachment_id))
+
+    def get_timer(self, user_id: UUID) -> Timer | None:
+        return self._one("timers", Timer, id=str(user_id))
+
+    def delete_timer(self, user_id: UUID) -> None:
+        self._delete("timers", user_id)
 
     def get_project_epics(self, project_id: UUID) -> list[Epic]:
         return self._many("epics", Epic, project_id=str(project_id))

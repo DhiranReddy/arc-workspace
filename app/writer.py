@@ -182,7 +182,7 @@ def retrospective(project: Project, sprint: Sprint, today) -> Retrospective:
         for i in open_
         if any(b in by_id and by_id[b].status is not WorkStatus.DONE for b in i.blocked_by)
     ]
-    rate = hours_per_point(store.get_project_work_logs(project))
+    rate = hours_per_point(store.get_project_work_logs(project), store.get_project_issues(project))
     daily = {m.id: m.capacity_hours_per_day for m in members.values()}
     risks = story_risks(issues, daily, rate, min(today, sprint.end_date))
 
@@ -534,7 +534,9 @@ def stakeholder_update(project: Project, today) -> StakeholderUpdate:
         risks = story_risks(
             mine,
             {m.id: m.capacity_hours_per_day for m in members.values()},
-            hours_per_point(store.get_project_work_logs(project)),
+            hours_per_point(
+                store.get_project_work_logs(project), store.get_project_issues(project)
+            ),
             today,
         )
         # Said without points: they mean nothing to the people this is for.

@@ -302,7 +302,9 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
             today,
             store.get_project_issues(project),
             # The project's logs, not the sprint's: the rate the planner used.
-            hours_per_point(store.get_project_work_logs(project)),
+            hours_per_point(
+                store.get_project_work_logs(project), store.get_project_issues(project)
+            ),
             _risks(project, issues),
         ),
         ai_summary=(
@@ -362,7 +364,7 @@ def _risks(project: Project, issues: list[Issue]) -> dict[UUID, str]:
     daily = {
         member.id: member.capacity_hours_per_day for member in store.get_project_members(project)
     }
-    rate = hours_per_point(store.get_project_work_logs(project))
+    rate = hours_per_point(store.get_project_work_logs(project), store.get_project_issues(project))
     return story_risks(issues, daily, rate, project_today(project))
 
 
@@ -648,6 +650,7 @@ def plan_project_sprint(
         journal=store.get_project_work_entries(
             project_id, project_today(project) - timedelta(days=90), project_today(project)
         ),
+        finished=store.get_project_issues(project),
     )
 
 
