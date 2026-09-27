@@ -903,8 +903,13 @@ export const calendar = () => {
     'Calendar',
     'Who is away',
     'Leave reduces the hours the planner has to work with. Click any day to book it.',
-    '<button class="button dark" id="add-holiday">+ Book leave <span>↗</span></button>',
+    '<button class="button" id="calendar-subscribe">Subscribe</button><button class="button dark" id="add-holiday">+ Book leave <span>↗</span></button>',
   )}
+  ${
+    state.feed
+      ? `<section class="panel feed-panel"><div class="panel-head"><div><h2>Subscribe in your calendar</h2><p>Sprints, everyone’s leave and the standup, in Google Calendar, Outlook or Apple Calendar. Add it “from URL”; it keeps itself up to date.</p></div><button type="button" class="drawer-close" id="feed-close" aria-label="Close">✕</button></div><div class="feed-row"><input id="feed-url" readonly value="${html(state.feed)}" aria-label="Calendar address" /><button type="button" class="button dark" id="feed-copy">Copy</button></div><p class="muted-note">Anyone with this address can see this calendar, so keep it to yourself. <button type="button" class="link-danger" id="feed-reset">Make a new address</button> and the old one stops working.</p></section>`
+      : ''
+  }
   <div class="panel">
     <div class="panel-head">
       <div><h2>${html(monthName)}</h2><p>${sprint.start ? `${html(sprint.name)} runs ${html(sprint.start)} to ${html(sprint.end)}` : 'No sprint running'}</p></div>

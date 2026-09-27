@@ -2630,6 +2630,36 @@ const bind = () => {
       notify(error.message || 'Could not stop the timer.');
     }
   });
+  // The calendar as a feed to subscribe to.
+  const showFeed = async (reset = false) => {
+    try {
+      const { url } = await apiRequest(
+        `/projects/${state.project.id}/calendar-feed${reset ? '/reset' : ''}`,
+        { method: reset ? 'POST' : 'GET' },
+        state.token,
+      );
+      state.feed = url;
+      render();
+      if (reset) notify('A new address. The old one no longer works.');
+    } catch (error) {
+      notify(error.message || 'Could not get the calendar address.');
+    }
+  };
+  document.querySelector('#calendar-subscribe')?.addEventListener('click', () => showFeed());
+  document.querySelector('#feed-reset')?.addEventListener('click', () => showFeed(true));
+  document.querySelector('#feed-close')?.addEventListener('click', () => {
+    state.feed = null;
+    render();
+  });
+  document.querySelector('#feed-copy')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(state.feed);
+      notify('Copied. Add it to your calendar “from URL”.');
+    } catch {
+      document.querySelector('#feed-url').select();
+      notify('Press ⌘C to copy it.');
+    }
+  });
   document.querySelector('#app-card-close')?.addEventListener('click', () => {
     state.appCardClosed = true;
     persist();

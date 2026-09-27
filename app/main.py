@@ -17,6 +17,7 @@ from .routers.account import router as account_router
 from .routers.assistant import router as assistant_router
 from .routers.attachments import router as attachments_router
 from .routers.auth import router as auth_router
+from .routers.calendar import router as calendar_router
 from .routers.epics import router as epics_router
 from .routers.integrations import router as integrations_router
 from .routers.memory import router as memory_router
@@ -71,6 +72,7 @@ app.include_router(sprints_router)
 app.include_router(epics_router)
 app.include_router(attachments_router)
 app.include_router(timers_router)
+app.include_router(calendar_router)
 app.include_router(memory_router)
 app.include_router(integrations_router)
 app.include_router(assistant_router)

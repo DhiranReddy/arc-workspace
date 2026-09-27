@@ -71,6 +71,11 @@ itself against who is actually available.
   Leave reduces the hours the planner has to work with. A day can be booked as
   half a day, and a public holiday booked for the whole team at once; a date is
   only ever taken off someone's capacity once, however many bookings cover it.
+- Subscribe to the team's calendar -- sprints, everyone's leave, the daily
+  standup -- from Google Calendar, Outlook or Apple Calendar (Calendar →
+  Subscribe). The address carries a signed key of your own, since a calendar
+  app cannot sign in; it stops working if you leave the project or make a new
+  one.
 - Set the team's timezone, so "today" — the standup, the burndown, when a story
   was finished, what a review counts — is the date where the team works.
 - Set each teammate's daily hours and skills, which is what the planner assigns

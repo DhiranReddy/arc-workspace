@@ -118,6 +118,36 @@ def decode_verify_token(token: str, lookup) -> dict[str, str] | None:
     return user
 
 
+def create_calendar_token(user: dict[str, str], project_id: UUID) -> str:
+    """The key in a calendar subscription's address. Calendar apps fetch without
+    signing in, so the address is the permission: bound to one person, one
+    project, and a version that resetting the link moves on."""
+    expires = datetime.now(UTC) + timedelta(days=3650)
+    return _encode(
+        {
+            "purpose": "calendar",
+            "sub": user["id"],
+            "project": str(project_id),
+            "ver": user.get("calendar_version", "1"),
+            "exp": str(int(expires.timestamp())),
+        }
+    )
+
+
+def decode_calendar_token(token: str, lookup) -> tuple[dict[str, str], UUID] | None:
+    data = _verified_payload(token)
+    if not data or data.get("purpose") != "calendar":
+        return None
+    try:
+        user = lookup(UUID(data["sub"]))
+        project_id = UUID(data["project"])
+    except (KeyError, ValueError):
+        return None
+    if not user or data.get("ver") != user.get("calendar_version", "1"):
+        return None
+    return user, project_id
+
+
 def create_oauth_state(provider: str, nonce: str, after: str, minutes: int = 10) -> str:
     """What a sign-in sends to the provider and gets back: which provider, where
     to go after, and a nonce that must match this browser's cookie."""

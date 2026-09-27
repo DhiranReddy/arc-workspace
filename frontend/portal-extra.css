@@ -3965,3 +3965,24 @@ button.backlog-title:hover strong {
 .toast {
   pointer-events: auto;
 }
+
+/* The calendar's subscription address. */
+.feed-panel {
+  margin-bottom: var(--s4);
+}
+.feed-row {
+  display: flex;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+}
+.feed-row input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}

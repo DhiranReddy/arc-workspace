@@ -38,7 +38,8 @@ CHANGES = re.compile(r"^/(?:projects|integrations/github)/([0-9a-f-]{36})(/.*)?$
 # pasted image: announcing them would refresh everyone's screen for nothing.
 ASKING = re.compile(
     r"/(assistant(/stream)?|stories/draft|split|retro|comments/summary|backlog/estimate"
-    r"|attachments|stories/from-notes|stakeholder-update|timer|timer/pause|timer/resume)$"
+    r"|attachments|stories/from-notes|stakeholder-update|timer|timer/pause|timer/resume"
+    r"|calendar-feed/reset)$"
 )
 
 

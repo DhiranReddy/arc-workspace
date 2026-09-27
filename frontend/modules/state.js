@@ -83,6 +83,8 @@ export const state = {
   editingDescription: null,
   // The backlog check: { review, estimates, loading, estimating }, or null.
   tidy: null,
+  // Your calendar subscription address, while it is shown.
+  feed: null,
   // Deleted, but still within Undo's few seconds: hidden, not yet gone.
   pendingDeletes: new Set(),
   // Your timer in this project: { issue_id, label, running, elapsed_seconds, readAt }.
