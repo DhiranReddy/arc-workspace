@@ -77,11 +77,13 @@ itself against who is actually available.
   Leave reduces the hours the planner has to work with. A day can be booked as
   half a day, and a public holiday booked for the whole team at once; a date is
   only ever taken off someone's capacity once, however many bookings cover it.
+  See it as a month, as the sprint's own weeks, or as a timeline with a row a
+  person.
 - Subscribe to the team's calendar -- sprints, everyone's leave, the daily
   standup -- from Google Calendar, Outlook or Apple Calendar (Calendar →
-  Subscribe). The address carries a signed key of your own, since a calendar
-  app cannot sign in; it stops working if you leave the project or make a new
-  one.
+  Subscribe, or one link each for Google, Outlook and Apple). The address
+  carries a signed key of your own, since a calendar app cannot sign in; it
+  stops working if you leave the project or make a new one.
 - Set the team's timezone, so "today" — the standup, the burndown, when a story
   was finished, what a review counts — is the date where the team works.
 - Set each teammate's daily hours and skills, which is what the planner assigns
@@ -112,9 +114,11 @@ itself against who is actually available.
 - Give a story a **checklist** -- its acceptance criteria, ticked off as they
   are met. Cards show how far it has got, and the story writer's criteria
   arrive as one.
-- Rank the backlog by dragging it (or Alt+↑/↓), and set the board's own
-  **columns** -- "In review", "QA" -- each counting as to do, in progress or
-  done, with an optional limit shown on its header.
+- Rank the backlog by dragging it (or Alt+↑/↓), give a story a **priority**
+  (high, medium or low), and set the board's own **columns**, each counting as
+  to do, in progress or done, with an optional limit shown on its header. A
+  board starts as To do, In progress, In review, Blocked and Done; one left on
+  the older three-column default moves to it.
 - **Tidy up** the backlog: likely duplicates, stories that are only a title, and
   missing estimates, found by counting; the model proposes estimates for a
   person to accept.
@@ -317,6 +321,12 @@ against the record beneath them.
   on that device.
 - The **planner reads recent journal lines** people shared, so what someone has
   actually been doing counts alongside the skills field they filled in once.
+- **Booking the one-to-one** (`POST .../members/{id}/one-on-ones`, when and
+  where): a lead books anyone's, everyone their own, and `GET .../one-on-ones`
+  lists the upcoming ones -- a lead sees everyone's. The roster, the prep brief
+  and the journal show the next one. What is agreed in the meeting is added as
+  a backlog story in that person's name, labelled `1-on-1`, so it is planned
+  like any other work rather than kept in a second list.
 
 ### Notifications
 
@@ -361,7 +371,8 @@ disputes; blocked: waiting on keys` puts a journal line per thing into
 ### Bringing work in from elsewhere
 
 - **CSV import** (`POST .../import`) reads Jira and Trello exports: columns are
-  matched by the names those tools use, in any order or case. `dry_run` (the
+  matched by the names those tools use, in any order or case, a Priority column
+  included ("Highest" and "Blocker" read as high, "Minor" as low). `dry_run` (the
   default) writes nothing and reports what would arrive, which is what the
   review screen shows. Finished stories are deliberately left out — imported
   now, they would date work the team did months ago into this sprint's burndown.
@@ -373,6 +384,13 @@ disputes; blocked: waiting on keys` puts a journal line per thing into
 ### Your own data
 
 - `GET /auth/me/export` returns everything held about you, in every project.
+- `GET /auth/me/sessions` lists the devices signed in to your account -- "Safari
+  on iPhone", when it signed in, and which is this one -- and
+  `DELETE /auth/me/sessions/{id}` signs one out, as if signing out on it.
+- Your **title** and **photo** (`PATCH .../members/{id}`) show beside your name
+  everywhere. A photo is cut to a 128px square in the browser and accepted only
+  as a PNG, JPEG or WebP picture; only you set yours, and you or a lead your
+  title.
 - `DELETE /auth/me` takes your password again — a session left open on a shared
   machine should not be enough — then erases your journal, goals, reviews, leave
   and the memories filed about you. What the team delivered stays: finished
@@ -424,6 +442,12 @@ which is why a Monday reaches back over the weekend instead of reporting an
 empty morning. Nothing in it is generated prose: the value is that every line
 is a fact somebody can check.
 
+`?day=` reads an earlier morning of the sprint: what was finished and written up
+by then, counted no later than that day. What is in flight is how the board
+stands now, since the board keeps no history of it. `GET
+.../integrations/slack/standup` is today's standup as Slack gets it, word for
+word, connected or not.
+
 It also surfaces the two things a round-the-room misses -- someone with nothing
 finished, nothing running and no hours logged, and work in flight with nobody's
 name on it, which no person's turn would mention.
@@ -452,6 +476,12 @@ Everywhere the product uses a model, the same rules hold: **the facts are
 computed, the model only writes, what it writes is checked, and without a model
 the facts still come.** `generated_by` always says who answered, and the UI
 marks model-written text with a spark.
+
+A lead can choose **rules only** for a project (`use_model: false`): nothing
+for it is sent to a model from then on, in a request or in the background, and
+answers cached while the model was on are kept apart so none is shown.
+`GET .../ai` says which model writes, whether this project uses it, and how
+much of each person's allowance -- 30 model calls a minute -- is used.
 
 - **Ask AI** (`POST .../assistant`, the button beside every page) answers
   questions about the project -- who has room, what is at risk, what someone is

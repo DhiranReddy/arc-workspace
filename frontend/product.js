@@ -149,6 +149,14 @@ const render = ({ keepTyped = false } = {}) => {
  * only the view changed -- a tab, a filter, a closed modal -- so switching tabs
  * or typing in the search box does not refetch the whole workspace.
  */
+/**
+ * A repaint for something read in the background: skipped if the page has
+ * gone by the time the answer comes back.
+ */
+const repaintLater = () => {
+  if (typeof document !== 'undefined' && document.body) render({ keepTyped: true });
+};
+
 const commit = () => {
   persist();
   render();
@@ -2083,7 +2091,7 @@ const bind = () => {
     apiRequest(`/projects/${state.project.id}/integrations/slack/standup`, {}, state.token)
       .then((preview) => (state.slackPreview = preview))
       .catch(() => (state.slackPreview = { text: '', connected: false }))
-      .finally(() => state.view === 'standup' && render({ keepTyped: true }));
+      .finally(() => state.view === 'standup' && repaintLater());
   }
   document.querySelectorAll('[data-journal-day]').forEach(
     (button) =>
@@ -3141,14 +3149,14 @@ const bind = () => {
     apiRequest(`/projects/${state.project.id}/ai`, {}, state.token)
       .then((ai) => (state.ai = ai))
       .catch(() => (state.ai = undefined))
-      .finally(() => render({ keepTyped: true }));
+      .finally(repaintLater);
   }
   if (state.view === 'settings' && state.sessions === undefined) {
     state.sessions = null;
     apiRequest('/auth/me/sessions', {}, state.token)
       .then((sessions) => (state.sessions = sessions))
       .catch(() => (state.sessions = []))
-      .finally(() => render({ keepTyped: true }));
+      .finally(repaintLater);
   }
   const endSessions = async (ids) => {
     try {
