@@ -6645,3 +6645,72 @@ img.avatar {
 .calendar-card .card-head .segmented {
   margin-inline-start: auto;
 }
+button.choice {
+  width: 100%;
+  border-width: 1.5px;
+  border-style: solid;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.choice.chosen {
+  background: var(--surface-2);
+  cursor: default;
+}
+button.choice:disabled {
+  cursor: default;
+}
+.choice > span {
+  display: flex;
+  flex-direction: column;
+}
+.choice > span > span {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.glance-boxes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+.glance-boxes p {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 18%);
+}
+.glance-boxes small {
+  color: var(--hero-text-2);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.glance-boxes b {
+  overflow: hidden;
+  color: #fff;
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glance-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 0 0;
+  color: var(--hero-text-2);
+  font-size: 11px;
+}
+.glance-foot b {
+  color: var(--hero-accent);
+}
+.memory-glance .glance-row p {
+  text-transform: none;
+}

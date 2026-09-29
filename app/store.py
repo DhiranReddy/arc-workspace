@@ -22,6 +22,7 @@ from .models import (
     OneOnOne,
     Project,
     SavedReview,
+    Session,
     Sprint,
     Timer,
     TriageItem,
@@ -53,6 +54,7 @@ class MemoryStore:
         self.timers: dict[UUID, Timer] = {}
         self.triage: dict[UUID, TriageItem] = {}
         self.one_on_ones: dict[UUID, OneOnOne] = {}
+        self.sessions: dict[UUID, Session] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -306,6 +308,12 @@ class MemoryStore:
     def save_one_on_one(self, meeting: OneOnOne) -> OneOnOne:
         return self._put("one_on_ones", meeting)
 
+    def save_session(self, session: Session) -> Session:
+        return self._put("sessions", session)
+
+    def get_user_sessions(self, user_id: UUID) -> list[Session]:
+        return [s for s in self.sessions.values() if s.user_id == user_id]
+
     def get_one_on_one(self, meeting_id: UUID) -> OneOnOne | None:
         return self.one_on_ones.get(meeting_id)
 
@@ -451,6 +459,7 @@ class MongoStore(MemoryStore):
         "timers": Timer,
         "triage": TriageItem,
         "one_on_ones": OneOnOne,
+        "sessions": Session,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -474,6 +483,7 @@ class MongoStore(MemoryStore):
         "attachments": ["project_id"],
         "triage": ["project_id"],
         "one_on_ones": ["project_id"],
+        "sessions": ["user_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -598,6 +608,9 @@ class MongoStore(MemoryStore):
 
     def get_project_one_on_ones(self, project_id: UUID) -> list[OneOnOne]:
         return self._many("one_on_ones", OneOnOne, project_id=str(project_id))
+
+    def get_user_sessions(self, user_id: UUID) -> list[Session]:
+        return self._many("sessions", Session, user_id=str(user_id))
 
     def delete_one_on_one(self, meeting_id: UUID) -> None:
         self._delete("one_on_ones", meeting_id)

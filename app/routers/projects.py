@@ -5,7 +5,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
-from ..config import FRONTEND
+from .. import model, ratelimit
+from ..config import FRONTEND, settings
 from ..demo import create_demo
 from ..dependencies import (
     current_user,
@@ -60,7 +61,7 @@ def update_project(
     for field in payload.model_fields_set:
         value = getattr(payload, field)  # parsed, so columns stay columns
         # A null time turns that message off; a null name or timezone means nothing.
-        if value is None and field in ("name", "timezone", "columns"):
+        if value is None and field in ("name", "timezone", "columns", "use_model"):
             continue
         setattr(project, field, value)
     return store.save_project(project)
@@ -129,6 +130,22 @@ async def project_events(project_id: UUID, user: dict[str, str] = Depends(curren
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/projects/{project_id}/ai")
+def ai_status(project_id: UUID, user: dict[str, str] = Depends(current_user)) -> dict:
+    """What writes for this project, and how much of your allowance is left:
+    what the settings page and the memory page report."""
+    project = require_project_member(project_id, user)
+    return {
+        "model": model.name() if model.configured() else "",
+        "configured": model.configured(),
+        "use_model": project.use_model,
+        "used": ratelimit.ai_used(user["id"]),
+        "limit": ratelimit.AI_LIMIT,
+        "window_seconds": ratelimit.AI_WINDOW,
+        "store": "MongoDB" if settings.mongodb_url else "In memory",
+    }
 
 
 @router.get("/projects/{project_id}/activity", response_model=list[Activity])

@@ -1546,8 +1546,12 @@ export const settings = () => {
   const zones = [
     ...new Set([current, 'UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])]),
   ].sort();
+  // What the server says writes for this project; until it answers, what the
+  // last written summary says.
+  const ai = state.ai;
   const writer = state.narrative?.generated_by;
-  const model = writer && writer !== 'rules' ? writer : '';
+  const model = ai ? (ai.configured ? ai.model : '') : writer && writer !== 'rules' ? writer : '';
+  const usesModel = Boolean(model) && (ai ? ai.use_model : true);
   const cards = `<div class="stat-cards titled all">${[
     statCard({
       title: 'Workspace Security',
@@ -1558,9 +1562,13 @@ export const settings = () => {
     }),
     statCard({
       title: 'AI Model Engine',
-      value: model ? html(model) : 'Rules',
-      chip: model ? 'Connected' : '',
-      note: model ? 'Writes summaries and plans' : 'No model configured',
+      value: usesModel ? html(model) : 'Rules',
+      chip: usesModel ? 'Connected' : '',
+      note: usesModel
+        ? 'Writes summaries and plans'
+        : model
+          ? 'Turned off for this project'
+          : 'No model configured',
       small: true,
     }),
     statCard({
@@ -1570,12 +1578,12 @@ export const settings = () => {
       note: live.length ? live.join(' · ') : 'Slack, GitHub, Sentry',
     }),
     statCard({
-      title: 'Timezone',
-      value: html(current.split('/').pop().replace(/_/g, ' ')),
-      note: state.project?.standup_post_time
-        ? `Standup posts at ${html(state.project.standup_post_time)}`
-        : 'Where “today” is for the team',
-      small: true,
+      title: 'API &amp; AI Budget',
+      value: ai ? ai.limit : 30,
+      unit: `/ ${ai?.window_seconds === 60 || !ai ? 'min' : `${ai.window_seconds}s`}`,
+      chip: ai ? `${ai.used} used` : '',
+      chipTone: 'soft',
+      note: 'Per-member rate limit',
     }),
   ].join('')}</div>`;
 
@@ -1662,10 +1670,22 @@ export const settings = () => {
       <form id="title-form" class="memory-ask-form"><input id="title-text" maxlength="60" value="${html(self.title)}" placeholder="Engineering Lead" aria-label="Your title" /><button class="button" type="submit">Save</button></form>
     </section>`
     : '';
+  const choice = (on, title, about, chosen) =>
+    `<button type="button" class="choice${chosen ? ' chosen' : ''}"${lead && !chosen ? ` data-use-model="${on}"` : ''}${lead ? '' : ' disabled'} aria-pressed="${chosen}"><i class="radio"></i><span><b>${title}</b><span>${about}</span></span></button>`;
   const side = `${profile}<section class="card">
-      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('smart_toy', 20)}</i><h2>AI model engine</h2></div>${model ? '<span class="tag mint">Connected</span>' : '<span class="tag">Rules only</span>'}</div>
-      <div class="choice${model ? ' chosen' : ''}"><i class="radio"></i><div><b>${model ? html(model) : 'A language model'}</b><p>${model ? 'Writes the summaries, reviews, estimates and plans, from your data.' : 'Set a model on the server to have summaries, reviews and plans written.'}</p></div></div>
-      <div class="choice${model ? '' : ' chosen'}"><i class="radio"></i><div><b>Heuristics and rules only</b><p>Everything counted from the board and the journal, with no model calls.</p></div></div>
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('smart_toy', 20)}</i><h2>AI model engine</h2></div>${usesModel ? '<span class="tag mint">Connected</span>' : '<span class="tag">Rules only</span>'}</div>
+      ${
+        model
+          ? choice(
+              true,
+              html(model),
+              'Writes the summaries, reviews, estimates and plans, from your data.',
+              usesModel,
+            )
+          : `<div class="choice"><i class="radio"></i><span><b>A language model</b><span>Set a model on the server to have summaries, reviews and plans written.</span></span></div>`
+      }
+      ${choice(false, 'Heuristics and rules only', 'Everything counted from the board and the journal, with no model calls.', !usesModel)}
+      <div class="inset-row"><i class="tile plain">${icon('cached', 20)}</i><div><b>Narration &amp; review cache</b><small>An unchanged sprint or review is never written twice</small></div><span class="tag mint">On</span></div>
     </section>
     <section class="card" id="settings-security">
       <div class="card-head"><div class="card-title"><i class="tile soft">${icon('shield', 20)}</i><h2>Two-step sign-in</h2></div>${state.user?.two_factor ? '<span class="tag mint">Enforced</span>' : '<span class="tag">Off</span>'}</div>
@@ -1673,9 +1693,18 @@ export const settings = () => {
       <div class="inset-row"><div><b>Email, digests and your data</b><small>Notifications, the summary email, export</small></div><button class="button small" type="button" id="open-account">Open</button></div>
     </section>
     <section class="card">
-      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('devices', 20)}</i><h2>Sessions</h2></div></div>
-      <div class="inset-row"><i class="tile plain">${icon('laptop_mac', 20)}</i><div><b>This device</b><small>${html(state.user?.email || '')} · current session</small></div><span class="tag mint">Now</span></div>
-      <button class="button wide" type="button" id="logout-everywhere-side">${icon('power_settings_new', 18)}Sign out all other devices</button>
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('devices', 20)}</i><h2>Active sessions</h2></div></div>
+      ${
+        state.sessions
+          ? state.sessions
+              .map(
+                (session) =>
+                  `<div class="inset-row"><i class="tile plain">${icon(/iPhone|Android/.test(session.device) ? 'phone_iphone' : 'laptop_mac', 20)}</i><div><b>${html(session.device)}</b><small>Signed in ${html(new Date(session.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))}${session.current ? ' · Current session' : ''}</small></div>${session.current ? '<span class="tag mint">Now</span>' : `<button type="button" class="link-danger" data-end-session="${session.id}">Revoke</button>`}</div>`,
+              )
+              .join('')
+          : '<div class="skeleton line"></div>'
+      }
+      <button class="button wide" type="button" id="end-other-sessions"${state.sessions?.some((session) => !session.current) ? '' : ' disabled'}>${icon('power_settings_new', 18)}Sign out all other devices</button>
     </section>
     <section class="card danger-card">
       <div class="card-head"><div class="card-title"><i class="danger-icon">${icon('warning', 20)}</i><h2>Danger zone</h2></div></div>
@@ -3926,8 +3955,11 @@ const knowledge = (tabs) => {
         ${rules.length ? `<ul class="rule-list">${rules.map((item) => `<li><i class="tile mint">${icon(KIND_ICON[item.kind], 16)}</i><div><b>${html(item.summary)}</b><small>About ${html(nameOf(item.member_id) || 'a teammate')} · ${html(item.kind)}</small></div>${icon('check_circle', 18)}</li>`).join('')}</ul>` : '<p class="muted-note">What is recorded about a person shows here, and shapes who the planner gives work to.</p>'}
       </section>
       <section class="timer-card memory-glance">
-        <div class="timer-head"><p>${icon('database', 18)}Memory at a glance</p><span class="timer-key">${state.memories.length} records</span></div>
-        ${MEMORY_KINDS.map((kind) => `<div class="glance-row"><p><span>${html(kind)}s</span><b>${count(kind)}</b></p><span class="glance-bar"><i style="width:${state.memories.length ? Math.round((count(kind) / state.memories.length) * 100) : 0}%"></i></span></div>`).join('')}
+        <div class="timer-head"><p>${icon('database', 18)}Storage &amp; index status</p><span class="timer-key">${state.ai ? 'Operational' : 'Reading…'}</span></div>
+        <div class="glance-row"><p><span>${html(state.ai?.store || 'Memory store')} · word index</span><b>${state.memories.length} ${state.memories.length === 1 ? 'record' : 'records'} (100%)</b></p><span class="glance-bar"><i style="width:100%"></i></span></div>
+        <div class="glance-row"><p><span>Rate limit (${state.ai?.limit ?? 30} a minute each)</span><b>${state.ai?.used ?? 0} / ${state.ai?.limit ?? 30}</b></p><span class="glance-bar"><i style="width:${state.ai ? Math.round((state.ai.used / state.ai.limit) * 100) : 0}%"></i></span></div>
+        <div class="glance-boxes"><p><small>By kind</small><b>${MEMORY_KINDS.map((kind) => state.memories.filter((item) => item.kind === kind).length).join(' · ')}</b></p><p><small>Answers from</small><b>${state.ai?.configured && state.ai.use_model ? html(state.ai.model) : 'Rules'}</b></p></div>
+        <p class="glance-foot"><span>Facts · decisions · preferences · events</span><b>Kept to this project</b></p>
       </section>
     </div>
   </div>`;

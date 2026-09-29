@@ -351,6 +351,7 @@ class ProjectUpdate(BaseModel):
     standup_post_time: str | None = Field(default=None, pattern=TIME_OF_DAY)
     journal_reminder_time: str | None = Field(default=None, pattern=TIME_OF_DAY)
     columns: Columns | None = None
+    use_model: bool | None = None
 
     @model_validator(mode="after")
     def check_timezone(self) -> "ProjectUpdate":
@@ -370,6 +371,8 @@ class Project(ProjectCreate):
     standup_post_time: str | None = None
     journal_reminder_time: str | None = None
     columns: list[BoardColumn] = Field(default_factory=lambda: list(DEFAULT_COLUMNS))
+    # Whether the model writes for this project, or everything comes from rules.
+    use_model: bool = True
 
     @model_validator(mode="after")
     def current_default_board(self) -> "Project":
@@ -994,6 +997,27 @@ class SavedReview(BaseModel):
     lead_comment_by: UUID | None = None
     saved_by: UUID
     saved_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class Session(BaseModel):
+    """A sign-in on one device, kept so it can be seen and ended on its own."""
+
+    id: UUID = Field(default_factory=uuid4)
+    # The token's own session id: what signing that device out revokes.
+    sid: str
+    user_id: UUID
+    # "Chrome on macOS", read from the browser that signed in.
+    device: str = ""
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    # The account's token version at sign-in: signing out everywhere ends it.
+    version: str = "1"
+
+
+class SessionView(BaseModel):
+    id: UUID
+    device: str
+    created_at: datetime
+    current: bool
 
 
 class OneOnOneCreate(BaseModel):

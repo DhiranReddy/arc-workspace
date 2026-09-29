@@ -14,7 +14,6 @@ The Memory Engine idea, fitted to a team instead of one person:
 import json
 import logging
 import re
-from functools import lru_cache
 from uuid import UUID
 
 from . import model
@@ -85,7 +84,7 @@ term, the team jargon. Words only, no explanation.
 Reply with JSON only: {"also": ["..."]}"""
 
 
-@lru_cache(maxsize=256)
+@model.cached(maxsize=256)
 def _also(question: str) -> frozenset[str]:
     """Other words for what a question means, from the model; none without one."""
     if not model.available():
@@ -258,7 +257,7 @@ def event(project_id: UUID, summary: str) -> Memory:
     return Memory(project_id=project_id, kind=MemoryKind.EVENT, summary=summary)
 
 
-@lru_cache(maxsize=256)
+@model.cached(maxsize=256)
 def _answer_text(facts_json: str) -> str | None:
     """Cached on the question and its memories, so asking again costs nothing."""
     # Retrieval already chose what matters, so this is writing, not reasoning.

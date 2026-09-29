@@ -34,6 +34,10 @@ export const state = {
   standupDay: null,
   // The calendar as a month, the sprint's weeks, or a row per person.
   calendarView: 'month',
+  // What writes for this project and your allowance, and your signed-in
+  // devices: undefined until read, null while reading.
+  ai: undefined,
+  sessions: undefined,
   // Booked one-to-ones, soonest first.
   oneOnOnes: [],
   // The 1-on-1 page's stopwatch: when it last started, and what ran before.

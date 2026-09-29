@@ -191,4 +191,4 @@ def callback(
     # The provider vouches for the address, not for the phone.
     if user.get("totp_secret"):
         return _back(after, **{"oauth-2fa": create_two_factor_challenge(user)})
-    return _back(after, oauth=_token_for(user))
+    return _back(after, oauth=_token_for(user, request))

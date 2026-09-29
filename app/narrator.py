@@ -8,7 +8,6 @@ real; only the prose depends on the model being reachable.
 import json
 import logging
 from datetime import date
-from functools import lru_cache
 
 from . import model
 from .models import BurndownPoint, MemberSprintSummary, Signal, SignalLevel, Sprint, SprintNarrative
@@ -110,7 +109,7 @@ def narrate(
     )
 
 
-@lru_cache(maxsize=256)
+@model.cached(maxsize=256)
 def _generate(facts_json: str) -> str | None:
     """One model call per distinct sprint state.
 

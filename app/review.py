@@ -19,7 +19,6 @@ import logging
 import re
 from calendar import monthrange
 from datetime import date
-from functools import lru_cache
 
 from fastapi import HTTPException
 
@@ -403,7 +402,7 @@ def _read(raw: str | None, keys: tuple[str, ...]) -> dict | None:
     return written
 
 
-@lru_cache(maxsize=128)
+@model.cached(maxsize=128)
 def _review_text(system: str, facts_json: str) -> str | None:
     """Cached on the record itself, so reopening an unchanged review costs nothing."""
     # Judging a quarter of someone's work fairly is reasoning, not transcription.

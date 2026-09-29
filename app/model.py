@@ -11,10 +11,12 @@ than Opus, so the guardrails that re-check every answer matter more, not less.
 Everything still falls back to the rule-based path when no model answers.
 """
 
+import functools
 import logging
 import queue
 import threading
 from collections.abc import Iterator
+from contextvars import ContextVar
 
 from .config import settings
 
@@ -29,6 +31,35 @@ _local: tuple = ()
 _one_at_a_time = threading.Lock()
 
 
+# Whether the project this work is for lets the model write. A project can
+# choose rules only; set wherever the project is read, so every call after it
+# in the same request -- or the same background job -- honours the choice.
+_allowed: ContextVar[bool] = ContextVar("model_allowed", default=True)
+
+
+def allow(allowed: bool) -> None:
+    _allowed.set(allowed)
+
+
+def cached(maxsize: int):
+    """lru_cache, kept apart for projects that use the model and those that do
+    not, so a written answer cached for one never reaches the other."""
+
+    def wrap(function):
+        @functools.lru_cache(maxsize=maxsize)
+        def keyed(allowed: bool, *args):
+            return function(*args)
+
+        @functools.wraps(function)
+        def call(*args):
+            return keyed(_allowed.get(), *args)
+
+        call.cache_clear = keyed.cache_clear
+        return call
+
+    return wrap
+
+
 def name() -> str:
     """What to attribute an answer to, for `generated_by`."""
     if settings.model_provider == "local":
@@ -36,8 +67,13 @@ def name() -> str:
     return settings.anthropic_model
 
 
-def available() -> bool:
+def configured() -> bool:
+    """Whether this server has a model at all, whatever a project chose."""
     return settings.model_provider == "local" or bool(settings.anthropic_api_key)
+
+
+def available() -> bool:
+    return _allowed.get() and configured()
 
 
 def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | None:
@@ -46,6 +82,8 @@ def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | No
     `options` are Anthropic's (thinking, output_config); the local provider
     ignores them, since it has nothing to map them onto.
     """
+    if not _allowed.get():
+        return None
     if settings.model_provider == "local":
         return _ask_local(system, prompt, max_tokens)
     return _ask_anthropic(system, prompt, max_tokens, **options)

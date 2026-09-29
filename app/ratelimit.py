@@ -40,10 +40,20 @@ def client_key(request: Request, *parts: str) -> str:
     return "|".join((host, *parts))
 
 
+# One allowance for everything that can call the model, per person, so one
+# person holding a key down cannot spend the team's budget.
+AI_LIMIT = 30
+AI_WINDOW = 60
+
+
 def ai_budget(user_id: str) -> None:
-    """One allowance for everything that can call the model, per person, so one
-    person holding a key down cannot spend the team's budget."""
-    check(f"memory|{user_id}", limit=30, window_seconds=60)
+    check(f"memory|{user_id}", limit=AI_LIMIT, window_seconds=AI_WINDOW)
+
+
+def ai_used(user_id: str) -> int:
+    """How much of that allowance this person has used in the current window."""
+    cutoff = time.monotonic() - AI_WINDOW
+    return sum(1 for hit in _hits.get(f"memory|{user_id}", ()) if hit >= cutoff)
 
 
 def reset() -> None:

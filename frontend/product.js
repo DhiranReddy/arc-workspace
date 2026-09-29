@@ -335,6 +335,8 @@ const useProject = (projectId) => {
   state.reviewMember = '';
   state.goals = [];
   state.savedReviews = [];
+  state.ai = undefined;
+  state.oneOnOnes = [];
 };
 /**
  * Open one story by its id, in whichever of your projects it belongs to --
@@ -3133,9 +3135,67 @@ const bind = () => {
   document.querySelector('#side-logout')?.addEventListener('click', () => signOut());
   document.querySelector('#open-account')?.addEventListener('click', () => modal('account'));
   document.querySelector('#export-my-data')?.addEventListener('click', exportMyData);
+  // What writes for this project, and your devices: read when a page shows them.
+  if (['settings', 'memory'].includes(state.view) && state.ai === undefined && state.project?.id) {
+    state.ai = null;
+    apiRequest(`/projects/${state.project.id}/ai`, {}, state.token)
+      .then((ai) => (state.ai = ai))
+      .catch(() => (state.ai = undefined))
+      .finally(() => render({ keepTyped: true }));
+  }
+  if (state.view === 'settings' && state.sessions === undefined) {
+    state.sessions = null;
+    apiRequest('/auth/me/sessions', {}, state.token)
+      .then((sessions) => (state.sessions = sessions))
+      .catch(() => (state.sessions = []))
+      .finally(() => render({ keepTyped: true }));
+  }
+  const endSessions = async (ids) => {
+    try {
+      for (const id of ids)
+        await apiRequest(`/auth/me/sessions/${id}`, { method: 'DELETE' }, state.token);
+      state.sessions = state.sessions.filter((session) => !ids.includes(session.id));
+      notify(
+        ids.length === 1 ? 'That device is signed out.' : 'Your other devices are signed out.',
+      );
+    } catch (error) {
+      notify(error.message || 'Could not sign that device out.');
+    }
+    render();
+  };
   document
-    .querySelector('#logout-everywhere-side')
-    ?.addEventListener('click', () => signOut({ everywhere: true }));
+    .querySelectorAll('[data-end-session]')
+    .forEach((button) => (button.onclick = () => endSessions([button.dataset.endSession])));
+  document
+    .querySelector('#end-other-sessions')
+    ?.addEventListener('click', () =>
+      endSessions(state.sessions.filter((session) => !session.current).map((s) => s.id)),
+    );
+  // A lead chooses whether the model writes for this project, or rules alone.
+  document.querySelectorAll('[data-use-model]').forEach(
+    (button) =>
+      (button.onclick = async () => {
+        try {
+          state.project = await apiRequest(
+            `/projects/${state.project.id}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ use_model: button.dataset.useModel === 'true' }),
+            },
+            state.token,
+          );
+          state.ai = undefined;
+          commit();
+          notify(
+            state.project.use_model
+              ? 'The model writes for this project again.'
+              : 'Rules only: nothing is sent to a model for this project.',
+          );
+        } catch (error) {
+          notify(error.message || 'Could not change that.');
+        }
+      }),
+  );
   document.querySelector('#open-delete-account')?.addEventListener('click', () => {
     modal('account');
     const zone = document.querySelector('.danger-zone');

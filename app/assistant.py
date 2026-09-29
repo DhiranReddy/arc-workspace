@@ -364,7 +364,13 @@ def ask_streaming(
     """
     ws = gather(project, asker)
     raw, shown = "", 0
-    for piece in model.stream(_system(project), _prompt(ws, question, history), 900):
+    # Read lazily, outside the request that set the project's choice: asked here.
+    pieces = (
+        model.stream(_system(project), _prompt(ws, question, history), 900)
+        if project.use_model
+        else ()
+    )
+    for piece in pieces:
         raw += piece
         readable = _readable(raw)
         if len(readable) > shown:

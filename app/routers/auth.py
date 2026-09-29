@@ -24,6 +24,7 @@ from ..models import (
     LoginRequest,
     PasswordReset,
     PasswordResetRequest,
+    Session,
     TwoFactorAnswer,
     TwoFactorChallenge,
     TwoFactorCode,
@@ -38,11 +39,53 @@ from ..store import store
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _token_for(user: dict[str, str]) -> str:
-    # A new session id per sign-in, so this device can later be signed out alone.
-    return create_access_token(
-        UUID(user["id"]), user.get("token_version", "1"), secrets.token_urlsafe(16)
+def _device(request: Request | None) -> str:
+    """"Chrome on macOS": enough to tell one's own devices apart, no more."""
+    agent = request.headers.get("user-agent", "") if request else ""
+    browser = next(
+        (
+            name
+            for mark, name in (
+                ("Edg/", "Edge"),
+                ("Firefox/", "Firefox"),
+                ("Chrome/", "Chrome"),
+                ("Safari/", "Safari"),
+            )
+            if mark in agent
+        ),
+        "A browser",
     )
+    system = next(
+        (
+            name
+            for mark, name in (
+                ("iPhone", "iPhone"),
+                ("iPad", "iPad"),
+                ("Android", "Android"),
+                ("Mac OS X", "macOS"),
+                ("Windows", "Windows"),
+                ("Linux", "Linux"),
+            )
+            if mark in agent
+        ),
+        "",
+    )
+    return f"{browser} on {system}" if system else browser
+
+
+def _token_for(user: dict[str, str], request: Request | None = None) -> str:
+    # A new session id per sign-in, so this device can later be signed out alone,
+    # and a record of it, so it can be seen in the list of signed-in devices.
+    sid = secrets.token_urlsafe(16)
+    store.save_session(
+        Session(
+            sid=sid,
+            user_id=UUID(user["id"]),
+            device=_device(request),
+            version=user.get("token_version", "1"),
+        )
+    )
+    return create_access_token(UUID(user["id"]), user.get("token_version", "1"), sid)
 
 
 def public_user(user: dict[str, str]) -> UserPublic:
@@ -65,11 +108,13 @@ def _send_verification(user: dict[str, str], background_tasks: BackgroundTasks) 
     )
 
 
-def signed_in(user: dict[str, str]) -> AuthResponse | TwoFactorChallenge:
+def signed_in(
+    user: dict[str, str], request: Request | None = None
+) -> AuthResponse | TwoFactorChallenge:
     """A session -- or, with two-step sign-in on, the challenge for its code."""
     if user.get("totp_secret"):
         return TwoFactorChallenge(challenge=create_two_factor_challenge(user))
-    return AuthResponse(access_token=_token_for(user), user=public_user(user))
+    return AuthResponse(access_token=_token_for(user, request), user=public_user(user))
 
 
 def _second_step(user: dict[str, str], code: str) -> bool:
@@ -113,7 +158,7 @@ def signup(
     }
     store.add_user(user)
     _send_verification(user, background_tasks)
-    return AuthResponse(access_token=_token_for(user), user=public_user(user))
+    return AuthResponse(access_token=_token_for(user, request), user=public_user(user))
 
 
 @router.post("/login", response_model=AuthResponse | TwoFactorChallenge)
@@ -125,7 +170,7 @@ def login(payload: LoginRequest, request: Request) -> AuthResponse | TwoFactorCh
     user = store.find_user_by_email(email)
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    return signed_in(user)
+    return signed_in(user, request)
 
 
 @router.post("/forgot-password", status_code=202)
@@ -167,7 +212,7 @@ def reset_password(payload: PasswordReset, request: Request) -> AuthResponse | T
     user["email_verified"] = "1"
     store.add_user(user)
     # A reset link proves the inbox, not the phone: the code is still asked for.
-    return signed_in(user)
+    return signed_in(user, request)
 
 
 @router.post("/2fa/verify", response_model=AuthResponse)
@@ -182,7 +227,7 @@ def verify_second_step(payload: TwoFactorAnswer, request: Request) -> AuthRespon
     )
     if not _second_step(user, payload.code):
         raise HTTPException(status_code=401, detail="That code is not right. Try the current one.")
-    return AuthResponse(access_token=_token_for(user), user=public_user(user))
+    return AuthResponse(access_token=_token_for(user, request), user=public_user(user))
 
 
 @router.post("/2fa/setup", response_model=TwoFactorSetup)
@@ -288,8 +333,10 @@ def logout(
         # A token from before sessions had ids cannot be ended on its own.
         user["token_version"] = str(int(user.get("token_version", "1")) + 1)
         store.add_user(user)
+        store.delete_where("sessions", user_id=UUID(user["id"]))
     else:
         store.claim(revoked_session(session))
+        store.delete_where("sessions", sid=session)
 
 
 @router.get("/me", response_model=UserPublic)

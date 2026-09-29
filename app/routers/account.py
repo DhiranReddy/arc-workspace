@@ -1,16 +1,67 @@
 """A person's own data: everything held about them, and erasing it."""
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..auth import verify_password
-from ..dependencies import current_user
-from ..models import AccountDeletion, NotificationInbox, NotificationsRead, Project, WorkStatus
+from ..auth import ACCESS_TOKEN_DAYS, decode_access_token, verify_password
+from ..dependencies import current_user, oauth2_scheme, revoked_session
+from ..models import (
+    AccountDeletion,
+    NotificationInbox,
+    NotificationsRead,
+    Project,
+    Session,
+    SessionView,
+    WorkStatus,
+)
 from ..store import store
 
 router = APIRouter(prefix="/auth/me", tags=["account"])
+
+
+def _live(session: Session, user: dict[str, str]) -> bool:
+    """Signed in still: not ended everywhere since, nor expired, nor signed out."""
+    return (
+        session.version == user.get("token_version", "1")
+        and session.created_at > datetime.now(UTC) - timedelta(days=ACCESS_TOKEN_DAYS)
+        and not store.claimed(revoked_session(session.sid))
+    )
+
+
+@router.get("/sessions", response_model=list[SessionView])
+def list_sessions(
+    token: str = Depends(oauth2_scheme), user: dict[str, str] = Depends(current_user)
+) -> list[SessionView]:
+    """The devices signed in to this account, newest first, this one marked."""
+    here = decode_access_token(token)[2]
+    return [
+        SessionView(
+            id=session.id,
+            device=session.device or "A browser",
+            created_at=session.created_at,
+            current=session.sid == here,
+        )
+        for session in sorted(
+            store.get_user_sessions(UUID(user["id"])),
+            key=lambda session: session.created_at,
+            reverse=True,
+        )
+        if _live(session, user)
+    ]
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+def end_session(session_id: UUID, user: dict[str, str] = Depends(current_user)) -> None:
+    """Sign one device out, as if signing out on it."""
+    session = next(
+        (s for s in store.get_user_sessions(UUID(user["id"])) if s.id == session_id), None
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="That device is not signed in")
+    store.claim(revoked_session(session.sid))
+    store.delete_where("sessions", id=session.id)
 # Secrets that prove who someone is: never written out, even to them. A copy of
 # the authenticator secret in a download is a second phone.
 PRIVATE = (
@@ -127,6 +178,7 @@ def delete_my_account(
     store.delete_where("holidays", member_id=me)
     store.delete_where("notifications", user_id=me)
     store.delete_where("timers", id=me)
+    store.delete_where("sessions", user_id=me)
     store.delete_where("members", id=me)
     store.delete_user(me)
 
