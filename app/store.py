@@ -19,6 +19,7 @@ from .models import (
     Member,
     Memory,
     Notification,
+    OneOnOne,
     Project,
     SavedReview,
     Sprint,
@@ -51,6 +52,7 @@ class MemoryStore:
         self.attachments: dict[UUID, Attachment] = {}
         self.timers: dict[UUID, Timer] = {}
         self.triage: dict[UUID, TriageItem] = {}
+        self.one_on_ones: dict[UUID, OneOnOne] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -301,6 +303,18 @@ class MemoryStore:
     def save_timer(self, timer: Timer) -> Timer:
         return self._put("timers", timer)
 
+    def save_one_on_one(self, meeting: OneOnOne) -> OneOnOne:
+        return self._put("one_on_ones", meeting)
+
+    def get_one_on_one(self, meeting_id: UUID) -> OneOnOne | None:
+        return self.one_on_ones.get(meeting_id)
+
+    def get_project_one_on_ones(self, project_id: UUID) -> list[OneOnOne]:
+        return [m for m in self.one_on_ones.values() if m.project_id == project_id]
+
+    def delete_one_on_one(self, meeting_id: UUID) -> None:
+        self.one_on_ones.pop(meeting_id, None)
+
     def get_timer(self, user_id: UUID) -> Timer | None:
         return self.timers.get(user_id)
 
@@ -436,6 +450,7 @@ class MongoStore(MemoryStore):
         "attachments": Attachment,
         "timers": Timer,
         "triage": TriageItem,
+        "one_on_ones": OneOnOne,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -458,6 +473,7 @@ class MongoStore(MemoryStore):
         "epics": ["project_id"],
         "attachments": ["project_id"],
         "triage": ["project_id"],
+        "one_on_ones": ["project_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -576,6 +592,15 @@ class MongoStore(MemoryStore):
 
     def get_timer(self, user_id: UUID) -> Timer | None:
         return self._one("timers", Timer, id=str(user_id))
+
+    def get_one_on_one(self, meeting_id: UUID) -> OneOnOne | None:
+        return self._one("one_on_ones", OneOnOne, id=str(meeting_id))
+
+    def get_project_one_on_ones(self, project_id: UUID) -> list[OneOnOne]:
+        return self._many("one_on_ones", OneOnOne, project_id=str(project_id))
+
+    def delete_one_on_one(self, meeting_id: UUID) -> None:
+        self._delete("one_on_ones", meeting_id)
 
     def get_triage(self, item_id: UUID) -> TriageItem | None:
         return self._one("triage", TriageItem, id=str(item_id))

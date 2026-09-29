@@ -32,6 +32,10 @@ export const state = {
   backlogPage: 0,
   // The morning the standup shows, or null for today.
   standupDay: null,
+  // Booked one-to-ones, soonest first.
+  oneOnOnes: [],
+  // The 1-on-1 page's stopwatch: when it last started, and what ran before.
+  sessionClock: { startedAt: null, elapsed: 0 },
   // Today's standup as Slack would get it: undefined until read, null while reading.
   slackPreview: undefined,
   // Your stories finished this past week, from any sprint -- for journal

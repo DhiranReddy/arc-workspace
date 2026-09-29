@@ -3157,6 +3157,7 @@ const journal = (tabs) => {
       ? `<path class="${kind}" d="${path}" pathLength="${length}" stroke-dasharray="${Math.max(0, (part / total) * length - 4)} ${length}" stroke-dashoffset="${-(from / total) * length}" />`
       : '';
   const talking = state.journal.slice(0, 3);
+  const meeting = nextMeeting(state.user?.id);
   const stamp = (entry) =>
     entry.created_at
       ? new Date(entry.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -3183,11 +3184,12 @@ const journal = (tabs) => {
       view: 'work',
     }),
     statCard({
-      title: 'Days to Write Up',
-      value: missing.length,
-      note: missing.length
-        ? `<i class="dot mint"></i>Oldest: ${html(shortDay(missing[0]))}`
-        : '<i class="dot mint"></i>Up to date',
+      title: 'Next 1-on-1 Review',
+      value: meeting ? html(meetingTime(meeting.at).replace(/^(Today|Tomorrow), /, '')) : '—',
+      small: true,
+      note: meeting
+        ? `<i class="dot mint"></i>${html(meetingTime(meeting.at).split(',')[0])} with ${html(state.members.find((person) => person.id === meeting.booked_by)?.name || 'your lead')}${meeting.where ? ` · ${html(meeting.where)}` : ''}`
+        : '<i class="dot mint"></i>Not booked yet',
     }),
     statCard({
       title: 'Shared to Standup',
@@ -3295,6 +3297,29 @@ const halfGauge = (share, label, parts = null) => {
   return `<div class="gauge"><svg viewBox="0 0 240 132" role="img" aria-label="${share}% ${html(label)}"><path class="track" d="${path}" />${arcs}</svg><p><strong>${share}%</strong><span>${label}</span></p></div>`;
 };
 
+/** When a meeting is, the way people say it: "Today, 3:30 PM" or "Thu 2 Oct, 11:00 AM". */
+const meetingTime = (iso) => {
+  const at = new Date(iso);
+  const day = localDay(at);
+  const today = localDay();
+  const tomorrow = localDay(new Date(Date.now() + 86400000));
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `${day === today ? 'Today' : day === tomorrow ? 'Tomorrow' : at.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
+};
+
+/** Someone's next booked one-to-one, if there is one. */
+export const nextMeeting = (memberId) =>
+  state.oneOnOnes.find((meeting) => meeting.member_id === memberId);
+
+/** The session clock's reading, as hours:minutes:seconds. */
+export const sessionTime = () => {
+  const { startedAt, elapsed } = state.sessionClock;
+  const seconds = Math.floor((elapsed + (startedAt ? Date.now() - startedAt : 0)) / 1000);
+  return [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+};
+
 /** The whole team's period: totals, sprints, remarks, and everyone's counts. */
 const teamReview = (review) => {
   const delivered = review.sprints.reduce((sum, sprint) => sum + sprint.delivered, 0);
@@ -3310,7 +3335,7 @@ const teamReview = (review) => {
         ? Math.round((person.days_logged / person.working_days) * 100)
         : 0;
       return `<article class="card roster-card">
-        <div class="standup-who">${face(member, 'large', person.member_name)}<div><p><strong>${html(person.member_name)}</strong>${member?.role ? `<span class="tag">${html(member.role)}</span>` : ''}</p><small>${person.leave_days} ${person.leave_days === 1 ? 'day' : 'days'} of leave · ${person.hours_logged}h logged</small></div>${member ? `<button type="button" class="pill-button" data-review-person="${member.id}">Open review${icon('arrow_forward', 16)}</button>` : ''}</div>
+        <div class="standup-who">${face(member, 'large', person.member_name)}<div><p><strong>${html(person.member_name)}</strong>${member?.role ? `<span class="tag">${html(member.role)}</span>` : ''}</p><small class="${nextMeeting(person.member_id) ? 'scheduled' : ''}">${nextMeeting(person.member_id) ? `${icon('alarm', 16)}Scheduled: ${html(meetingTime(nextMeeting(person.member_id).at))}${nextMeeting(person.member_id).where ? ` · ${html(nextMeeting(person.member_id).where)}` : ''}` : `${person.leave_days} ${person.leave_days === 1 ? 'day' : 'days'} of leave · ${person.hours_logged}h logged`}</small></div>${member ? `<button type="button" class="button dark small" data-review-person="${member.id}">${icon('fact_check', 16)}Prep brief</button>` : ''}</div>
         <div class="roster-stats"><div><span>Stories delivered</span><b>${person.stories_completed} <small>(${person.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i style="width:${share}%"></i></span><b>${share}%</b></p></div><div><span>Journal entries</span><b>${person.entries_logged}</b></div></div>
       </article>`;
     })
@@ -3352,7 +3377,6 @@ const teamReview = (review) => {
         <p class="review-summary">${html(review.summary)}</p>
         ${written ? `<div class="synthesis"><div><h3>${icon('rocket_launch', 18)}Delivery</h3><p>${html(review.delivery)}</p></div><div><h3>${icon('handshake', 18)}Working together</h3><p>${html(review.collaboration)}</p></div></div>${review.highlights.length ? `<h3>Highlights</h3><ul class="review-highlights">${review.highlights.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}` : ''}
         ${review.sprints.length ? `<ul class="review-record">${review.sprints.map((sprint) => `<li>${html(sprint.name)}: ${sprint.delivered} of ${sprint.committed} points</li>`).join('')}</ul>` : ''}
-        <div class="brief-actions"><button class="button" id="copy-review">${icon('content_copy', 16)}Copy as text</button></div>
         <p class="rule-note">${icon('info', 18)}${written ? 'Check it against the record before relying on it.' : 'Written remarks need a model to be configured. Everything counted is here.'} People are counted, never ranked against each other.</p>
       </section>
     </div>
@@ -3373,6 +3397,10 @@ const reviews = (tabs) => {
   const review = state.review;
   const controls = `${
     lead
+      ? `<div class="segmented small" role="group" aria-label="Whose review"><button type="button" data-review-mode="team" class="${member === 'team' ? 'active' : ''}">Team review (lead view)</button><button type="button" data-review-mode="person" class="${member === 'team' ? '' : 'active'}">Individual 1-on-1</button></div>`
+      : ''
+  }${
+    lead
       ? `<label class="filter-pill">${icon('person_search', 18)}<span class="sr-only">Person</span><select id="review-member" aria-label="Person"><option value="team"${member === 'team' ? ' selected' : ''}>Whole team</option>${state.members
           .map(
             (person) =>
@@ -3392,7 +3420,7 @@ const reviews = (tabs) => {
     )
     .join(
       '',
-    )}</select></label><button class="button dark" id="write-review"${state.reviewing ? ' disabled' : ''}>${icon('auto_awesome', 18)}${state.reviewing ? 'Reading the record…' : 'Write review'}</button>`;
+    )}</select></label>${review ? `<button class="button" type="button" id="copy-review">${icon('content_copy', 18)}Export plain text</button>` : ''}<button class="button ai-outline" id="write-review"${state.reviewing ? ' disabled' : ''}>${icon('auto_awesome', 18)}${state.reviewing ? 'Reading the record…' : 'Write review'}</button><button class="button dark" type="button" id="schedule-one">${icon('add', 18)}Schedule 1-on-1</button>`;
 
   const intro = head(
     '1-on-1 Reviews',
@@ -3534,7 +3562,6 @@ const reviews = (tabs) => {
         }
         <div class="brief-actions">
           <button class="button dark" id="save-review">${icon('save', 16)}${saved ? 'Update the saved review' : 'Save for the one-to-one'}</button>
-          <button class="button" id="copy-review">${icon('content_copy', 16)}Copy as text</button>
         </div>
         <p class="rule-note">${icon('info', 18)}${
           written
@@ -3563,15 +3590,35 @@ const reviews = (tabs) => {
     </div>
     <div class="stack">
       <section class="card brief-card">
-        <div class="standup-who">${face(who, 'large', review.member_name)}<div><p class="brief-kicker">Live prep brief</p><p><strong>${html(review.member_name)}</strong></p></div><span class="tag">${html(periodName(review.period).replace(/ \((so far|next)\)$/, ''))}</span></div>
+        <div class="standup-who">${face(who, 'large', review.member_name)}<div><p class="brief-kicker">Live prep brief</p><p><strong>${html(review.member_name)}</strong></p></div>${nextMeeting(review.member_id) ? `<span class="tag mint">${html(meetingTime(nextMeeting(review.member_id).at))}</span>` : `<span class="tag">${html(periodName(review.period).replace(/ \((so far|next)\)$/, ''))}</span>`}</div>
         <div class="gauge-box"><p>Journal consistency</p>${halfGauge(consistency, 'Days written', [[consistency, 'done']])}<p class="gauge-key"><span class="strong"><i class="done"></i>Written (${review.days_logged} days)</span><span class="quiet"><i class="todo"></i>Working days (${review.working_days})</span></p></div>
         <p class="brief-label">${icon('psychology', 16)}Talking points</p>
         ${points.length ? `<ul class="talking-points">${points.map((point) => `<li>${icon('check_circle', 18)}<p>${html(point)}</p></li>`).join('')}</ul>` : '<p class="muted-note">Highlights and finished stories appear here.</p>'}
       </section>
+      ${sessionCard(review.member_id)}
       ${notes}
       ${goalsPanel}
     </div>
   </div>`;
+};
+
+/**
+ * The meeting itself: a stopwatch, and what was agreed -- each agreement a
+ * story on the backlog in their name, so it is planned like any other work.
+ */
+const sessionCard = (memberId) => {
+  const running = Boolean(state.sessionClock.startedAt);
+  const agreed = allStories().filter(
+    (issue) => issue.assignee === memberId && (issue.labels || []).includes('1-on-1'),
+  );
+  const meeting = nextMeeting(memberId);
+  return `<section class="timer-card session-card">
+    <div class="timer-head"><p>${icon('timer', 18)}Session clock</p>${meeting ? `<span class="timer-key">${html(meetingTime(meeting.at))}</span>` : ''}</div>
+    <div class="session-row"><div><p class="session-time" id="session-clock">${sessionTime()}</p><small>${meeting?.where ? html(meeting.where) : 'Counted in this browser'}</small></div><button type="button" class="timer-button${running ? ' stop' : ''}" id="session-toggle" aria-label="${running ? 'Pause the clock' : 'Start the clock'}">${icon(running ? 'pause' : 'play_arrow', 22)}</button><button type="button" class="timer-button stop" id="session-reset" aria-label="Reset the clock">${icon('refresh', 20)}</button></div>
+    <p class="agreed-head"><b>Agreed commitments</b><small>Added to the backlog in their name</small></p>
+    <form class="agreed-form" id="agreed-form"><input id="agreed-text" maxlength="200" placeholder="Record a new agreed deliverable…" aria-label="Agreed deliverable" /><button type="submit" class="timer-button" aria-label="Add it to the backlog">${icon('check', 20)}</button></form>
+    ${agreed.length ? `<ul class="agreed-list">${agreed.map((issue) => `<li><span>${html(issue.title)}</span>${icon(issue.status === 'done' ? 'task_alt' : 'check', 16)}</li>`).join('')}</ul>` : ''}
+  </section>`;
 };
 
 // The journal, the reviews and the team's memory are one view whose tabs are

@@ -4,6 +4,7 @@ import {
   activeSprint,
   allStories,
   inBacklog,
+  isLead,
   persist,
   recentWork,
   state,
@@ -28,6 +29,7 @@ import {
   authTemplate,
   invitationTemplate,
   reviewAsText,
+  sessionTime,
   spark,
   standupStep,
   timerSeconds,
@@ -597,6 +599,36 @@ const MODALS = {
           event.target.textContent = 'or open a demo workspace to look around';
         }
       };
+    },
+  },
+  oneOnOne: {
+    eyebrow: 'One-to-ones',
+    title: 'Schedule a 1-on-1',
+    blurb: 'Booked here, it shows on the reviews page and in the prep brief.',
+    submit: 'Schedule it',
+    fields: (options = {}) => {
+      // Tomorrow at ten, local time, as a place to start.
+      const start = new Date(Date.now() + 86400000);
+      start.setHours(10, 0, 0, 0);
+      const local = new Date(start.getTime() - start.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+      return `
+      ${isLead() ? `<label>With<select name="member_id">${people(options.member || state.reviewMember || state.user?.id)}</select></label>` : `<input type="hidden" name="member_id" value="${state.user?.id}" />`}
+      <label>When<input name="at" type="datetime-local" required value="${local}" /></label>
+      <label>Where<input name="where" maxlength="80" placeholder="Google Meet, or the small room" /></label>`;
+    },
+    run: async (data) => {
+      await apiRequest(
+        `/projects/${state.project.id}/members/${data.member_id}/one-on-ones`,
+        {
+          method: 'POST',
+          // The browser's local time, sent with its offset.
+          body: JSON.stringify({ at: new Date(data.at).toISOString(), where: data.where || '' }),
+        },
+        state.token,
+      );
+      return '1-on-1 scheduled.';
     },
   },
   holiday: {
@@ -1912,6 +1944,57 @@ const bind = () => {
   };
   const currentMember = () =>
     document.querySelector('#review-member')?.value || state.reviewMember || state.user.id;
+  // The team's review, or one person's: the same choice as the person picker.
+  document.querySelectorAll('[data-review-mode]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        const select = document.querySelector('#review-member');
+        if (!select) return;
+        const team = button.dataset.reviewMode === 'team';
+        if (team === (select.value === 'team')) return;
+        select.value = team ? 'team' : state.user.id;
+        select.dispatchEvent(new Event('change'));
+        if (team) document.querySelector('#write-review')?.click();
+      }),
+  );
+  document.querySelector('#schedule-one')?.addEventListener('click', () =>
+    modal('oneOnOne', {
+      member: state.reviewMember && state.reviewMember !== 'team' ? state.reviewMember : '',
+    }),
+  );
+  document.querySelector('#session-toggle')?.addEventListener('click', () => {
+    const clock = state.sessionClock;
+    state.sessionClock = clock.startedAt
+      ? { startedAt: null, elapsed: clock.elapsed + (Date.now() - clock.startedAt) }
+      : { ...clock, startedAt: Date.now() };
+    render();
+  });
+  document.querySelector('#session-reset')?.addEventListener('click', () => {
+    state.sessionClock = { startedAt: null, elapsed: 0 };
+    render();
+  });
+  // Something agreed in the meeting: a backlog story in their name.
+  document.querySelector('#agreed-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = document.querySelector('#agreed-text').value.trim();
+    const memberId = state.review?.member_id;
+    if (!text || !memberId) return;
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/issues`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ title: text, assignee_id: memberId, labels: ['1-on-1'] }),
+        },
+        state.token,
+      );
+      document.querySelector('#agreed-text').value = '';
+      commit();
+      notify('Added to the backlog in their name.');
+    } catch (error) {
+      notify(error.message || 'Could not add that.');
+    }
+  });
   // From the team's review, straight to one person's.
   document.querySelectorAll('[data-review-person]').forEach(
     (button) =>
@@ -3735,6 +3818,11 @@ const confirmEmail = async () => {
   render();
 };
 // The timer's clock counts on its own: only its digits change, once a second.
+// The 1-on-1's session clock, kept in this browser: a stopwatch for the meeting.
+setInterval(() => {
+  const clock = document.querySelector('#session-clock');
+  if (clock && state.sessionClock?.startedAt) clock.textContent = sessionTime();
+}, 1000);
 setInterval(() => {
   const face = document.querySelector('#timer-clock');
   if (face && state.timer?.running) {

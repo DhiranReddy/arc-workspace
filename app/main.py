@@ -22,6 +22,7 @@ from .routers.epics import router as epics_router
 from .routers.integrations import router as integrations_router
 from .routers.memory import router as memory_router
 from .routers.oauth import router as oauth_router
+from .routers.one_on_ones import router as one_on_ones_router
 from .routers.projects import router as projects_router
 from .routers.slack_standup import router as slack_standup_router
 from .routers.sprints import router as sprints_router
@@ -89,6 +90,7 @@ app.include_router(sprints_router)
 app.include_router(epics_router)
 app.include_router(attachments_router)
 app.include_router(timers_router)
+app.include_router(one_on_ones_router)
 app.include_router(calendar_router)
 app.include_router(triage_router)
 app.include_router(slack_standup_router)

@@ -4,7 +4,15 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    model_validator,
+)
 
 # Scrum sprints run one to four weeks. The cap is generous, but bounded: every
 # summary walks the sprint day by day for each member.
@@ -986,6 +994,20 @@ class SavedReview(BaseModel):
     lead_comment_by: UUID | None = None
     saved_by: UUID
     saved_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class OneOnOneCreate(BaseModel):
+    """A one-to-one booked with someone: when, and where it happens."""
+
+    at: AwareDatetime
+    where: str = Field(default="", max_length=80)
+
+
+class OneOnOne(OneOnOneCreate):
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    member_id: UUID
+    booked_by: UUID
 
 
 class ReviewNotes(BaseModel):

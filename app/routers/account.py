@@ -67,6 +67,9 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
                 "journal": dump(store.get_member_work_entries(project.id, me, date.min, date.max)),
                 "goals": dump(store.get_member_goals(project.id, me)),
                 "saved_reviews": dump(store.get_saved_reviews(project.id, me)),
+                "one_on_ones": dump(
+                    m for m in store.get_project_one_on_ones(project.id) if m.member_id == me
+                ),
                 "leave": dump(
                     h for h in store.get_project_holidays(project) if h.member_id == me
                 ),
@@ -160,7 +163,7 @@ def _leave_project(project: Project, me: UUID) -> None:
         if comment.author_id == me:
             comment.author_id = None
             store.add_comment(comment)
-    for collection in ("work_entries", "goals", "saved_reviews"):
+    for collection in ("work_entries", "goals", "saved_reviews", "one_on_ones"):
         store.delete_where(collection, project_id=project.id, member_id=me)
     project.member_ids = [member for member in project.member_ids if member != me]
     project.lead_ids = [lead for lead in project.lead_ids if lead != me]
@@ -186,6 +189,7 @@ def _delete_project(project: Project) -> None:
         "attachments",
         "timers",
         "triage",
+        "one_on_ones",
     ):
         store.delete_where(collection, project_id=project.id)
     store.delete_where("integrations", id=project.id)

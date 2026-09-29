@@ -6337,3 +6337,111 @@ img.avatar {
   margin-top: 6px !important;
   font-size: 13px;
 }
+
+/* One-to-ones ------------------------------------------------------------ */
+
+.segmented.small {
+  padding: 4px;
+}
+.segmented.small button {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.standup-who small.scheduled {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.session-row > div {
+  flex: 1;
+}
+.session-time {
+  margin: 0;
+  color: #fff;
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.session-row small {
+  color: var(--hero-text-2);
+  font-size: 12px;
+}
+.session-card .timer-button:not(.stop) {
+  background: var(--hero-accent);
+  color: #04331c;
+}
+.agreed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 20px 0 10px;
+  padding-top: 14px;
+  border-top: 1px solid rgb(255 255 255 / 15%);
+}
+.agreed-head b {
+  color: var(--hero-text-2);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.agreed-head small {
+  color: rgb(255 255 255 / 70%);
+  font-size: 11px;
+}
+.agreed-form {
+  display: flex;
+  gap: 8px;
+}
+.content .agreed-form input {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+.content .agreed-form input::placeholder {
+  color: rgb(255 255 255 / 60%);
+}
+.agreed-form .timer-button {
+  width: 40px;
+  height: 40px;
+  background: #fff;
+  color: #0a5c36;
+}
+.agreed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agreed-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 18%);
+  color: #fff;
+  font-size: 13px;
+}
+.agreed-list .icon {
+  color: var(--hero-accent);
+}
+.split-grid > .stack:last-child .synthesis {
+  grid-template-columns: minmax(0, 1fr);
+}
