@@ -32,6 +32,8 @@ export const state = {
   backlogPage: 0,
   // The morning the standup shows, or null for today.
   standupDay: null,
+  // The calendar as a month, the sprint's weeks, or a row per person.
+  calendarView: 'month',
   // Booked one-to-ones, soonest first.
   oneOnOnes: [],
   // The 1-on-1 page's stopwatch: when it last started, and what ran before.

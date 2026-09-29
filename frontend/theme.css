@@ -6445,3 +6445,203 @@ img.avatar {
 .split-grid > .stack:last-child .synthesis {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* The cone, today's stacked bar, and the calendar's views ---------------- */
+
+.burndown-wrap {
+  position: relative;
+}
+.burndown .cone {
+  fill: color-mix(in srgb, var(--mint-2) 30%, transparent);
+  stroke: none;
+}
+.burndown .cone-line {
+  fill: none;
+  stroke: var(--accent-2);
+  stroke-dasharray: 3 4;
+  stroke-width: 2;
+}
+.today-flag {
+  position: absolute;
+  z-index: 1;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translate(-50%, -150%);
+  pointer-events: none;
+}
+.burndown-days {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 0 0;
+  padding: 0 2.5% 0 6%;
+  color: var(--text-3);
+  font-size: 10px;
+}
+.burndown-days .today {
+  color: var(--accent);
+  font-weight: 700;
+}
+.cone-key i {
+  background: var(--mint-2);
+  opacity: 0.6;
+}
+.day .capsule i.moving,
+.day.today .capsule i.moving {
+  flex-shrink: 0;
+  min-height: 0;
+  border-radius: 999px 999px 0 0;
+  background: var(--mint-2);
+  background-image: none;
+}
+.day.today .capsule i.moving + i {
+  border-radius: 0 0 999px 999px;
+  background-color: var(--accent);
+  background-image: none;
+}
+.calendar-card .card-head {
+  flex-wrap: wrap;
+}
+.calendar-card .card-title {
+  flex: 1;
+}
+.segmented button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 560px;
+}
+.tl-row {
+  display: grid;
+  grid-template-columns: 124px repeat(var(--days), minmax(12px, 1fr));
+  align-items: center;
+  gap: 3px;
+}
+.tl-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tl-who b {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-who .avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 9px;
+}
+.tl-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 0;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.tl-day small {
+  color: var(--text-3);
+  font-size: 9px;
+}
+.tl-day.in-sprint {
+  background: var(--surface-2);
+}
+.tl-day.today {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.tl-day.today small {
+  color: inherit;
+}
+.tl-cell {
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-2) 50%, var(--surface));
+  cursor: pointer;
+}
+.tl-cell.in-sprint {
+  background: var(--surface-2);
+}
+.tl-cell.weekend {
+  background: transparent;
+}
+.tl-cell.pto {
+  background: var(--accent);
+}
+.tl-cell.pto.half {
+  background: linear-gradient(90deg, var(--accent) 50%, var(--surface-2) 50%);
+}
+.tl-cell.team-off {
+  background: var(--mint-2);
+}
+.tl-cell:hover {
+  outline: 2px solid var(--accent-2);
+}
+.app-links {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.app-links li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.app-letter {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+.app-links div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.app-links b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.app-links small {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.app-links a.pill-button {
+  text-decoration: none;
+}
+
+.month-title {
+  white-space: nowrap;
+}
+.calendar-card .card-head .segmented {
+  margin-inline-start: auto;
+}

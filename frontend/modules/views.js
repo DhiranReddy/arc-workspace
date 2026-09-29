@@ -554,7 +554,13 @@ const sprintDays = (sprint) => {
         : Math.max(0, before - point.actual_remaining);
     return { day: point.day, finished, today: point.day === today };
   });
-  const peak = Math.max(needed, ...days.map((day) => day.finished || 0), 1);
+  // Today's bar also carries what is in progress, stacked on what is finished.
+  const moving = sprintPoints('in_progress');
+  const peak = Math.max(
+    needed,
+    ...days.map((day) => (day.finished || 0) + (day.today ? moving : 0)),
+    1,
+  );
   const best = days.reduce(
     (top, day) => ((day.finished || 0) > (top?.finished || 0) ? day : top),
     null,
@@ -567,7 +573,7 @@ const sprintDays = (sprint) => {
         best && best.day === day && sprint.commitment
           ? `<span class="day-value">${Math.round((finished / sprint.commitment) * 100)}%</span>`
           : '';
-      return `<div class="day${finished === null ? ' ahead' : ''}${isToday ? ' today' : ''}${badge ? ' peak' : ''}" title="${html(day)}: ${finished === null ? 'still to come' : `${finished} points finished`}">${badge}<span class="capsule"><i style="height:${height}%"></i></span><small>${name}</small></div>`;
+      return `<div class="day${finished === null ? ' ahead' : ''}${isToday ? ' today' : ''}${badge ? ' peak' : ''}" title="${html(day)}: ${finished === null ? 'still to come' : `${finished} points finished`}">${badge}<span class="capsule">${isToday && moving && finished !== null ? `<i class="moving" style="height:${Math.round((moving / peak) * 100)}%" title="${moving} points in progress"></i>` : ''}<i style="height:${height}%"></i></span><small>${name}</small></div>`;
     })
     .join('')}</div>`;
 };
@@ -856,7 +862,7 @@ export const analytics = () => {
     ].join('')}</div>
     <div class="split-grid">
       <div class="stack">
-        <section class="card burndown-panel"><div class="card-head"><div><h2>Burndown</h2><p>Points outstanding each working day, against the ideal line</p></div><p class="legend"><span><i class="line ideal"></i>Ideal line</span><span><i class="done"></i>Actual burn</span></p></div>${burndownChart()}</section>
+        <section class="card burndown-panel"><div class="card-head"><div><h2>Burndown &amp; Monte Carlo cone</h2><p>Points outstanding over ${(state.summary?.burndown || []).length} working days, and where the replays finish</p></div><p class="legend"><span><i class="line ideal"></i>Ideal line</span><span><i class="done"></i>Actual burn</span>${chance?.likely_by ? '<span class="cone-key"><i class="moving"></i>P50–P85 Monte Carlo</span>' : ''}</p></div>${burndownChart()}</section>
         <section class="card"><div class="card-head"><div><h2>Daily velocity rhythm</h2><p>Points finished each day of ${html(sprint.name || 'the sprint')}</p></div><p class="legend"><span><i class="done"></i>Done</span><span><i class="moving"></i>Today</span><span><i class="todo"></i>Still to come</span></p></div>${sprintDays(sprint)}</section>
         <section class="card"><div class="card-head"><div><h2>Historical sprint velocity &amp; capacity</h2><p>Committed against delivered points, sprint by sprint</p></div>${predictability ? `<span class="tag mint">${icon('trending_up', 14)}${predictability}% delivery accuracy</span>` : ''}</div>
           ${
@@ -1044,6 +1050,44 @@ export const sprints = () => {
     </div>`;
 };
 
+/**
+ * The team calendar in the apps people already use. With the address in hand,
+ * each link subscribes that app to it; before, each asks for the address.
+ */
+const calendarApps = () => {
+  const feed = state.feed;
+  const webcal = feed ? feed.replace(/^https?:/, 'webcal:') : '';
+  const apps = [
+    [
+      'G',
+      'Google Calendar',
+      'Subscribes by address, and refreshes itself',
+      feed && `https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}`,
+    ],
+    [
+      'O',
+      'Microsoft Outlook',
+      'Outlook on the web, Microsoft 365',
+      feed &&
+        `https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(feed)}&name=${encodeURIComponent(state.project?.name || 'AI Auto Scrum')}`,
+    ],
+    ['A', 'Apple Calendar', 'macOS and iOS, as a webcal subscription', feed && webcal],
+  ];
+  return `<section class="card">
+    <div class="card-head"><h2>Integrated calendar apps</h2></div>
+    <ul class="app-links">${apps
+      .map(
+        ([letter, name, about, link]) =>
+          `<li><i class="app-letter">${letter}</i><div><b>${name}</b><small>${about}</small></div>${
+            link
+              ? `<a class="pill-button" href="${html(link)}" target="_blank" rel="noopener noreferrer">Add${icon('north_east', 14)}</a>`
+              : `<button type="button" class="pill-button" data-feed-app>Set up</button>`
+          }</li>`,
+      )
+      .join('')}</ul>
+  </section>`;
+};
+
 export const calendar = () => {
   const cursor = new Date(`${state.month}-01T12:00:00`);
   const year = cursor.getFullYear();
@@ -1051,8 +1095,6 @@ export const calendar = () => {
   const monthName = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const iso = (day) => `${state.month}-${String(day).padStart(2, '0')}`;
 
-  // Weeks start Monday, so Sunday (0) sits at the end.
-  const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const sprint = activeSprint();
   const today = localDay();
@@ -1063,16 +1105,17 @@ export const calendar = () => {
   const who = (leave) =>
     leave.member_id ? byMember.get(leave.member_id)?.name || 'Teammate' : 'Everyone';
 
-  const cells = [];
-  const lead = new Date(year, monthIndex, 1 - firstWeekday);
-  for (let blank = 0; blank < firstWeekday; blank += 1) {
-    const day = new Date(lead);
-    day.setDate(lead.getDate() + blank);
-    cells.push(`<div class="cal-cell empty"><span class="cal-day">${day.getDate()}</span></div>`);
-  }
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const date = iso(day);
-    const weekday = new Date(year, monthIndex, day).getDay();
+  // Month shows the month; sprint overlay the sprint's own weeks, across a
+  // month's end if it runs over one; timeline a row per person.
+  const mode = state.calendarView === 'sprint' && !sprint.start ? 'month' : state.calendarView;
+  const [rangeStart, rangeEnd] =
+    mode === 'sprint' ? [sprint.start, sprint.end] : [iso(1), iso(daysInMonth)];
+  const cell = (when) => {
+    const date = localDay(when);
+    const day = when.getDate();
+    if (date < rangeStart || date > rangeEnd)
+      return `<div class="cal-cell empty"><span class="cal-day">${day}</span></div>`;
+    const weekday = when.getDay();
     const weekend = weekday === 0 || weekday === 6;
     const inSprint = sprint.start && date >= sprint.start && date <= sprint.end;
     const away = leaveOn(date);
@@ -1100,17 +1143,48 @@ export const calendar = () => {
     ]
       .filter(Boolean)
       .join(' ');
-    cells.push(
-      `<button class="${classes}" data-book-leave="${date}" aria-label="Book leave on ${date}">
+    return `<button class="${classes}" data-book-leave="${date}" aria-label="Book leave on ${date}">
         <span class="cal-top"><span class="cal-day">${day}</span>${marks}${date === today ? '<i class="dot mint"></i>' : ''}</span>
         <span class="cal-chips">${chips}${away.length > 2 ? `<span class="cal-away more">+${away.length - 2}</span>` : ''}</span>
-      </button>`,
-    );
+      </button>`;
+  };
+  // Whole weeks, Monday to Sunday, around the range.
+  const cells = [];
+  const first = new Date(`${rangeStart}T12:00:00`);
+  first.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+  const last = new Date(`${rangeEnd}T12:00:00`);
+  last.setDate(last.getDate() + (6 - ((last.getDay() + 6) % 7)));
+  for (const when = first; localDay(when) <= localDay(last); when.setDate(when.getDate() + 1)) {
+    cells.push(cell(when));
   }
-  const trailing = (7 - (cells.length % 7)) % 7;
-  for (let extra = 1; extra <= trailing; extra += 1) {
-    cells.push(`<div class="cal-cell empty"><span class="cal-day">${extra}</span></div>`);
-  }
+
+  // A row per person across the month; team days off show in everyone's.
+  const monthDays = Array.from({ length: daysInMonth }, (_, n) => iso(n + 1));
+  const timelineRow = (label, person, leaveFor) =>
+    `<div class="tl-row"><span class="tl-who">${person ? face(person) : '<i class="avatar">All</i>'}<b>${html(label)}</b></span>${monthDays
+      .map((date) => {
+        const leave = leaveFor(date);
+        const weekend = !(new Date(`${date}T12:00:00`).getDay() % 6);
+        return `<button class="tl-cell${weekend ? ' weekend' : ''}${sprint.start && date >= sprint.start && date <= sprint.end ? ' in-sprint' : ''}${leave ? (leave.member_id ? ' pto' : ' team-off') : ''}${leave?.half_day ? ' half' : ''}" data-book-leave="${date}" aria-label="${html(label)}, ${date}${leave ? `: ${html(leave.reason || 'Leave')}` : ''}"${leave ? ` title="${html(leave.reason || 'Leave')}"` : ''}></button>`;
+      })
+      .join('')}</div>`;
+  const timeline = `<div class="cal-scroll"><div class="timeline" style="--days:${daysInMonth}"><div class="tl-row tl-head"><span class="tl-who"></span>${monthDays
+    .map((date) => {
+      const at = new Date(`${date}T12:00:00`);
+      return `<span class="tl-day${date === today ? ' today' : ''}${sprint.start && date >= sprint.start && date <= sprint.end ? ' in-sprint' : ''}"><small>${at.toLocaleDateString(undefined, { weekday: 'narrow' })}</small>${at.getDate()}</span>`;
+    })
+    .join('')}</div>${state.members
+    .map((member) =>
+      timelineRow(member.name, member, (date) =>
+        state.holidays.find(
+          (leave) =>
+            (leave.member_id === member.id || !leave.member_id) &&
+            date >= leave.start_date &&
+            date <= leave.end_date,
+        ),
+      ),
+    )
+    .join('')}</div></div>`;
 
   const upcomingLeave = state.holidays
     .filter((leave) => leave.end_date >= today)
@@ -1222,18 +1296,36 @@ export const calendar = () => {
     <div class="stack">
       <section class="card calendar-card">
         <div class="card-head">
-          <div class="card-title"><h2 class="month-title">${html(monthName)}</h2></div>
-          <div class="month-nav">
+          <div class="card-title"><h2 class="month-title">${mode === 'sprint' ? html(sprint.name) : html(monthName)}</h2>${sprint.start ? `<span class="tag">Q${Math.floor((Number(sprint.start.slice(5, 7)) - 1) / 3) + 1} cycle</span>` : ''}</div>
+          ${
+            mode === 'sprint'
+              ? ''
+              : `<div class="month-nav">
             <button class="icon-button" id="prev-month" aria-label="Previous month">${icon('chevron_left', 20)}</button>
-            <button class="pill-button" id="this-month">Today</button>
             <button class="icon-button" id="next-month" aria-label="Next month">${icon('chevron_right', 20)}</button>
-          </div>
+          </div>`
+          }
+          <button class="pill-button" id="this-month">Today</button>
+          <div class="segmented small" role="group" aria-label="Calendar view">${[
+            ['month', 'Month'],
+            ['sprint', 'Sprint overlay'],
+            ['timeline', 'Timeline'],
+          ]
+            .map(
+              ([id, label]) =>
+                `<button type="button" data-calendar-view="${id}" class="${mode === id ? 'active' : ''}" aria-pressed="${mode === id}"${id === 'sprint' && !sprint.start ? ' disabled' : ''}>${label}</button>`,
+            )
+            .join('')}</div>
         </div>
         ${sprint.start ? `<div class="sprint-banner"><p>${icon('bolt', 18)}<b>${html(sprint.name)}${sprint.goal ? `: ${html(sprint.goal)}` : ''}</b><span>• ${html(shortDate(sprint.start))} – ${html(shortDate(sprint.end))} • ${left} working ${left === 1 ? 'day' : 'days'} remaining</span></p><p><span class="tag solid">${sprint.commitment} SP total</span></p></div>` : ''}
-        <div class="cal-scroll"><div class="cal-grid">
+        ${
+          mode === 'timeline'
+            ? timeline
+            : `<div class="cal-scroll"><div class="cal-grid">
           ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<b class="cal-head">${day}</b>`).join('')}
           ${cells.join('')}
-        </div></div>
+        </div></div>`
+        }
         <p class="cal-legend"><span><i class="swatch sprint"></i>Sprint window</span><span><i class="swatch leave"></i>Personal leave</span><span><i class="swatch team"></i>Team day off</span></p>
       </section>
     </div>
@@ -1248,6 +1340,7 @@ export const calendar = () => {
           ? `<section class="timer-card capacity-card"><div class="timer-head"><p>Capacity after leave</p><span class="timer-key">${html(sprint.name)}</span></div><p class="capacity-title">Leave comes off the plan</p><p class="timer-kicker">Booked leave lowers each person’s hours in the sprint before any work is placed.</p><div class="capacity-box"><div><b>${netHours} / ${Math.round(fullHours)} hrs</b><small>Net working hours in ${html(sprint.name)}</small></div><span class="ring" style="--share:${netShare}"><b>${netShare}%</b></span></div><button type="button" class="button wide" data-view="plan">${icon('tune', 18)}Plan with this capacity</button></section>`
           : ''
       }
+      ${calendarApps()}
     </div>
   </div>`;
 };
@@ -2229,7 +2322,6 @@ export const burndownChart = () => {
 
   const elapsed = series.filter((point) => point.actual_remaining !== null);
   const last = elapsed[elapsed.length - 1];
-  const label = (day) => day.slice(5).replace('-', '/');
 
   const area =
     path((point) => point.actual_remaining) &&
@@ -2237,7 +2329,55 @@ export const burndownChart = () => {
   // Four lines across, so a reader can place a point without tracing to the axis.
   const grid = [0, 0.25, 0.5, 0.75, 1].map((share) => y(ceiling * share));
 
-  return `<svg class="burndown" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Sprint burndown: ${
+  // The spread of the Monte Carlo replays: from today's figure down to nothing
+  // by the day half of them finish (P50) and by the day 85 in 100 do (P85).
+  // Past the chart's end, a line stops at the last day, as far down as it got.
+  const chance = state.summary?.finish_chance;
+  const days = series.map((point) => point.day);
+  const from = elapsed.length - 1;
+  const workingIndex = (day) => {
+    const known = days.indexOf(day);
+    if (known >= 0) return known;
+    // Past the chart: counted on in working days from its last one.
+    let index = series.length - 1;
+    const date = new Date(`${days[days.length - 1]}T12:00:00`);
+    while (localDay(date) < day && index < 400) {
+      date.setDate(date.getDate() + 1);
+      if (date.getDay() % 6) index += 1;
+    }
+    return index;
+  };
+  const reach = (day) => {
+    const index = workingIndex(day);
+    if (index <= series.length - 1) return [x(index), y(0), false];
+    const share = (series.length - 1 - from) / Math.max(1, index - from);
+    return [x(series.length - 1), y(last.actual_remaining * (1 - share)), true];
+  };
+  const cone =
+    last && last.actual_remaining > 0 && chance?.likely_by && chance?.safe_by && from >= 0
+      ? (() => {
+          const [midX, midY, midCut] = reach(chance.likely_by);
+          const [farX, farY] = reach(chance.safe_by);
+          const start = `${x(from)} ${y(last.actual_remaining)}`;
+          return `<path class="cone" d="M${start} L${midX} ${midY}${midCut ? '' : ` L${x(series.length - 1)} ${y(0)}`} L${farX} ${farY} Z" /><path class="cone-line" d="M${start} L${midX} ${midY}" />`;
+        })()
+      : '';
+  const flag = last
+    ? `<span class="today-flag" style="left:${(x(from) / width) * 100}%;top:${(y(last.actual_remaining) / height) * 100}%">${last.actual_remaining} pts left</span>`
+    : '';
+  const today = localDay();
+  const dayNames = `<p class="burndown-days">${series
+    .map((point, index) => {
+      const date = new Date(`${point.day}T00:00:00`).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+      });
+      const edge = index === 0 || index === series.length - 1;
+      return `<span${point.day === today ? ' class="today"' : ''}>D${index + 1}${point.day === today ? ' (Today)' : edge ? ` (${html(date)})` : ''}</span>`;
+    })
+    .join('')}</p>`;
+
+  return `<div class="burndown-wrap">${flag}<svg class="burndown" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Sprint burndown: ${
     last ? `${last.actual_remaining} points remaining` : 'not started'
   }">
     <defs>
@@ -2252,6 +2392,7 @@ export const burndownChart = () => {
     <text class="tick" x="${pad.left - 8}" y="${y(0) + 4}">0</text>
     <path class="ideal" d="${path((point) => point.ideal_remaining)}" />
     ${area ? `<path class="area" d="${area}" fill="url(#burndown-fill)" />` : ''}
+    ${cone}
     <path class="actual" d="${path((point) => point.actual_remaining)}" />
     ${
       last
@@ -2264,9 +2405,7 @@ export const burndownChart = () => {
           `<circle class="dot" cx="${x(index)}" cy="${y(point.actual_remaining)}" r="3"><title>${point.day}: ${point.actual_remaining} points left</title></circle>`,
       )
       .join('')}
-    <text class="tick" x="${pad.left}" y="${height - 8}">${label(series[0].day)}</text>
-    <text class="tick end" x="${width - pad.right}" y="${height - 8}">${label(series[series.length - 1].day)}</text>
-  </svg>
+  </svg></div>${dayNames}
   <p class="chart-key"><b class="key-actual"></b> outstanding <b class="key-ideal"></b> ideal</p>`;
 };
 

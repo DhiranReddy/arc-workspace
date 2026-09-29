@@ -3106,7 +3106,16 @@ const bind = () => {
       notify(error.message || 'Could not get the calendar address.');
     }
   };
-  document.querySelector('#calendar-subscribe')?.addEventListener('click', () => showFeed());
+  document
+    .querySelectorAll('#calendar-subscribe, [data-feed-app]')
+    .forEach((button) => (button.onclick = () => showFeed()));
+  document.querySelectorAll('[data-calendar-view]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        state.calendarView = button.dataset.calendarView;
+        render();
+      }),
+  );
   document.querySelector('#feed-reset')?.addEventListener('click', () => showFeed(true));
   document.querySelector('#feed-close')?.addEventListener('click', () => {
     state.feed = null;

@@ -80,8 +80,11 @@ test('the burndown is drawn from the server series, not invented', async () => {
   expect(chart.querySelectorAll('circle.today')).toHaveLength(1);
   expect(chart.querySelector('path.actual').getAttribute('d').split('L')).toHaveLength(3);
   expect(chart.querySelector('path.ideal').getAttribute('d').split('L')).toHaveLength(5);
-  expect(chart.textContent).toContain('09/07');
-  expect(chart.textContent).toContain('09/11');
+  // Each working day named under the chart, the first and last with their dates.
+  const days = [...document.querySelectorAll('.burndown-days span')].map((d) => d.textContent);
+  expect(days).toHaveLength(5);
+  expect(days[0]).toMatch(/^D1 \(.*7.*\)$/);
+  expect(days[4]).toMatch(/^D5 \(.*11.*\)$/);
 });
 
 test('a sprint with no burndown says so instead of drawing a flat line', async () => {

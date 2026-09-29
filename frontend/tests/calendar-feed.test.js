@@ -35,4 +35,26 @@ test('the address is shown, and resetting replaces it', async () => {
   expect(document.querySelector('#feed-url').value).toBe(
     'https://scrum.example.com/calendar/key-2.ics',
   );
+  // With the address in hand, each app's link subscribes to it.
+  const links = [...document.querySelectorAll('.app-links a')].map((a) => a.href);
+  expect(links[0]).toContain(encodeURIComponent('webcal://scrum.example.com/calendar/key-2.ics'));
+  expect(links[2]).toBe('webcal://scrum.example.com/calendar/key-2.ics');
+});
+
+test('the timeline has a row a person, and a day a column', async () => {
+  const { state } = await import('../modules/state.js');
+  state.members = [
+    { id: 'u1', name: 'Ada' },
+    { id: 'u2', name: 'Grace' },
+  ];
+  state.holidays = [
+    { id: 'h1', member_id: 'u2', start_date: `${state.month}-03`, end_date: `${state.month}-04` },
+  ];
+  document.querySelector('[data-calendar-view="timeline"]').click();
+  await settle();
+
+  const rows = [...document.querySelectorAll('.tl-row:not(.tl-head)')];
+  expect(rows.map((row) => row.querySelector('.tl-who b').textContent)).toEqual(['Ada', 'Grace']);
+  expect(rows[1].querySelectorAll('.tl-cell.pto')).toHaveLength(2);
+  expect(rows[0].querySelectorAll('.tl-cell.pto')).toHaveLength(0);
 });
