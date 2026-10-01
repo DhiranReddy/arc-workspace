@@ -1285,7 +1285,7 @@ export const calendar = () => {
     <div class="stack">
       <section class="card calendar-card">
         <div class="card-head">
-          <div class="card-title"><h2 class="month-title">${mode === 'sprint' ? html(sprint.name) : html(monthName)}</h2>${sprint.start ? `<span class="tag">Q${Math.floor((Number(sprint.start.slice(5, 7)) - 1) / 3) + 1} cycle</span>` : ''}</div>
+          <div class="card-title"><h2 class="month-title">${mode === 'sprint' ? html(sprint.name) : html(monthName)}</h2>${sprint.start ? `<span class="tag">Q${Math.floor(((mode === 'sprint' ? Number(sprint.start.slice(5, 7)) : monthIndex + 1) - 1) / 3) + 1} cycle</span>` : ''}</div>
           ${
             mode === 'sprint'
               ? ''

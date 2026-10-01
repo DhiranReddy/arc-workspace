@@ -43,6 +43,17 @@ export const toIssue = (issue) => ({
  * out at once. History arrives as the server's per-sprint sums, and the
  * backlog a page at a time.
  */
+// The newest narrative read: an older one answering late must not replace it.
+let narrativeRead = 0;
+const readNarrative = async (get, path, stillHere) => {
+  const mine = (narrativeRead += 1);
+  const narrative = await get(`${path}/narrative`).catch(() => null);
+  if (mine !== narrativeRead || !stillHere()) return;
+  state.narrative = narrative;
+  persist();
+  announce();
+};
+
 let syncInFlight = false;
 // Asked for again while one was out -- a teammate's change arriving mid-read.
 // Dropped, that change would sit unseen until the next one.
@@ -173,17 +184,16 @@ export const syncProjectFromApi = async () => {
       state.backlogTotal = backlog?.total || 0;
       state.history = history;
       state.recentlyFinished = (finished || []).map(toIssue);
-      state.issues = [];
-      state.summary = null;
-      state.narrative = null;
-      state.standup = null;
       if (state.sprints.length) {
         const current = activeSprint();
         const path = `/sprints/${current.id}`;
-        const [issues, summary, narrative, standup] = await Promise.all([
+        // What is on screen stays until its replacement arrives: blanked first,
+        // any repaint meanwhile drew an empty board and a dashboard of zeros.
+        // The written summary is read on its own, after: a model can take
+        // seconds to write it, and the figures should not wait for the prose.
+        const [issues, summary, standup] = await Promise.all([
           get(`${path}/issues`),
           get(`${path}/summary`),
-          get(`${path}/narrative`),
           get(`${path}/standup${state.standupDay ? `?day=${state.standupDay}` : ''}`),
         ]);
         if (!stillHere()) return;
@@ -191,10 +201,15 @@ export const syncProjectFromApi = async () => {
           .map(toIssue)
           .filter((issue) => !state.pendingDeletes.has(issue.id));
         state.summary = summary;
-        state.narrative = narrative;
         state.standup = standup;
         // Read again when the standup is next shown: it may have changed.
         state.slackPreview = undefined;
+        readNarrative(get, path, stillHere);
+      } else {
+        state.issues = [];
+        state.summary = null;
+        state.narrative = null;
+        state.standup = null;
       }
       persist();
       announce();

@@ -6714,3 +6714,115 @@ button.choice:disabled {
 .memory-glance .glance-row p {
   text-transform: none;
 }
+
+/* A laptop's width, and the desktop app's window --------------------------
+   The design is drawn at 1440. Narrower, its rows rearrange rather than
+   cutting words off or wrapping a story's key over two lines. */
+
+.issue-key,
+.issue-points,
+.tag,
+.delta {
+  white-space: nowrap;
+}
+@media (max-width: 1440px) {
+  .stat-card {
+    padding: 20px;
+  }
+  .stat-value strong,
+  .stat-card strong {
+    font-size: 34px;
+  }
+  .stat-card.small strong {
+    font-size: 26px;
+  }
+  .stat-value .unit {
+    font-size: 16px;
+  }
+  .stat-foot {
+    flex-wrap: wrap;
+    gap: 6px;
+    white-space: normal;
+  }
+  .stat-foot > span {
+    overflow: visible;
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .metric + .metric {
+    padding-inline-start: 0;
+    border: 0;
+  }
+  .board {
+    grid-template-columns: repeat(var(--columns, 3), minmax(210px, 1fr));
+    padding-bottom: 8px;
+  }
+  .content .page-head h1 {
+    font-size: 28px;
+    line-height: 36px;
+  }
+}
+@media (max-width: 1440px) {
+  .board-column-head h2 {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .board-column-head {
+    flex-wrap: nowrap;
+    padding-inline: 4px;
+  }
+  .board {
+    grid-template-columns: repeat(var(--columns, 3), minmax(176px, 1fr));
+  }
+  .issue-card {
+    padding: 14px;
+  }
+  .issue-card h3 {
+    font-size: 14px;
+  }
+  .app-card small {
+    display: none;
+  }
+}
+/* The calendar's header on two lines when it must, and a grid that fits. */
+.calendar-card .card-head {
+  row-gap: 12px;
+}
+.calendar-card .card-title {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.calendar-card .card-head .segmented {
+  margin-inline-start: auto;
+}
+.month-title {
+  overflow: visible;
+}
+.cal-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
+}
+.cal-away {
+  padding: 3px 4px;
+}
+@media (max-width: 1440px) {
+  .cal-cell {
+    min-height: 84px;
+    padding: 6px;
+  }
+  .cal-away .avatar {
+    display: none;
+  }
+  .board-column-head > span {
+    font-size: 10px;
+  }
+  .board-column-head h2 .count {
+    margin-inline-end: auto;
+  }
+  .app-links li {
+    flex-wrap: wrap;
+  }
+}
