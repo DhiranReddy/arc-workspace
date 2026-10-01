@@ -16,17 +16,6 @@ import { SYMBOLS, TOPS } from './symbols.js';
 
 // Every export here returns an HTML string and touches nothing else.
 
-/**
- * The product's mark: three board columns burning down, and the spark of the
- * planning that does it. Drawn here from the same shapes as
- * frontend/icons/icon.svg; each gets its own gradient id, since a page can
- * hold several and ids have to be unique.
- */
-let marks = 0;
-const mark = () => {
-  const id = `mark-${(marks += 1)}`;
-  return `<svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f3d27"/><stop offset="1" stop-color="#1c6b45"/></linearGradient></defs><rect width="1024" height="1024" rx="232" fill="url(#${id})"/><g transform="translate(-124 -124) scale(1.2427)"><rect x="252" y="330" width="130" height="420" rx="40" fill="#3fae72"/><rect x="447" y="430" width="130" height="320" rx="40" fill="#7fd4a3"/><rect x="642" y="530" width="130" height="220" rx="40" fill="#d4f3e0"/><path d="M707 262l26 68 68 26-68 26-26 68-26-68-68-26 68-26z" fill="#fbbf24"/></g></svg>`;
-};
 /** The design's logo; in the dark, its deep green tile with a check. */
 const logo = () =>
   `<img class="brand-logo" src="/static/brand-logo.webp" alt="" width="32" height="32" /><i class="dark-mark" aria-hidden="true">${icon('check', 20)}</i>`;
@@ -40,7 +29,7 @@ const authAside = () => {
   const card = (key, title, who, extra = '') =>
     `<div class="preview-card${extra}"><span>${key}</span><b>${title}</b><i>${who}</i></div>`;
   return `<section class="auth-aside">
-    <a class="brand" href="/">${mark()}AI Auto Scrum</a>
+    <a class="brand" href="/">${logo()}AI Auto Scrum</a>
     <div class="auth-pitch">
       <h1>The sprint that <em>plans itself.</em></h1>
       <ul class="auth-points">
@@ -177,7 +166,7 @@ const ALIASES = {
   bell: 'notifications',
 };
 
-/** The spark that marks what the AI wrote, the same one as in the mark. */
+/** The spark that marks what the AI wrote. */
 export const spark = (size = 13) =>
   `<svg class="spark" viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true"><path d="M10 1.5l2.1 5.6 5.6 2.1-5.6 2.1L10 17l-2.1-5.7-5.6-2.1 5.6-2.1z" fill="currentColor"/></svg>`;
 

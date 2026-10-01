@@ -40,7 +40,9 @@ Windows installers are built on Windows, so they come from GitHub Actions:
 **Actions → Desktop app → Run workflow**, or push a `desktop-v*` tag for a draft
 release. See `.github/workflows/desktop.yml`.
 
-The icon is `icon.png`; `npm run icons` regenerates every size from it.
+The icon is `icon.png`, the design's logo on a rounded tile; `npm run icons`
+regenerates every size from it. The connect page carries the same logo and
+the product's font, Plus Jakarta Sans (SIL Open Font License), beside it.
 
 ## Signing
 

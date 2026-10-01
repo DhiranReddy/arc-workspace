@@ -10,29 +10,44 @@
       the same look as the product it hands over to.
     -->
     <style>
+      /* The product's design, from ai-auto-scrum-designs/: a cool mist canvas,
+         a white card, deep evergreen pills. Plus Jakarta Sans is bundled
+         beside this page (SIL Open Font License, PlusJakartaSans-OFL.txt). */
+      @font-face {
+        font-family: 'Plus Jakarta Sans';
+        src: url('PlusJakartaSans-Variable-latin.woff2') format('woff2');
+        font-weight: 200 800;
+        font-display: swap;
+      }
       :root {
-        --bg: #eef0ed;
+        --bg: #f8f9ff;
         --surface: #ffffff;
-        --border: #e2e5ea;
-        --text: #16181d;
-        --text-2: #4a4f5a;
-        --text-3: #626875;
-        --accent: #1b6a44;
+        --field: #eff4ff;
+        --border: #e5eeff;
+        --text: #0b1c30;
+        --text-2: #404941;
+        --text-3: #5f6b62;
+        --accent: #0a5c36;
+        --accent-hover: #004225;
         --accent-text: #ffffff;
-        --risk: #b42318;
+        --mint: #4edea3;
+        --risk: #ba1a1a;
         color-scheme: light;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #111318;
-          --surface: #1a1d24;
-          --border: #2b303a;
-          --text: #eef0f4;
-          --text-2: #b8bdc8;
-          --text-3: #9aa1ae;
-          --accent: #62c992;
-          --accent-text: #0a1a11;
-          --risk: #f97066;
+          --bg: #0c100e;
+          --surface: #131a16;
+          --field: #16211b;
+          --border: #1f2e25;
+          --text: #f1f5f3;
+          --text-2: #a3b0bd;
+          --text-3: #94a3b8;
+          --accent: #10b981;
+          --accent-hover: #34d399;
+          --accent-text: #04331c;
+          --mint: #34d399;
+          --risk: #f87171;
           color-scheme: dark;
         }
       }
@@ -48,31 +63,77 @@
         background: var(--bg);
         color: var(--text);
         font:
-          14px/1.5 -apple-system,
+          14px/1.5 'Plus Jakarta Sans',
+          -apple-system,
           BlinkMacSystemFont,
           'Segoe UI',
           system-ui,
           sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
       main {
-        width: min(420px, 100%);
+        width: min(440px, 100%);
         padding: 32px;
         border: 1px solid var(--border);
-        border-radius: 14px;
+        border-radius: 24px;
         background: var(--surface);
         box-shadow:
-          0 1px 2px rgb(16 24 40 / 6%),
-          0 12px 32px rgb(16 24 40 / 8%);
+          0 1px 2px rgb(15 23 42 / 3%),
+          0 8px 24px -4px rgb(15 23 42 / 6%);
       }
-      .mark {
-        width: 44px;
-        height: 44px;
-        margin-bottom: 20px;
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 24px;
+      }
+      .brand img {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+      }
+      .brand span {
+        display: flex;
+        flex-direction: column;
+        color: var(--accent);
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .brand small {
+        color: var(--text-3);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 8px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--mint) 22%, transparent);
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      .eyebrow::before {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        content: '';
       }
       h1 {
         margin: 0 0 6px;
-        font-size: 22px;
-        letter-spacing: -0.01em;
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
       }
       p {
         margin: 0 0 20px;
@@ -80,42 +141,56 @@
       }
       label {
         display: grid;
-        gap: 6px;
-        color: var(--text-2);
-        font-weight: 550;
+        gap: 8px;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
       }
       input {
-        padding: 10px 12px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: var(--surface);
+        min-height: 44px;
+        padding: 10px 14px;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        background: var(--field);
         color: var(--text);
         font: inherit;
+        font-weight: 500;
       }
       input:focus {
-        outline: none;
+        outline: 3px solid color-mix(in srgb, var(--mint) 22%, transparent);
         border-color: var(--accent);
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
       }
       .actions {
         display: flex;
+        flex-wrap: wrap;
         gap: 8px;
         margin-top: 16px;
       }
       button {
-        padding: 10px 16px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
+        height: 44px;
+        padding: 0 22px;
+        border: 0;
+        border-radius: 999px;
         background: var(--surface);
-        color: var(--text);
+        color: var(--accent);
         font: inherit;
+        font-size: 13px;
         font-weight: 600;
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 1px 2px rgb(15 23 42 / 6%);
         cursor: pointer;
       }
       button.primary {
-        border-color: transparent;
         background: var(--accent);
         color: var(--accent-text);
+        box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+      button.primary:hover {
+        background: var(--accent-hover);
+      }
+      form button.primary {
+        width: 100%;
       }
       button:disabled {
         opacity: 0.6;
@@ -128,8 +203,30 @@
       }
       .hint {
         margin: 16px 0 0;
-        color: var(--text-3);
+        padding: 10px 14px;
+        border-radius: 12px;
+        background: var(--field);
+        color: var(--text-2);
         font-size: 13px;
+      }
+      .spinner {
+        width: 22px;
+        height: 22px;
+        margin-bottom: 12px;
+        border: 3px solid var(--field);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation: none;
+        }
       }
       [hidden] {
         display: none !important;
@@ -138,23 +235,13 @@
   </head>
   <body>
     <main>
-      <svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true">
-        <defs>
-          <linearGradient id="m" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#0f3d27" />
-            <stop offset="1" stop-color="#1c6b45" />
-          </linearGradient>
-        </defs>
-        <rect width="1024" height="1024" rx="232" fill="url(#m)" />
-        <g transform="translate(-124 -124) scale(1.2427)">
-          <rect x="252" y="330" width="130" height="420" rx="40" fill="#3fae72" />
-          <rect x="447" y="430" width="130" height="320" rx="40" fill="#7fd4a3" />
-          <rect x="642" y="530" width="130" height="220" rx="40" fill="#d4f3e0" />
-          <path d="M707 262l26 68 68 26-68 26-26 68-26-68-68-26 68-26z" fill="#fbbf24" />
-        </g>
-      </svg>
+      <div class="brand">
+        <img src="logo.webp" alt="" />
+        <span>AI Auto Scrum<small>Intelligent suite</small></span>
+      </div>
 
       <section id="opening">
+        <div class="spinner" aria-hidden="true"></div>
         <h1>Opening your workspace…</h1>
         <p id="opening-where"></p>
       </section>
@@ -172,6 +259,7 @@
       </section>
 
       <form id="connect" hidden>
+        <p class="eyebrow">Desktop app</p>
         <h1>Connect to your team</h1>
         <p>The address your team uses for AI Auto Scrum in a browser. Your lead can tell you.</p>
         <label>
