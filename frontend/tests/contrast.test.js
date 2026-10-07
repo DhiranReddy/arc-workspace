@@ -12,10 +12,11 @@ import { expect, test } from 'vitest';
 // file: URL, so import.meta.url cannot be resolved against.
 const css = readFileSync('frontend/portal.css', 'utf8');
 
-/** Tokens from `:root` (light) or from the prefers-color-scheme block (dark). */
+/** Tokens from `:root` (light) or the explicit dark-theme override. */
 const tokens = (theme) => {
-  const start = theme === 'dark' ? css.indexOf('@media (prefers-color-scheme: dark)') : 0;
-  const end = theme === 'dark' ? css.length : css.indexOf('@media (prefers-color-scheme: dark)');
+  const darkTheme = css.indexOf(":root[data-theme='dark']");
+  const start = theme === 'dark' ? darkTheme : 0;
+  const end = theme === 'dark' ? css.length : darkTheme;
   const found = {};
   for (const [, name, value] of css.slice(start, end).matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})/gi)) {
     found[name] = value;

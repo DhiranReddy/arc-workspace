@@ -46,7 +46,7 @@ def test_a_digest_goes_on_the_mornings_asked_for_with_others_work_and_your_own()
     assert 'Ada added Dark mode' in to_grace[0]
     assert 'Still yours in the sprint:' in to_grace[0] and 'Refund webhooks' in to_grace[0]
     assert [subject for to, subject, _ in sent if to == 'ada@example.com'] == [
-        'Your week in AI Auto Scrum'
+        'Your week in Arc'
     ]  # weekly: Monday only
     assert not any('ada@example.com' in key for key in tuesday)
     asked.assert_not_called()  # the list only: no model

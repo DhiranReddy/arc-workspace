@@ -9,6 +9,8 @@ const settle = async () => {
 };
 
 let draft;
+let epics;
+const issueCreates = [];
 const calls = (method, path) =>
   globalThis.fetch.mock.calls
     .filter(([url, init]) => (init?.method || 'GET') === method && String(url) === path)
@@ -28,11 +30,16 @@ beforeEach(async () => {
     issue_type: 'feature',
     generated_by: 'Qwen2.5-7B-Instruct-4bit (local)',
   };
+  epics = [];
+  issueCreates.length = 0;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const path = String(url);
     let body = [];
     if (path === '/projects/p1/stories/draft') body = draft;
-    else if (path === '/projects/p1/issues/big/split') {
+    else if (path === '/projects/p1/epics') body = epics;
+    else if (path === '/projects/p1/issues' && init?.method === 'POST') {
+      issueCreates.push(JSON.parse(init.body));
+    } else if (path === '/projects/p1/issues/big/split') {
       body = {
         parts: [
           { title: 'Card payments', description: 'Cards first.', story_points: 5 },
@@ -117,6 +124,29 @@ test('without a model the form is left alone and says why', async () => {
 
   expect(document.querySelector('#write-note').textContent).toContain('needs a model');
   expect(form.description.value).toBe('');
+});
+
+test('a new story can be assigned to an epic', async () => {
+  epics = [
+    { id: 'e1', name: 'Payments' },
+    { id: 'e2', name: 'Accessibility' },
+  ];
+  await import('../modules/sync.js').then(({ syncProjectFromApi }) => syncProjectFromApi());
+  await settle();
+  document.querySelector('#new-issue').click();
+  await settle();
+
+  const form = document.querySelector('#modal-form');
+  form.elements.epic_id.value = 'e1';
+  form.elements.title.value = 'Prevent duplicate payment submissions';
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+
+  expect(issueCreates).toHaveLength(1);
+  expect(issueCreates[0]).toMatchObject({
+    title: 'Prevent duplicate payment submissions',
+    epic_id: 'e1',
+  });
 });
 
 test('a split adds the pieces where the original was, and removes it only if told to', async () => {

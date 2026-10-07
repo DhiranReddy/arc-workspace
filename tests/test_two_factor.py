@@ -23,7 +23,7 @@ def turned_on(client):
     }).json()
     headers = {'Authorization': f"Bearer {ada['access_token']}"}
     setup = client.post('/auth/2fa/setup', headers=headers).json()
-    assert setup['link'].startswith('otpauth://totp/AI%20Auto%20Scrum%3Aada%40example.com?')
+    assert setup['link'].startswith('otpauth://totp/Arc%3Aada%40example.com?')
     wrong = client.post('/auth/2fa/enable', headers=headers, json={'code': '000000'})
     assert wrong.status_code == 400
     # A step earlier than now, so the next code is new and not a replay.
