@@ -17,7 +17,6 @@ from zoneinfo import ZoneInfo
 
 from . import emailer
 from .calculations import holiday_weekdays
-from .dependencies import project_today
 from .models import (
     Comment,
     Issue,
@@ -272,12 +271,12 @@ def _digests(now: datetime) -> list[str]:
                 continue
             # Since the last one: a day, the weekend on a Monday, or a week.
             days = 7 if how == "weekly" else 3 if local.weekday() == 0 else 1
-            sections = _digest_sections(user, now - timedelta(days=days))
+            sections = _digest_sections(user, now - timedelta(days=days), now)
             if sections:
                 emailer.send_digest(
                     user["email"],
                     user["name"],
-                    "Your week in AI Auto Scrum"
+                    "Your week in Arc"
                     if how == "weekly"
                     else "What changed since yesterday",
                     sections,
@@ -286,12 +285,15 @@ def _digests(now: datetime) -> list[str]:
     return sent
 
 
-def _digest_sections(user: dict[str, str], since: datetime) -> list[str]:
+def _digest_sections(user: dict[str, str], since: datetime, at: datetime) -> list[str]:
     me = UUID(user["id"])
     sections = []
     for project in store.get_user_projects(me):
         happened = digest(project, user, since, summarise=False)
-        today = project_today(project)
+        # Use the scheduler tick rather than the wall clock. Besides making a
+        # delayed tick accurate, this keeps the digest's activity window and
+        # its notion of the running sprint on the same instant.
+        today = at.astimezone(ZoneInfo(project.timezone)).date()
         running = [
             sprint
             for sprint in store.get_project_sprints(project.id)

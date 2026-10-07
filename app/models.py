@@ -269,7 +269,6 @@ class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-
 def _check_timezone(name: str | None) -> None:
     if name is None:
         return
@@ -525,7 +524,6 @@ class MemberUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-
 class Member(MemberCreate):
     id: UUID = Field(default_factory=uuid4)
 
@@ -640,6 +638,9 @@ class Timer(BaseModel):
     started_at: datetime | None = None
     # Seconds already run before it, across pauses.
     banked: float = 0
+    # Kept across a failed stop so retrying cannot create a second hours log.
+    work_log_id: UUID | None = None
+    settling: bool = False
 
     def elapsed(self, now: datetime) -> float:
         return self.banked + ((now - self.started_at).total_seconds() if self.started_at else 0)

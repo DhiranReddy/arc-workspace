@@ -98,9 +98,7 @@ class MemoryStore:
 
     def _highest_issue_number(self, project_id: UUID) -> int:
         """Where the counter starts for a project that predates it."""
-        return max(
-            (issue.number for issue in self.get_project_issues_by_id(project_id)), default=0
-        )
+        return max((issue.number for issue in self.get_project_issues_by_id(project_id)), default=0)
 
     def get_project_issues_by_id(self, project_id: UUID) -> list[Issue]:
         return [issue for issue in self.issues.values() if issue.project_id == project_id]
@@ -200,9 +198,7 @@ class MemoryStore:
 
     def get_project_members(self, project: Project) -> list[Member]:
         return [
-            self.members[member_id]
-            for member_id in project.member_ids
-            if member_id in self.members
+            self.members[member_id] for member_id in project.member_ids if member_id in self.members
         ]
 
     def add_invitation(self, invitation: Invitation) -> Invitation:
@@ -325,6 +321,14 @@ class MemoryStore:
 
     def get_timer(self, user_id: UUID) -> Timer | None:
         return self.timers.get(user_id)
+
+    def get_issue_timers(self, project_id: UUID, issue_ids: list[UUID]) -> list[Timer]:
+        wanted = set(issue_ids)
+        return [
+            timer
+            for timer in self.timers.values()
+            if timer.project_id == project_id and timer.issue_id in wanted
+        ]
 
     def delete_timer(self, user_id: UUID) -> None:
         self.timers.pop(user_id, None)
@@ -484,6 +488,7 @@ class MongoStore(MemoryStore):
         "triage": ["project_id"],
         "one_on_ones": ["project_id"],
         "sessions": ["user_id"],
+        "timers": ["project_id", "issue_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -603,6 +608,14 @@ class MongoStore(MemoryStore):
     def get_timer(self, user_id: UUID) -> Timer | None:
         return self._one("timers", Timer, id=str(user_id))
 
+    def get_issue_timers(self, project_id: UUID, issue_ids: list[UUID]) -> list[Timer]:
+        return self._many(
+            "timers",
+            Timer,
+            project_id=str(project_id),
+            issue_id={"$in": [str(issue_id) for issue_id in issue_ids]},
+        )
+
     def get_one_on_one(self, meeting_id: UUID) -> OneOnOne | None:
         return self._one("one_on_ones", OneOnOne, id=str(meeting_id))
 
@@ -628,9 +641,7 @@ class MongoStore(MemoryStore):
         return self._many("epics", Epic, project_id=str(project_id))
 
     def get_member_goals(self, project_id: UUID, member_id: UUID) -> list[Goal]:
-        return self._many(
-            "goals", Goal, project_id=str(project_id), member_id=str(member_id)
-        )
+        return self._many("goals", Goal, project_id=str(project_id), member_id=str(member_id))
 
     def get_saved_reviews(self, project_id: UUID, member_id: UUID) -> list[SavedReview]:
         return self._many(
@@ -796,8 +807,7 @@ class MongoStore(MemoryStore):
 
     def delete_where(self, collection_name: str, **fields) -> None:
         query = {
-            name: str(value) if isinstance(value, UUID) else value
-            for name, value in fields.items()
+            name: str(value) if isinstance(value, UUID) else value for name, value in fields.items()
         }
         self.database[collection_name].delete_many(query)
 

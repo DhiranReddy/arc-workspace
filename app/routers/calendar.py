@@ -56,7 +56,7 @@ def feed(project) -> str:
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//AI Auto Scrum//Team calendar//EN",
+        "PRODID:-//Arc//Team calendar//EN",
         "CALSCALE:GREGORIAN",
         f"X-WR-CALNAME:{_escape(project.name)}",
         f"X-WR-TIMEZONE:{project.timezone}",

@@ -107,7 +107,7 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
         store.add_member(member)
         team.append(member.id)
     project = store.add_project(
-        Project(name="Atlas (demo)", key=key, owner_id=owner_id, member_ids=team)
+        Project(name="Northstar Studio", key=key, owner_id=owner_id, member_ids=team)
     )
 
     monday = today - timedelta(days=today.weekday())

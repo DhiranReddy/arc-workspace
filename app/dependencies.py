@@ -63,6 +63,16 @@ def require_project_sprint(
     return project, sprint
 
 
+def require_open_project_sprint(
+    project_id: UUID, sprint_id: UUID, user: dict[str, str]
+) -> tuple[Project, Sprint]:
+    """Authorize a sprint mutation before writing any related records."""
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    if sprint.closed_at:
+        raise HTTPException(status_code=409, detail="This sprint is closed and read-only")
+    return project, sprint
+
+
 def project_today(project: Project, now: datetime | None = None) -> date:
     """Today where the team works.
 

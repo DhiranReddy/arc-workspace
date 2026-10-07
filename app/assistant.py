@@ -40,7 +40,7 @@ from .planner import POINT_SCALE, hours_per_point
 from .standup import build_standup
 from .store import store
 
-SYSTEM = """You are the assistant inside AI Auto Scrum, for one team's project.
+SYSTEM = """You are the assistant inside Arc, for one team's project.
 
 Answer the question from the workspace facts given, and nothing else. Be brief
 and concrete: a few sentences, or a short list. Name stories by their key

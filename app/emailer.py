@@ -31,7 +31,7 @@ def _deliver(email: str, subject: str, body: str) -> None:
 def send_password_reset(email: str, name: str, reset_path: str) -> None:
     _deliver(
         email,
-        "Reset your AI Auto Scrum password",
+        "Reset your Arc password",
         f"Hello {name},\n\n"
         f"Open this link to choose a new password:\n{_link(reset_path)}\n\n"
         f"It stops working in an hour, and as soon as it is used.\n"
@@ -40,9 +40,9 @@ def send_password_reset(email: str, name: str, reset_path: str) -> None:
 
 
 def send_invitation(email: str, project_name: str, acceptance_path: str) -> None:
-    subject = f"You have been invited to {project_name} on AI Auto Scrum"
+    subject = f"You have been invited to {project_name} on Arc"
     body = (
-        f"You have been invited to join {project_name} on AI Auto Scrum.\n\n"
+        f"You have been invited to join {project_name} on Arc.\n\n"
         f"Open this link to join, signing in or creating an account as you go:\n"
         f"{_link(acceptance_path)}\n"
     )
@@ -56,10 +56,10 @@ def _link(path: str) -> str:
 def send_verification(email: str, name: str, verify_path: str) -> None:
     _deliver(
         email,
-        "Confirm your email for AI Auto Scrum",
+        "Confirm your email for Arc",
         f"Hello {name},\n\n"
         f"Open this link to confirm this address is yours:\n{_link(verify_path)}\n\n"
-        f"Until you do, AI Auto Scrum will not email you about work or reminders.\n"
+        f"Until you do, Arc will not email you about work or reminders.\n"
         f"It stops working in three days. If you did not sign up, ignore it.\n",
     )
 

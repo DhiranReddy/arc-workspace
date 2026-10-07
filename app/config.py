@@ -10,7 +10,7 @@ FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
 
 class Settings(BaseSettings):
-    app_name: str = "AI Auto Scrum"
+    app_name: str = "Arc"
     mongodb_url: str | None = None
     mongodb_database: str = "ai_auto_scrum"
     auth_secret: str = Field(min_length=32)
@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_username: str | None = None
     smtp_password: str | None = None
-    email_from: str = "AI Auto Scrum <no-reply@example.com>"
+    email_from: str = "Arc <no-reply@example.com>"
     # Where the app is reached, so emails can carry whole links. Paths alone without it.
     public_url: str = ""
     # The in-process job that posts standups and sends journal reminders. Off

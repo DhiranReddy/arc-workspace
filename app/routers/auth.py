@@ -237,7 +237,7 @@ def start_two_factor(user: dict[str, str] = Depends(current_user)) -> TwoFactorS
     secret = totp.new_secret()
     user["totp_pending"] = secret
     store.add_user(user)
-    link = totp.setup_link(secret, user["email"], "AI Auto Scrum")
+    link = totp.setup_link(secret, user["email"], "Arc")
     return TwoFactorSetup(secret=secret, link=link)
 
 
