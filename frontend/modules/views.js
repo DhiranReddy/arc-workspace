@@ -7,16 +7,19 @@ import {
   isOwner,
   memberStats,
   pendingInvites,
+  planningSprint,
   recentWork,
+  projectDay,
   state,
 } from './state.js';
 import { html, initials, localDay, markdown, plainText } from './format.js';
 import { setupPending, setupSteps } from './setup.js';
+import { reviewPlan } from './planning.js';
 import { SYMBOLS, TOPS } from './symbols.js';
 
 // Every export here returns an HTML string and touches nothing else.
 
-/** The design's logo; in the dark, its deep green tile with a check. */
+/** The Arc mark is self-contained and retains contrast in both colour themes. */
 const logo = () =>
   `<img class="brand-logo" src="/static/arc-mark.svg" alt="" width="32" height="32" />`;
 
@@ -24,40 +27,21 @@ const logo = () =>
 const projectMark = (size = 20) =>
   `<svg class="project-mark" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" aria-hidden="true"><path d="M5.3 8.7a7.4 7.4 0 0 1 11.9-2.2M18.7 15.3a7.4 7.4 0 0 1-11.9 2.2M7.2 17.6 4.7 18l.4-2.5M16.8 6.4l2.5-.4-.4 2.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="m12 8.2 3.3 1.9V14L12 15.8 8.7 14v-3.9L12 8.2Z" fill="currentColor"/></svg>`;
 
-/**
- * The left of the sign-in pages: what the product does, and a glimpse of it.
- * The preview is drawn here rather than shown as a screenshot, so it is sharp
- * at any size and never out of date with the product's own colours.
- */
-const authAside = () => {
-  const card = (key, title, who, extra = '') =>
-    `<div class="preview-card${extra}"><span>${key}</span><b>${title}</b><i>${who}</i></div>`;
-  return `<section class="auth-aside">
-    <a class="brand" href="/">${logo()}Arc</a>
-    <div class="auth-pitch">
-      <h1>The sprint that <em>plans itself.</em></h1>
-      <ul class="auth-points">
-        <li>${spark(14)}Stories placed on whoever actually has the hours, leave counted</li>
-        <li>${spark(14)}An assistant that knows your board, your journal and your team</li>
-        <li>${spark(14)}The standup, the retro and your quarterly review, written for you</li>
-      </ul>
-    </div>
-    <div class="auth-preview" aria-hidden="true">
-      <div class="preview-col"><p>To do</p>${card('ATL-12', 'Receipt emails', 'PN')}${card('ATL-14', 'Dispute handling', '·')}</div>
-      <div class="preview-col"><p>In progress</p>${card('ATL-9', 'Payment intents', 'SA', ' risk')}${card('ATL-10', 'Billing migration', 'MC')}</div>
-      <div class="preview-col"><p>Done</p>${card('ATL-7', 'Refund webhooks', 'AO', ' done')}</div>
-      <div class="preview-note">${icon('standup', 12)}ATL-9 has run 6 working days; stories its size take this team 2.</div>
-    </div>
-  </section>`;
-};
+const entryHeader = () =>
+  `<header class="entry-header"><a class="entry-brand" href="/">${logo()}<span>arc<span class="entry-brand-caption">Work, in perspective.</span></span></a><span class="entry-edition">${window.__TAURI__ ? 'Desktop' : 'Workspace'}</span></header>`;
+
+const entryWorkspace = () =>
+  window.__TAURI__
+    ? `<div class="entry-workspace"><span>${icon('layers', 16)}<span>${html(location.host)}</span></span><button type="button" class="entry-link" data-change-workspace>Change</button></div>`
+    : '';
 
 export const invitationTemplate = () =>
-  `<div class="auth-page">${authAside()}<section class="auth-form-side"><div class="auth-card"><p class="eyebrow">Team invitation</p><h2>Ready to join?</h2><p class="hint">Accept this invitation to open the project workspace and see the team’s sprint.</p><button class="auth-submit" id="accept-invite" type="button">Join project</button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></div></section></div>`;
+  `<div class="entry">${entryHeader()}<main class="entry-main"><section class="entry-card" aria-labelledby="entry-title"><p class="entry-kicker">Team invitation</p><h1 id="entry-title">You're invited.</h1><p class="entry-description">Join your team's workspace to see the sprint and get started.</p><button class="auth-submit" id="accept-invite" type="button">Join project</button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></section></main></div>`;
 const AUTH = {
   signin: {
     eyebrow: 'Welcome back',
-    title: 'Sign in to your sprint.',
-    hint: 'Your team has work to do. Let’s see where it stands.',
+    title: 'Welcome back.',
+    hint: 'Sign in to pick up where you left off.',
     fields: ['email', 'password'],
     submit: 'Sign in',
     other: ['New to Arc?', 'signup', 'Create an account'],
@@ -65,15 +49,15 @@ const AUTH = {
   signup: {
     eyebrow: 'Start a workspace',
     title: 'Create your account.',
-    hint: 'Set up your team rhythm in less than a minute.',
+    hint: 'Your team, your work. Start here.',
     fields: ['name', 'email', 'password'],
-    submit: 'Create workspace',
+    submit: 'Create account',
     other: ['Already have an account?', 'signin', 'Sign in'],
   },
   forgot: {
     eyebrow: 'Forgot your password',
-    title: 'Get a reset link.',
-    hint: 'We will email a link to choose a new one. It works for an hour.',
+    title: 'Reset your password.',
+    hint: 'Enter your account email and we’ll send a reset link.',
     fields: ['email'],
     submit: 'Send the link',
     other: ['Remembered it?', 'signin', 'Sign in'],
@@ -81,10 +65,10 @@ const AUTH = {
   '2fa': {
     eyebrow: 'Two-step sign-in',
     title: 'Enter your code.',
-    hint: 'The six digits your authenticator app shows for Arc -- or one of your recovery codes.',
+    hint: 'Enter the code from your authenticator app, or use a recovery code.',
     fields: ['code'],
     submit: 'Sign in',
-    other: ['Lost your phone?', 'signin', 'Use a recovery code above, or start again'],
+    other: ['Need to start again?', 'signin', 'Back to sign in'],
   },
   reset: {
     eyebrow: 'New password',
@@ -95,15 +79,15 @@ const AUTH = {
     other: ['Not what you meant?', 'signin', 'Sign in instead'],
   },
 };
+const passwordField = (mode) =>
+  `<div class="entry-field"><div class="entry-label-row"><label for="auth-password">${mode === 'reset' ? 'New password' : 'Password'}</label>${mode === 'signin' ? '<button type="button" class="entry-link" data-auth="forgot">Forgot password?</button>' : ''}</div><div class="entry-password"><input id="auth-password" name="password" type="password" required minlength="8" maxlength="200" autocomplete="${mode === 'signin' ? 'current-password' : 'new-password'}" placeholder="${mode === 'signin' ? 'Enter your password' : 'At least 8 characters'}" /><button type="button" data-password-toggle aria-label="Show password" aria-pressed="false">Show</button></div></div>`;
 const AUTH_FIELDS = {
-  name: '<label>Full name<input name="name" required placeholder="Alex Morgan" /></label>',
+  name: '<div class="entry-field"><label for="auth-name">Full name</label><input id="auth-name" name="name" autocomplete="name" required placeholder="Alex Morgan" /></div>',
   email:
-    '<label>Work email<input name="email" type="email" required autocomplete="email" placeholder="you@company.com" /></label>',
-  password:
-    '<label>Password<input name="password" type="password" required placeholder="••••••••" /></label>',
-  code: '<label>Code<input name="code" required autocomplete="one-time-code" inputmode="text" maxlength="20" placeholder="123 456" /></label>',
-  'new-password':
-    '<label>New password<input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters" /></label>',
+    '<div class="entry-field"><label for="auth-email">Work email</label><input id="auth-email" name="email" type="email" required autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@company.com" /></div>',
+  password: passwordField,
+  code: '<div class="entry-field"><label for="auth-code">Verification code</label><input id="auth-code" name="code" required autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="6-digit or recovery code" /></div>',
+  'new-password': passwordField,
 };
 export const authSubmitLabel = (mode) => (AUTH[mode] || AUTH.signin).submit;
 
@@ -113,33 +97,32 @@ const PROVIDER_NAMES = { google: 'Google', github: 'GitHub' };
  * Sign in with Google or GitHub, where this server offers them. Not Google in
  * the desktop app: Google refuses to sign anyone in inside an app's own window.
  */
-const providerButtons = (mode) => {
+export const providerButtons = (mode) => {
   if (mode !== 'signin' && mode !== 'signup') return '';
   const offered = (state.providers || []).filter(
     (name) => PROVIDER_NAMES[name] && !(name === 'google' && window.__TAURI__),
   );
   if (!offered.length) return '';
   const next = encodeURIComponent(location.pathname);
-  return `<div class="auth-providers"><span class="auth-or">or</span>${offered
+  return `<div class="auth-providers">${offered
     .map(
       (name) =>
         `<a class="auth-provider" href="/auth/oauth/${name}/start?next=${next}">Continue with ${PROVIDER_NAMES[name]}</a>`,
     )
-    .join('')}</div>`;
+    .join('')}<span class="auth-or">or use email</span></div>`;
 };
 
 export const authTemplate = (mode) => {
   const screen = AUTH[mode] || AUTH.signin;
+  const hint = mode === 'signin' && state.sessionNotice ? html(state.sessionNotice) : screen.hint;
   const [question, target, label] = screen.other;
-  return `<div class="auth-page">${authAside()}<section class="auth-form-side"><div class="auth-card"><p class="eyebrow">${screen.eyebrow}</p><h2>${screen.title}</h2><p class="hint">${screen.hint}</p><form class="auth-form" id="auth-form" data-mode="${mode}">${screen.fields
-    .map((field) => AUTH_FIELDS[field])
+  return `<div class="entry">${entryHeader()}<main class="entry-main"><section class="entry-card" aria-labelledby="entry-title">${entryWorkspace()}<p class="entry-kicker">${mode === 'signin' ? 'Your workspace awaits' : screen.eyebrow}</p><h1 id="entry-title">${screen.title}</h1><p class="entry-description">${hint}</p><div id="auth-providers">${providerButtons(mode)}</div><form class="auth-form" id="auth-form" data-mode="${mode}">${screen.fields
+    .map((field) =>
+      typeof AUTH_FIELDS[field] === 'function' ? AUTH_FIELDS[field](mode) : AUTH_FIELDS[field],
+    )
     .join(
       '',
-    )}<p class="auth-error" id="auth-error" role="status"></p><button class="auth-submit" type="submit">${screen.submit}</button></form>${
-    mode === 'signin'
-      ? '<p class="auth-forgot"><button type="button" class="link-quiet" data-auth="forgot">Forgot your password?</button></p>'
-      : ''
-  }${providerButtons(mode)}<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></div></section></div>`;
+    )}<p class="auth-error" id="auth-error" role="status" tabindex="-1"></p><button class="auth-submit" type="submit">${screen.submit}</button></form><p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></section><p class="entry-footnote">A little clarity for the work ahead.</p></main></div>`;
 };
 /**
  * Icons: Material Symbols outlines, the set the design draws with, inlined as
@@ -177,6 +160,12 @@ export const spark = (size = 13) =>
 export const icon = (name, size = 18) =>
   `<svg class="icon" viewBox="0 ${TOPS[ALIASES[name] || name] ?? -960} 960 960" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${SYMBOLS[ALIASES[name] || name] || ''}"/></svg>`;
 
+/** A lighter outline glyph so the theme control matches the top-bar icons. */
+export const themeIcon = (dark) =>
+  dark
+    ? '<svg class="theme-glyph" viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>'
+    : '<svg class="theme-glyph" viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true"><path d="M20.2 15.2A8.4 8.4 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"/></svg>';
+
 const ago = (iso) => {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
   if (minutes < 1) return 'now';
@@ -189,8 +178,49 @@ const ASK_STARTERS = [
   'Who has room this sprint?',
   'What is at risk, and why?',
   'Draft my standup.',
-  'What did the team finish this week?',
+  'Who is over capacity?',
 ];
+
+const ASK_STARTERS_BY_VIEW = {
+  work: [
+    'What is at risk, and why?',
+    'Who has room this sprint?',
+    'Who is over capacity?',
+    'Draft my standup.',
+  ],
+  backlog: [
+    'What is at risk, and why?',
+    'Who has room this sprint?',
+    'Who is over capacity?',
+    'Draft my standup.',
+  ],
+  plan: [
+    'Who has room this sprint?',
+    'Who is over capacity?',
+    'What is at risk, and why?',
+    'Draft my standup.',
+  ],
+  standup: [
+    'Draft my standup.',
+    'Who is over capacity?',
+    'What is at risk, and why?',
+    'Who has room this sprint?',
+  ],
+  analytics: [
+    'Who is over capacity?',
+    'What is at risk, and why?',
+    'Who has room this sprint?',
+    'Draft my standup.',
+  ],
+  team: [
+    'Who has room this sprint?',
+    'Who is over capacity?',
+    'What is at risk, and why?',
+    'Draft my standup.',
+  ],
+};
+
+const askStarters = () => ASK_STARTERS_BY_VIEW[state.view] || ASK_STARTERS;
 
 /** The assistant's panel: the conversation, and a box to ask in. */
 export const assistantPanel = () => {
@@ -228,12 +258,14 @@ export const assistantPanel = () => {
       </div>`;
     })
     .join('');
-  const empty = `<div class="ask-empty"><p>Ask about the sprint, the people on it, or the work behind it. Answers come from this workspace, and nothing changes until you apply it.</p><div class="ask-starters">${ASK_STARTERS.map(
-    (question) =>
-      `<button type="button" class="ask-starter" data-ask="${html(question)}">${html(question)}</button>`,
-  ).join('')}</div></div>`;
+  const empty = `<div class="ask-empty"><span class="ask-orbit">${spark(18)}</span><h2>What do you want to know?</h2><p>Arc reads this workspace before it answers. Ask about capacity, risk, progress, or your next standup.</p><div class="ask-starters">${askStarters()
+    .map(
+      (question) =>
+        `<button type="button" class="ask-starter" data-ask="${html(question)}">${html(question)}</button>`,
+    )
+    .join('')}</div></div>`;
   return `<aside class="assistant" id="assistant" aria-label="Ask AI">
-    <div class="assistant-head"><strong>${spark(15)}Ask AI</strong><button type="button" class="drawer-close" id="ask-close" aria-label="Close">✕</button></div>
+    <div class="assistant-head"><div><strong>${spark(15)}Ask Arc</strong><small>Workspace assistant</small></div><span class="assistant-head-actions">${state.askThread.length ? `<button type="button" class="assistant-new" id="ask-new" ${state.asking ? 'disabled' : ''}>New chat</button>` : ''}<button type="button" class="drawer-close" id="ask-close" aria-label="Close">✕</button></span></div>
     <div class="ask-thread" id="ask-thread">${turns || empty}</div>
     <form class="ask-form" id="ask-form">
       <textarea id="ask-text" rows="2" placeholder="Ask about this workspace…" aria-label="Your question">${html(state.askDraft)}</textarea>
@@ -274,10 +306,15 @@ const bell = () => {
  * this server can send the link. Without SMTP nobody could open one, so it
  * stays out of the way rather than asking for the impossible.
  */
-const verifyBanner = () =>
-  state.user?.confirmation_pending
-    ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
+const syncBanner = () =>
+  state.syncError
+    ? `<div class="workspace-alert" role="status"><span>${icon('sync', 18)}</span><div><b>Workspace refresh needs attention</b><p>${html(state.syncError)}</p>${state.lastSyncedAt ? `<small>Last refreshed at ${html(new Date(state.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</small>` : ''}</div><button type="button" class="button" id="sync-retry">Retry</button></div>`
     : '';
+const verifyBanner = () =>
+  syncBanner() +
+  (state.user?.confirmation_pending
+    ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
+    : '');
 /**
  * The sidebar's sections, in the order a day uses them. The journal, the
  * reviews and the team's memory are one view with three tabs, each its own
@@ -377,6 +414,9 @@ const liveCard = () =>
 /** You, as a member of this project: where your title and photo are. */
 const me = () => state.members.find((member) => member.id === state.user?.id);
 
+/** Keep the utility bar calm even when an account has a long legal name. */
+const shortAccountName = () => state.user?.name?.trim().split(/\s+/)[0] || 'Account';
+
 /** Your role on this project, as the top bar shows it under your name. */
 const roleName = () =>
   state.project?.owner_id === state.user?.id
@@ -397,7 +437,7 @@ export const appTemplate = () => {
       }`,
   ).join(
     '',
-  )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${icon(dark ? 'light_mode' : 'dark_mode', 20)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask AI" title="Ask AI">${icon('chat_bubble', 20)}</button><button class="user-chip" id="account" aria-label="Account menu"><span class="user-who"><b>${html(state.user.name)}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
+  )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" aria-label="Account menu for ${html(state.user.name)}" title="${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
 };
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
@@ -508,7 +548,7 @@ const statCards = (sprint) => {
       : 0;
   const finished = state.issues.filter((issue) => issue.status === 'done').length;
   const moving = state.issues.filter((issue) => issue.status === 'in_progress');
-  const today = localDay();
+  const today = projectDay();
   const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
   // From replaying the team's own days: shown only when there was enough history.
   const chance =
@@ -580,7 +620,7 @@ const sprintDays = (sprint) => {
   if (series.length < 2)
     return '<p class="chart-empty">Each day’s finished points appear once the sprint has working days.</p>';
   const needed = series[0].ideal_remaining / Math.max(1, series.length - 1);
-  const today = localDay();
+  const today = projectDay();
   // The first day is measured from the whole commitment, which is where the ideal starts.
   const days = series.map((point, index) => {
     const before = index ? series[index - 1].actual_remaining : series[0].ideal_remaining;
@@ -1163,7 +1203,7 @@ export const calendar = () => {
 
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const sprint = activeSprint();
-  const today = localDay();
+  const today = projectDay();
 
   const byMember = new Map(state.members.map((member) => [member.id, member]));
   const leaveOn = (date) =>
@@ -1412,7 +1452,7 @@ export const calendar = () => {
 };
 
 export const team = () => {
-  const today = localDay();
+  const today = projectDay();
   const sprint = activeSprint();
   const away = (member) => {
     const days = state.holidays
@@ -1952,7 +1992,7 @@ export const work = () => {
       ),
   );
   const coverage = sprint.commitment ? Math.round((committed / sprint.commitment) * 100) : 0;
-  const today = localDay();
+  const today = projectDay();
   const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
 
   const shown = boardColumns();
@@ -2300,6 +2340,7 @@ export const issuePanel = () => {
       <button class="drawer-close" id="close-issue" aria-label="Close">✕</button>
     </div>
     ${closed ? '<p class="closed-story-note" role="status">This story belongs to a closed sprint. Its details are read-only; you can still read and add comments.</p>' : ''}
+    ${state.issueEdit?.id === issue.id && state.issueEdit.conflict ? `<section class="story-conflict-note" role="status"><b>Your draft is safe.</b><p>A teammate changed this story. Review their saved version, then choose which edits to keep.</p><details><summary>Latest saved version</summary><dl><dt>Title</dt><dd>${html(issue.title)}</dd><dt>Description</dt><dd>${html(issue.description || 'No description')}</dd><dt>Points</dt><dd>${issue.points}</dd><dt>Owner</dt><dd>${html(state.members.find((member) => member.id === issue.assignee)?.name || 'Unassigned')}</dd><dt>Priority</dt><dd>${html(issue.priority || 'medium')}</dd></dl></details>${closed ? '' : '<div><button type="button" class="button" id="issue-use-latest">Use latest version</button><button type="button" class="button dark" id="issue-keep-draft">Keep my edits</button></div>'}</section>` : ''}
     <fieldset class="story-fields"${closed ? ' disabled' : ''}><legend class="sr-only">Story details</legend>
     ${issue.risk ? `<p class="risk-note">${icon('standup', 14)}<span><b>Running long.</b> ${html(issue.risk)}</span></p>` : ''}
     <label class="drawer-title">Title<input id="issue-title" value="${html(issue.title)}" /></label>
@@ -2470,7 +2511,7 @@ export const burndownChart = () => {
   const flag = last
     ? `<span class="today-flag" style="left:${(x(from) / width) * 100}%;top:${(y(last.actual_remaining) / height) * 100}%">${last.actual_remaining} pts left</span>`
     : '';
-  const today = localDay();
+  const today = projectDay();
   const dayNames = `<p class="burndown-days">${series
     .map((point, index) => {
       const date = new Date(`${point.day}T00:00:00`).toLocaleDateString(undefined, {
@@ -2578,17 +2619,20 @@ export const insightPanel = () => {
  * they show the capacity each person actually has once their leave is removed.
  */
 export const plan = () => {
-  const proposal = state.plan;
-  const sprint = activeSprint();
+  const sprint = planningSprint();
+  const proposal = state.plan?.sprint_id === sprint.id ? reviewPlan(state.plan) : null;
+  if (proposal && !proposal.revision)
+    proposal.staleReason ||= 'Refresh this saved draft before assigning work.';
   if (sprint.closed_at)
     return `${head('Plan Sprint', 'Plan sprint', 'This sprint is closed. Create the next sprint to plan new work.', `<button class="button dark" id="new-sprint">${icon('add', 18)}Create next sprint</button>`)}<p class="chart-empty">Closed sprint records are read-only.</p>`;
-  const action = state.planning
-    ? `<button class="button dark" disabled>${icon('autorenew', 18)}Planning…</button>`
-    : `<div class="page-actions">${
-        proposal
-          ? `<button class="button" id="discard-plan">${icon('close', 18)}Discard draft</button><button class="button" id="make-plan">${icon('refresh', 18)}Re-plan</button>`
-          : `<button class="button" id="rebalance" title="Put owned, unfinished work back in the pot and share it out around current leave">${icon('balance', 18)}Rebalance</button><button class="button dark" id="make-plan">${icon('rocket_launch', 18)}Plan this sprint</button>`
-      }</div>`;
+  const action =
+    state.planning || state.applyingPlan
+      ? `<button class="button dark" disabled>${icon('autorenew', 18)}${state.applyingPlan ? 'Assigning…' : 'Planning…'}</button>`
+      : `<div class="page-actions">${
+          proposal
+            ? `<button class="button" id="discard-plan">${icon('close', 18)}Discard draft</button><button class="button" id="make-plan">${icon('refresh', 18)}Re-plan</button>`
+            : `<button class="button" id="rebalance" title="Put owned, unfinished work back in the pot and share it out around current leave">${icon('balance', 18)}Rebalance</button><button class="button dark" id="make-plan">${icon('rocket_launch', 18)}Plan this sprint</button>`
+        }</div>`;
   const step = !proposal ? 1 : proposal.assignments.length ? 3 : 2;
   const steps = `<ol class="plan-steps">${[
     'Capacity &amp; leave assessment',
@@ -2601,11 +2645,20 @@ export const plan = () => {
         `<li class="${index + 1 < step ? 'done' : index + 1 === step ? 'active' : ''}"><i>${index + 1 < step ? icon('check', 16) : index + 1}</i><span><small>${index + 1 === step ? 'Active phase' : `Step ${index + 1}`}</small>${label}</span></li>`,
     )
     .join('')}</ol>`;
+  const picker = `<label class="plan-sprint-picker"><span class="sr-only">Sprint to plan</span><select id="planning-sprint" aria-label="Sprint to plan" ${state.applyingPlan ? 'disabled' : ''}>${state.sprints
+    .filter((item) => !item.closed_at)
+    .map(
+      (item) =>
+        `<option value="${item.id}"${item.id === sprint.id ? ' selected' : ''}>${html(item.name)} · ${html(item.status || 'Open')}</option>`,
+    )
+    .join(
+      '',
+    )}</select></label><label class="planning-backlog"><input type="checkbox" id="planning-backlog" ${state.planningIncludeBacklog ? 'checked' : ''} ${state.applyingPlan || state.planning ? 'disabled' : ''} /> Include backlog</label>`;
   const intro = head(
     state.sprints.length ? `Plan ${html(sprint.name)}` : 'Plan sprint',
     'Assign the work',
     'Estimates and owners proposed from each teammate’s real availability, leave taken out. Nothing is saved until you accept.',
-    action,
+    `${picker}${action}`,
     { eyebrow: 'Planning engine · Candidate sprint scoping' },
   );
   if (!state.sprints.length) {
@@ -2613,12 +2666,13 @@ export const plan = () => {
   }
   const available = proposal
     ? proposal.workload.reduce((sum, row) => sum + Number(row.available_hours || 0), 0)
-    : state.members.reduce((sum, member) => sum + memberStats(member).available, 0);
+    : sprint.id === activeSprint().id
+      ? state.members.reduce((sum, member) => sum + memberStats(member).available, 0)
+      : null;
   const leaveDays = proposal
     ? proposal.workload.reduce((sum, row) => sum + (row.holiday_days || 0), 0)
     : 0;
-  const chance = state.summary?.finish_chance?.probability;
-  const cards = `<div class="stat-cards">${[
+  const cards = `<div class="stat-cards" id="plan-metrics">${[
     statCard({
       title: 'Target commitment',
       value: sprint.commitment || 0,
@@ -2638,15 +2692,20 @@ export const plan = () => {
     }),
     statCard({
       title: 'Net squad bandwidth',
-      value: Math.round(available),
+      value: available === null ? '—' : Math.round(available),
       unit: 'hrs',
-      note: `${icon('event_busy', 16)}${leaveDays ? `After ${leaveDays} days of leave` : 'With booked leave taken out'}`,
+      note:
+        available === null
+          ? 'Calculated when you preview this sprint'
+          : `${icon('event_busy', 16)}${leaveDays ? `After ${leaveDays} days of leave` : 'With booked leave taken out'}`,
     }),
     statCard({
-      title: 'Confidence score',
-      value: chance != null ? `${chance}%` : proposal ? `${proposal.headroom_percent}%` : '—',
-      unit: chance != null ? 'on time' : proposal ? 'headroom' : '',
-      note: `${icon('psychology', 16)}${chance != null ? 'Replayed from the team’s own days' : 'Each person’s time left free'}`,
+      title: 'Reserve target',
+      value: proposal ? `${proposal.headroom_percent}%` : '—',
+      unit: proposal ? 'buffer' : '',
+      note: proposal
+        ? `${icon('shield', 16)}${proposal.headroomKept ? 'Buffer remains intact' : 'This draft uses reserved time'}`
+        : 'Room for the unexpected',
     }),
   ].join('')}</div>`;
   if (!proposal) {
@@ -2670,6 +2729,20 @@ export const plan = () => {
   }
 
   const all = allStories();
+  const changed = [...proposal.assignments, ...proposal.unplanned].some((row) => {
+    const story = all.find((item) => item.id === row.issue_id);
+    return story && row.expected_version != null && story.version !== row.expected_version;
+  });
+  if (changed) proposal.staleReason ||= 'A story changed since this preview was made.';
+  const snapshot = proposal.sprintSnapshot;
+  if (
+    snapshot &&
+    (snapshot.start !== sprint.start ||
+      snapshot.end !== sprint.end ||
+      snapshot.commitment !== sprint.commitment)
+  ) {
+    proposal.staleReason ||= 'This sprint changed since the preview was made.';
+  }
   const rows = proposal.assignments
     .map((row) => {
       const story = all.find((item) => item.id === row.issue_id);
@@ -2681,12 +2754,14 @@ export const plan = () => {
           <p class="title">${html(row.title)}</p>
           <p class="why">${html(row.reason)}</p>
         </div>
-        <label class="plan-owner">${icon('person', 18)}<select data-field="assignee" aria-label="Assignee for ${html(row.title)}">${options(row.assignee_id)}</select></label>
-        <label class="plan-points"><input type="number" min="0" step="1" value="${row.story_points}" data-field="points" aria-label="Story points for ${html(row.title)}" /><small>pts</small></label>
+        <label class="plan-owner">${icon('person', 18)}<select id="plan-owner-${row.issue_id}" data-field="assignee" aria-label="Assignee for ${html(row.title)}" ${state.applyingPlan ? 'disabled' : ''}>${options(row.assignee_id)}</select></label>
+        <label class="plan-points"><input id="plan-points-${row.issue_id}" type="number" min="0" step="1" value="${row.story_points ?? ''}" data-field="points" aria-label="Story points for ${html(row.title)}" ${state.applyingPlan ? 'disabled' : ''} /><small>pts</small></label>
       </div>`;
     })
     .join('');
-  const planned = proposal.assignments.reduce((sum, row) => sum + Number(row.story_points || 0), 0);
+  const planned = proposal.workload.length
+    ? proposal.workload.reduce((sum, row) => sum + Number(row.assigned_points || 0), 0)
+    : proposal.assignments.reduce((sum, row) => sum + Number(row.story_points || 0), 0);
   const fill = sprint.commitment ? Math.round((planned / sprint.commitment) * 100) : 0;
 
   const unplanned = proposal.unplanned.length
@@ -2725,7 +2800,7 @@ export const plan = () => {
           <div class="plan-summary">
             <span>${spark(13)}Estimated by <strong>${proposal.generated_by === 'rules' ? 'capacity rules' : html(proposal.generated_by)}</strong></span>
             <span>This team averages <strong>${proposal.hours_per_point}h</strong> a point</span>
-            <span><strong>${proposal.headroom_percent}%</strong> of each person’s time left free</span>
+            <span><strong>${proposal.headroom_percent}%</strong> buffer target · ${proposal.headroomKept ? 'kept' : 'reduced by this draft'}</span>
             ${proposal.rebalance ? '<span><strong>Rebalanced</strong>: owned work may change hands</span>' : ''}
           </div>
           ${proposal.assignments.length ? `<div class="plan-table">${rows}</div>` : ''}
@@ -2738,8 +2813,8 @@ export const plan = () => {
           <div class="plan-load">${load}</div>
           <p class="plan-legend"><b class="key-planned"></b> total load <b class="key-existing"></b> already theirs before this plan</p>
         </section>
-        <section class="card">
-          <div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>Risk &amp; dependency guard</h2></div><span class="tag ${proposal.unplanned.length || proposal.workload.some((row) => row.over_capacity) ? 'watch' : 'mint'}">${proposal.unplanned.length || proposal.workload.some((row) => row.over_capacity) ? 'Check' : 'Pass'}</span></div>
+        <section class="card" id="plan-guard">
+          <div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>Review before assigning</h2></div><span class="tag ${proposal.unplanned.length || proposal.workload.some((row) => row.over_capacity) ? 'watch' : 'mint'}">${proposal.unplanned.length || proposal.workload.some((row) => row.over_capacity) ? 'Check' : 'Pass'}</span></div>
           <ul class="guard-list">
             <li>${icon(proposal.workload.some((row) => row.over_capacity) ? 'warning' : 'check_circle', 20)}<p>${
               proposal.workload.some((row) => row.over_capacity)
@@ -2747,7 +2822,9 @@ export const plan = () => {
                     .filter((row) => row.over_capacity)
                     .map((row) => html(row.member_name))
                     .join(', ')} would be over their hours.`
-                : 'Everyone stays within their hours, headroom kept.'
+                : proposal.headroomKept
+                  ? 'Everyone stays within their hours, buffer kept.'
+                  : 'Within available hours, but the buffer has been reduced.'
             }</p></li>
             ${proposal.workload
               .filter((row) => row.holiday_days)
@@ -2758,13 +2835,16 @@ export const plan = () => {
               .join('')}
           </ul>
           ${unplanned}
+          ${proposal.staleReason ? `<p class="plan-stale" role="alert">${html(proposal.staleReason)} Re-plan to review current work and availability.</p>` : ''}
+          ${proposal.invalid ? '<p class="plan-stale" role="alert">Choose an owner and a whole-number estimate for every story.</p>' : ''}
+          ${proposal.needsOverride ? `<label class="plan-override"><input type="checkbox" id="plan-overload-override" ${proposal.allowOverCapacity ? 'checked' : ''} /> <span>Accept work beyond available hours<small>This intentionally overloads a teammate. Reduce estimates or change owners to avoid it.</small></span></label>` : ''}
           <div class="plan-actions">
             ${
               // Accepting has to write something: an owner, or -- on a rebalance --
               // a story taken off someone it no longer fits. A plan that placed
               // nothing offered "Accept" anyway, and reported "0 stories assigned".
               proposal.assignments.length || (proposal.rebalance && proposal.unplanned.length)
-                ? `<button class="button dark wide" id="apply-plan">${icon('rocket_launch', 18)}Accept and assign</button><span class="spacer">Nothing is written until you accept.</span>`
+                ? `<button class="button dark wide" id="apply-plan" ${state.planning || state.applyingPlan || proposal.staleReason || proposal.invalid || (proposal.needsOverride && !proposal.allowOverCapacity) ? 'disabled' : ''}>${icon('rocket_launch', 18)}${state.applyingPlan ? 'Assigning…' : 'Accept and assign'}</button><span class="spacer">Stories and availability are checked again when you accept.</span>`
                 : '<span class="spacer">Nothing here to accept. Make room, or split what does not fit, and plan again.</span>'
             }
           </div>
@@ -2860,7 +2940,7 @@ const shortDate = (day) =>
  * server's sprint dates and forecast; nothing is worked out here.
  */
 const epicTimeline = () => {
-  const today = localDay();
+  const today = projectDay();
   const rows = state.epics
     .map((epic) => {
       const sprints = epic.sprints || [];
@@ -3365,7 +3445,7 @@ const journalStreak = (today) => {
 };
 
 const journal = (tabs) => {
-  const today = localDay();
+  const today = projectDay();
   const missing = unwrittenDays();
   const suggestions = journalSuggestions();
   const days = [];
@@ -3462,11 +3542,11 @@ const journal = (tabs) => {
       <section class="card journal-panel">
         <div class="card-head"><div class="card-title"><i class="tile soft">${icon('edit_note', 20)}</i><h2>Quick work entry</h2></div><span class="tag">Markdown supported</span></div>
         <form id="journal-form" class="journal-form">
-          <textarea id="journal-text" rows="4" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR"></textarea>
+          <textarea id="journal-text" rows="4" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR">${html(state.journalDraft)}</textarea>
           <div class="journal-row">
             <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Share to team standup <small>(untick for 1-on-1 only)</small></label>
             <label class="journal-day-field"><span class="sr-only">Day</span><input type="date" id="journal-day" value="${state.journalDay || today}" max="${today}" required /></label>
-            <button class="button dark small" type="submit">${icon('send', 16)}Post entry</button>
+            <button class="button dark small" type="submit" ${state.journalSaving ? 'disabled' : ''}>${icon('send', 16)}${state.journalSaving ? 'Saving…' : 'Post entry'}</button>
           </div>
         </form>
       </section>
@@ -3547,7 +3627,7 @@ const halfGauge = (share, label, parts = null) => {
 const meetingTime = (iso) => {
   const at = new Date(iso);
   const day = localDay(at);
-  const today = localDay();
+  const today = projectDay();
   const tomorrow = localDay(new Date(Date.now() + 86400000));
   const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return `${day === today ? 'Today' : day === tomorrow ? 'Tomorrow' : at.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
@@ -4068,7 +4148,7 @@ const slackText = (text) =>
 
 /** The working morning `step` days from `day` within the sprint, up to today. */
 export const standupStep = (day, step, sprint) => {
-  const today = localDay();
+  const today = projectDay();
   const date = new Date(`${day}T12:00:00`);
   for (let tries = 0; tries < 14; tries += 1) {
     date.setDate(date.getDate() + step);
@@ -4083,6 +4163,7 @@ export const standup = () => {
   const report = state.standup;
   const sprint = activeSprint();
   const todayName = new Date().toLocaleDateString(undefined, {
+    timeZone: state.project?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     weekday: 'long',
     day: 'numeric',
     month: 'short',
@@ -4098,8 +4179,14 @@ export const standup = () => {
     return `${intro('Reading the board…')}<div class="skeleton chart-skeleton"></div>`;
   }
   const slack = state.integrations?.slack_connected;
+  const slackAction = (label, id = '') =>
+    !isLead()
+      ? ''
+      : slack
+        ? `<button type="button" class="button dark" ${id ? `id="${id}"` : 'data-slack-post'}>${icon('send', 16)}${label}</button>`
+        : `<button type="button" class="button dark" data-view="settings">${icon('forum', 16)}Connect Slack</button>`;
   // Whether there is an earlier working morning in the sprint to step back to.
-  const shown = state.standupDay || localDay();
+  const shown = state.standupDay || projectDay();
   const earlier = standupStep(shown, -1, sprint);
   const people = report.people;
   const active = people.filter((row) => !row.quiet).length;
@@ -4157,7 +4244,7 @@ export const standup = () => {
 
   return `${intro(
     `Facts read off the board, pull requests and work journals, since ${html(report.since)}. ${report.days_left} working ${report.days_left === 1 ? 'day' : 'days'} and ${report.points_left} points left in ${html(sprint.name)}.`,
-    `<span class="day-nav">${icon('calendar_today', 18)}<b>${state.standupDay ? html(shortDay(state.standupDay)) : `Today: ${html(todayName)}`}</b><button type="button" class="icon-button" id="standup-prev" aria-label="The morning before"${earlier ? '' : ' disabled'}>${icon('chevron_left', 18)}</button><button type="button" class="icon-button" id="standup-next" aria-label="The morning after"${state.standupDay ? '' : ' disabled'}>${icon('chevron_right', 18)}</button></span><button type="button" class="button" data-scroll="slack-preview">${icon('visibility', 18)}Preview Slack</button>${slack ? `<button type="button" class="button dark" id="slack-post">${icon('send', 18)}Broadcast to Slack</button>` : `<button type="button" class="button dark" data-view="settings">${icon('forum', 18)}Connect Slack</button>`}`,
+    `<span class="day-nav">${icon('calendar_today', 18)}<b>${state.standupDay ? html(shortDay(state.standupDay)) : `Today: ${html(todayName)}`}</b><button type="button" class="icon-button" id="standup-prev" aria-label="The morning before"${earlier ? '' : ' disabled'}>${icon('chevron_left', 18)}</button><button type="button" class="icon-button" id="standup-next" aria-label="The morning after"${state.standupDay ? '' : ' disabled'}>${icon('chevron_right', 18)}</button></span><button type="button" class="button" data-scroll="slack-preview">${icon('visibility', 18)}Preview Slack</button>${slackAction('Broadcast to Slack', 'slack-post')}`,
   )}
   <div class="stat-cards">${[
     statCard({
@@ -4212,7 +4299,7 @@ export const standup = () => {
               ? slackText(state.slackPreview.text)
               : '<p class="preview-meta">Nothing to post: no sprint is running today.</p>'
         }</div>
-        <div class="brief-actions">${slack ? `<button type="button" class="button dark" data-slack-post>${icon('send', 16)}Send now to Slack</button>` : `<button type="button" class="button dark" data-view="settings">${icon('forum', 16)}Connect Slack</button>`}</div>
+        <div class="brief-actions">${slackAction('Send now to Slack') || '<span class="subhead">Slack delivery is managed by your project lead.</span>'}</div>
       </section>
       <section class="card">
         <div class="card-head"><div class="card-title"><i class="tile mint">${icon('psychology', 20)}</i><div><h2>Standup intelligence</h2><p>From the board’s own numbers</p></div></div></div>
@@ -4233,10 +4320,10 @@ export const standup = () => {
         <div class="card-head"><div class="card-title"><i class="tile soft">${icon('edit_note', 20)}</i><h2>Add my standup update</h2></div><small class="muted-note">${html(state.user?.name || '')}</small></div>
         <form id="journal-form" class="journal-form">
           <label class="field-label" for="journal-text">Quick note or journal reflection</label>
-          <textarea id="journal-text" rows="3" placeholder="e.g. Wrapped up the review early, starting the sharding spike"></textarea>
-          <input type="hidden" id="journal-day" value="${localDay()}" />
-          <label class="journal-share"><input type="checkbox" id="journal-shared" checked /> Include in the team’s standup</label>
-          <button class="button dark wide" type="submit">${icon('add_task', 18)}Submit entry</button>
+          <textarea id="journal-text" rows="3" placeholder="e.g. Wrapped up the review early, starting the sharding spike">${html(state.journalDraft)}</textarea>
+          <input type="hidden" id="journal-day" value="${state.journalDay || projectDay()}" />
+          <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Include in the team’s standup</label>
+          <button class="button dark wide" type="submit" ${state.journalSaving ? 'disabled' : ''}>${icon('add_task', 18)}${state.journalSaving ? 'Saving…' : 'Submit entry'}</button>
         </form>
       </section>
     </div>

@@ -7,7 +7,21 @@
  * every day in most of the world: the calendar marked the wrong "today", and a
  * sprint could read as finished in the evening before it had.
  */
-export const localDay = (at = new Date()) => {
+export const localDay = (at = new Date(), timeZone = '') => {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(at);
+      const value = (type) => parts.find((part) => part.type === type).value;
+      return `${value('year')}-${value('month')}-${value('day')}`;
+    } catch {
+      /* A legacy workspace may have an invalid timezone. */
+    }
+  }
   const shifted = new Date(at.getTime() - at.getTimezoneOffset() * 60000);
   return shifted.toISOString().slice(0, 10);
 };

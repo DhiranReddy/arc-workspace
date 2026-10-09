@@ -7,7 +7,7 @@
  */
 import { beforeEach, expect, test, vi } from 'vitest';
 
-import { activeSprint, sprintStatus, state } from '../modules/state.js';
+import { activeSprint, projectDay, sprintStatus, state } from '../modules/state.js';
 
 const sprint = (name, start, end) => ({ id: name, name, start, end, commitment: 20 });
 
@@ -15,6 +15,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-09-06T12:00:00Z'));
   state.sprints = [];
+  state.project = null;
 });
 
 test('status comes from the dates, not from creation order', () => {
@@ -79,4 +80,14 @@ test('a workspace where every sprint is closed still shows the latest', () => {
     { ...sprint('Sprint 05', '2026-08-03', '2026-08-14'), closed_at: 'x' },
   ];
   expect(activeSprint().name).toBe('Sprint 05');
+});
+
+test('sprint dates use the project day across midnight boundaries', () => {
+  vi.setSystemTime(new Date('2026-09-06T22:00:00Z'));
+  state.project = { timezone: 'Asia/Kolkata' };
+  expect(projectDay()).toBe('2026-09-07');
+  expect(sprintStatus('2026-09-07', '2026-09-18')).toBe('Current');
+  state.project = { timezone: 'America/Los_Angeles' };
+  expect(projectDay()).toBe('2026-09-06');
+  expect(sprintStatus('2026-09-07', '2026-09-18')).toBe('Planned');
 });

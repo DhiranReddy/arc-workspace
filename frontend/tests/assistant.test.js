@@ -81,6 +81,19 @@ test('a starter question is asked, and the answer comes back marked as the AI’
   expect(answer.textContent).toContain('Qwen2.5-7B-Instruct-4bit (local)');
 });
 
+test('a settled conversation can be cleared for a fresh question', async () => {
+  document.querySelector('[data-ask="Who has room this sprint?"]').click();
+  await settle();
+
+  expect(document.querySelector('#ask-new')).not.toBeNull();
+  document.querySelector('#ask-new').click();
+  await settle();
+
+  expect(document.querySelector('.ask-empty')).not.toBeNull();
+  expect(document.querySelector('.ask-turn')).toBeNull();
+  expect(document.activeElement.id).toBe('ask-text');
+});
+
 test('a follow-up carries the conversation so far', async () => {
   const box = document.querySelector('#ask-text');
   box.value = 'Who has room?';

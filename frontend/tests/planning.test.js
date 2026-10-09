@@ -18,6 +18,7 @@ const planRequests = () =>
     .map(([path]) => String(path).split('/plan')[1]);
 
 const emptyPlan = {
+  revision: 'a'.repeat(64),
   sprint_id: 's1',
   headroom_percent: 15,
   generated_by: 'rules',
@@ -145,7 +146,7 @@ test('accepting a rebalance takes what did not fit off its owner', async () => {
   await settle();
 
   const [, init] = globalThis.fetch.mock.calls.find(([path]) => String(path).endsWith('/apply'));
-  expect(JSON.parse(init.body)).toEqual([
+  expect(JSON.parse(init.body).assignments).toEqual([
     { issue_id: 'i1', story_points: 5, assignee_id: 'u1' },
     { issue_id: 'i2', assignee_id: null },
   ]);

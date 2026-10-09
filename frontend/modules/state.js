@@ -1,5 +1,5 @@
 import { localDay } from './format.js';
-import { storage } from './storage.js';
+import { persistKeys, persistRaw, rawStorage, storage } from './storage.js';
 
 /** How many backlog stories the workspace reads at a time. */
 export const BACKLOG_PAGE = 100;
@@ -12,7 +12,7 @@ const emailedToken = (path) =>
 // derived from it. Views read this; only actions and sync write to it.
 export const state = {
   user: storage('user', null),
-  token: localStorage.getItem('aas_token') || '',
+  token: rawStorage('token'),
   project: storage('project', null),
   projects: storage('projects', []),
   members: storage('members', []),
@@ -67,6 +67,9 @@ export const state = {
   standup: storage('standup', null),
   forecast: storage('forecast', null),
   plan: storage('plan', null),
+  planningSprintId: storage('planningSprintId', ''),
+  planningIncludeBacklog: storage('planningIncludeBacklog', false),
+  applyingPlan: false,
   memories: storage('memories', []),
   journal: storage('journal', []),
   activities: storage('activities', []),
@@ -136,6 +139,9 @@ export const state = {
   // The day being written up, kept while several things are added for it.
   journalDay: '',
   journalShared: true,
+  journalDraft: '',
+  journalSaving: false,
+  sessionNotice: '',
   review: null,
   reviewPeriod: '',
   reviewMember: '',
@@ -159,6 +165,10 @@ export const state = {
   // False until the first sync of this session finishes. Distinguishes "no data
   // yet" from "genuinely empty", which is what decides skeleton vs empty state.
   hydrated: false,
+  workspaceEpoch: 0,
+  syncError: '',
+  lastSyncedAt: null,
+  issueEdit: null,
   inviteId: location.pathname.match(/^\/invitations\/([^/]+)\/accept$/)?.[1] || '',
   // From the links in emails: a password reset, and confirming an address.
   resetToken: emailedToken('/reset-password'),
@@ -170,7 +180,7 @@ export const state = {
 };
 export const colors = ['red', 'gold', 'blue', 'green'];
 export const persist = () => {
-  [
+  persistKeys(state, [
     'user',
     'project',
     'projects',
@@ -190,6 +200,8 @@ export const persist = () => {
     'standup',
     'forecast',
     'plan',
+    'planningSprintId',
+    'planningIncludeBacklog',
     'memories',
     'journal',
     'epics',
@@ -199,10 +211,116 @@ export const persist = () => {
     'setupDismissed',
     'month',
     'activities',
-  ].forEach((key) => localStorage.setItem(`aas_${key}`, JSON.stringify(state[key])));
-  if (state.token) localStorage.setItem('aas_token', state.token);
-  else localStorage.removeItem('aas_token');
+  ]);
+  persistRaw('token', state.token);
 };
+/** Invalidate old requests and remove every project-specific view and draft. */
+export const resetWorkspace = () => {
+  state.workspaceEpoch += 1;
+  for (const key of [
+    'members',
+    'sprints',
+    'holidays',
+    'invites',
+    'issues',
+    'backlog',
+    'recentlyFinished',
+    'found',
+    'memories',
+    'journal',
+    'activities',
+    'epics',
+    'oneOnOnes',
+    'triage',
+    'goals',
+    'savedReviews',
+    'memoryThread',
+    'askThread',
+    'dismissedSuggestions',
+  ])
+    state[key] = [];
+  for (const key of [
+    'history',
+    'summary',
+    'narrative',
+    'standup',
+    'forecast',
+    'plan',
+    'fromNotes',
+    'update',
+    'tidy',
+    'feed',
+    'timer',
+    'columnsDraft',
+    'openIssue',
+    'comments',
+    'split',
+    'retro',
+    'threadSummary',
+    'digest',
+    'review',
+    'integrations',
+    'githubSetup',
+    'importPreview',
+    'memoryProposals',
+    'editingDescription',
+    'issueEdit',
+    'lastSyncedAt',
+  ])
+    state[key] = null;
+  for (const key of [
+    'askDraft',
+    'commentDraft',
+    'reviewPeriod',
+    'reviewMember',
+    'memoryPending',
+    'journalDraft',
+    'planningSprintId',
+    'journalDay',
+    'importCsv',
+    'issueQuery',
+    'syncError',
+  ])
+    state[key] = '';
+  for (const key of [
+    'asking',
+    'askOpen',
+    'reviewing',
+    'planning',
+    'memoryExtracting',
+    'hydrated',
+    'journalSaving',
+    'applyingPlan',
+    'planningIncludeBacklog',
+    'setupDismissed',
+  ])
+    state[key] = false;
+  state.ai = undefined;
+  state.slackPreview = undefined;
+  state.standupDay = null;
+  state.backlogTotal = 0;
+  state.backlogLimit = BACKLOG_PAGE;
+  state.backlogPage = 0;
+  state.issueAssignee = state.issueEpic = state.issueLabel = 'all';
+  state.pendingDeletes = new Set();
+  state.sessionClock = { startedAt: null, elapsed: 0 };
+  state.view = 'overview';
+};
+export const clearSession = (notice = '') => {
+  resetWorkspace();
+  state.user = null;
+  state.token = '';
+  state.project = null;
+  state.projects = [];
+  state.sessions = undefined;
+  state.inbox = { unread: 0, items: [] };
+  state.inboxOpen = false;
+  state.twoFactor = '';
+  state.sessionNotice = notice;
+  persist();
+};
+/** The date where this team works, matching backend sprint and standup reads. */
+export const projectDay = (at = new Date()) => localDay(at, state.project?.timezone);
 /** The project owner: the one who hands out roles and can hand the project over. */
 export const isOwner = () => Boolean(state.user && state.project?.owner_id === state.user.id);
 /** A lead manages the team: settings, invitations, and anyone's review. */
@@ -224,7 +342,7 @@ export const pendingInvites = () =>
 /** Where a sprint sits relative to today. */
 export const sprintStatus = (start, end, closedAt = null) => {
   if (closedAt) return 'Closed';
-  const today = localDay();
+  const today = projectDay();
   if (end && end < today) return 'Complete';
   if (start && start > today) return 'Planned';
   return 'Current';
@@ -255,6 +373,9 @@ export const activeSprint = () => {
     }
   );
 };
+export const planningSprint = () =>
+  state.sprints.find((sprint) => sprint.id === state.planningSprintId && !sprint.closed_at) ||
+  activeSprint();
 
 /** One sprint's row of the server's history: stories, done stories, points delivered. */
 export const historyFor = (sprintId) =>

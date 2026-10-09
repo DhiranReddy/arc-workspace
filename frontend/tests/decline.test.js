@@ -6,7 +6,7 @@ beforeEach(() => {
   document.body.innerHTML = '';
   vi.spyOn(globalThis, 'fetch').mockResolvedValue({
     ok: false,
-    status: 401,
+    status: 503,
     json: async () => ({}),
   });
 });

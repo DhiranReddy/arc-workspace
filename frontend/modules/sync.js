@@ -1,4 +1,14 @@
-import { activeSprint, colors, isLead, persist, sprintStatus, state } from './state.js';
+import {
+  activeSprint,
+  clearSession,
+  colors,
+  isLead,
+  persist,
+  projectDay,
+  resetWorkspace,
+  sprintStatus,
+  state,
+} from './state.js';
 import { localDay } from './format.js';
 
 // Hydration from the API. Announces itself with an event rather than calling
@@ -47,8 +57,9 @@ export const toIssue = (issue) => ({
 let narrativeRead = 0;
 const readNarrative = async (get, path, stillHere) => {
   const mine = (narrativeRead += 1);
-  const narrative = await get(`${path}/narrative`).catch(() => null);
+  const narrative = await get(`${path}/narrative`).catch(() => undefined);
   if (mine !== narrativeRead || !stillHere()) return;
+  if (narrative === undefined) return;
   state.narrative = narrative;
   persist();
   announce();
@@ -69,6 +80,8 @@ export const syncProjectFromApi = async () => {
   // must not cost a full repaint at the start and end of every sync.
   document.body.classList.add('syncing');
   const projectId = state.project.id;
+  const token = state.token;
+  const epoch = state.workspaceEpoch;
   const base = `/projects/${projectId}`;
   const headers = { Authorization: `Bearer ${state.token}` };
   // Switched to another project while this was out -- from the picker, or by
@@ -76,23 +89,59 @@ export const syncProjectFromApi = async () => {
   // and applying them put one team's board under another team's name.
   let moved = false;
   const stillHere = () => {
-    moved = moved || state.project?.id !== projectId;
+    moved =
+      moved ||
+      state.project?.id !== projectId ||
+      state.token !== token ||
+      state.workspaceEpoch !== epoch;
     return !moved;
   };
-  const get = async (path) => {
-    const response = await fetch(`${base}${path}`, { headers });
-    return response.ok ? response.json() : null;
+  const failures = [];
+  const request = async (path, paged = false) => {
+    try {
+      const response = await fetch(`${base}${path}`, { headers });
+      if (!response.ok) {
+        failures.push({ path, status: response.status });
+        return undefined;
+      }
+      const rows = await response.json();
+      if (!paged) return rows;
+      const total = Number(response.headers?.get?.('X-Total-Count'));
+      return { rows, total: Number.isFinite(total) && total > 0 ? total : rows.length };
+    } catch {
+      failures.push({ path, status: 0 });
+      return undefined;
+    }
   };
+  const get = (path) => request(path);
   const page = async (path) => {
-    const response = await fetch(`${base}${path}`, { headers });
-    if (!response.ok) return null;
-    const rows = await response.json();
-    const total = Number(response.headers?.get?.('X-Total-Count'));
-    return { rows, total: Number.isFinite(total) && total > 0 ? total : rows.length };
+    return request(path, true);
+  };
+  const lostAccess = () => {
+    if (failures.some((failure) => failure.status === 401)) {
+      clearSession('Your session has expired. Sign in to continue.');
+      announce();
+      return true;
+    }
+    if (
+      failures.some(
+        ({ path, status }) =>
+          ['/members', '/sprints'].includes(path) && [403, 404].includes(status),
+      )
+    ) {
+      resetWorkspace();
+      state.project = null;
+      state.syncError = 'This project is no longer available. Choose another project to continue.';
+      persist();
+      announce();
+      syncProjectsFromApi();
+      return true;
+    }
+    return false;
   };
   // A week back: journal suggestions cover what you finished lately, which on
   // the first days of a sprint was finished in the one before it.
-  const [year, month, day] = localDay().split('-').map(Number);
+  const [year, month, day] = projectDay().split('-').map(Number);
   const weekAgo = localDay(new Date(year, month - 1, day - 7));
   try {
     const [
@@ -114,8 +163,8 @@ export const syncProjectFromApi = async () => {
       oneOnOnes,
     ] = await Promise.all([
       get('/members'),
-      // Leads only: what is connected, never the secrets.
-      isLead() ? get('/integrations') : null,
+      // Every teammate can see connection status; only leads can configure it.
+      get('/integrations'),
       // Leads only, and from the server: kept in this browser alone, the count
       // never fell when someone accepted, and a lead on another machine saw none.
       isLead() ? get('/invitations') : null,
@@ -137,6 +186,7 @@ export const syncProjectFromApi = async () => {
       get('/one-on-ones'),
     ]);
     if (!stillHere()) return;
+    if (lostAccess()) return;
     if (members) {
       state.members = members.map((member, index) => ({
         id: member.id,
@@ -156,15 +206,15 @@ export const syncProjectFromApi = async () => {
         color: colors[index % colors.length],
       }));
     }
-    state.integrations = integrations;
-    state.invites = invites || [];
+    if (integrations !== undefined) state.integrations = integrations;
+    if (invites !== undefined) state.invites = invites || [];
     state.activities = activities || state.activities;
     state.memories = memories || state.memories;
     state.epics = (epics || state.epics).filter((epic) => !state.pendingDeletes.has(epic.id));
-    state.triage = triage || [];
-    state.oneOnOnes = oneOnOnes || [];
+    if (triage !== undefined) state.triage = triage || [];
+    if (oneOnOnes !== undefined) state.oneOnOnes = oneOnOnes || [];
     // When it was read, so the clock can count on from there without asking again.
-    state.timer = timer ? { ...timer, readAt: Date.now() } : null;
+    if (timer !== undefined) state.timer = timer ? { ...timer, readAt: Date.now() } : null;
     state.journal = journal || state.journal;
     if (sprints) {
       state.sprints = sprints.map((sprint) => ({
@@ -176,17 +226,20 @@ export const syncProjectFromApi = async () => {
         // activeSprint() pick whichever was created first.
         status: sprintStatus(sprint.start_date, sprint.end_date, sprint.closed_at),
       }));
-      state.holidays = holidays || [];
-      state.forecast = forecast;
-      state.backlog = (backlog?.rows || [])
-        .map(toIssue)
-        .filter((issue) => !state.pendingDeletes.has(issue.id));
-      state.backlogTotal = backlog?.total || 0;
-      state.history = history;
-      state.recentlyFinished = (finished || []).map(toIssue);
+      if (holidays !== undefined) state.holidays = holidays || [];
+      if (forecast !== undefined) state.forecast = forecast;
+      if (backlog !== undefined && backlog !== null) {
+        state.backlog = backlog.rows
+          .map(toIssue)
+          .filter((issue) => !state.pendingDeletes.has(issue.id));
+        state.backlogTotal = backlog.total;
+      }
+      if (history !== undefined) state.history = history;
+      if (finished !== undefined) state.recentlyFinished = (finished || []).map(toIssue);
       if (state.sprints.length) {
         const current = activeSprint();
         const path = `/sprints/${current.id}`;
+        const standupDay = state.standupDay;
         // What is on screen stays until its replacement arrives: blanked first,
         // any repaint meanwhile drew an empty board and a dashboard of zeros.
         // The written summary is read on its own, after: a model can take
@@ -197,11 +250,15 @@ export const syncProjectFromApi = async () => {
           get(`${path}/standup${state.standupDay ? `?day=${state.standupDay}` : ''}`),
         ]);
         if (!stillHere()) return;
-        state.issues = (issues || [])
-          .map(toIssue)
-          .filter((issue) => !state.pendingDeletes.has(issue.id));
-        state.summary = summary;
-        state.standup = standup;
+        if (lostAccess()) return;
+        if (issues !== undefined) {
+          state.issues = (issues || [])
+            .map(toIssue)
+            .filter((issue) => !state.pendingDeletes.has(issue.id));
+          state.hydrated = true;
+        }
+        if (summary !== undefined) state.summary = summary;
+        if (standup !== undefined && standupDay === state.standupDay) state.standup = standup;
         // Read again when the standup is next shown: it may have changed.
         state.slackPreview = undefined;
         readNarrative(get, path, stillHere);
@@ -210,15 +267,22 @@ export const syncProjectFromApi = async () => {
         state.summary = null;
         state.narrative = null;
         state.standup = null;
+        state.hydrated = true;
       }
-      persist();
+    }
+    state.syncError = failures.length
+      ? 'Some workspace data could not be refreshed. Your last loaded work is still here.'
+      : '';
+    if (!failures.length) state.lastSyncedAt = Date.now();
+    persist();
+    announce();
+  } catch {
+    if (stillHere()) {
+      state.syncError = 'Could not refresh this workspace. Check your connection and try again.';
       announce();
     }
-  } catch {
-    /* The last synced workspace stays on screen when the API is unreachable. */
   } finally {
     syncInFlight = false;
-    state.hydrated = true;
     document.body.classList.remove('syncing');
     // Read the project that is open now instead, or again if asked meanwhile.
     if (moved || wanted) {
@@ -233,14 +297,21 @@ export const syncProjectFromApi = async () => {
  * read of a page, which would replay everything already there.
  */
 let known = null;
+let knownToken = '';
 export const syncInbox = async () => {
   if (!state.token || !state.user) return [];
+  const token = state.token;
+  if (knownToken !== token) {
+    known = null;
+    knownToken = token;
+  }
   try {
     const response = await fetch('/auth/me/notifications', {
       headers: { Authorization: `Bearer ${state.token}` },
     });
     if (!response.ok) return [];
     const inbox = await response.json();
+    if (state.token !== token || !inbox?.items) return [];
     const fresh = known ? inbox.items.filter((note) => !note.read && !known.has(note.id)) : [];
     known = new Set(inbox.items.map((note) => note.id));
     const changed =
@@ -256,13 +327,22 @@ export const syncInbox = async () => {
   }
 };
 export const syncProjectsFromApi = async () => {
-  if (!state.token || syncInFlight || !state.user) return;
+  if (!state.token || !state.user) return;
+  const token = state.token;
   try {
     const response = await fetch('/projects', {
       headers: { Authorization: `Bearer ${state.token}` },
     });
+    if (state.token !== token) return;
+    if (response.status === 401) {
+      clearSession('Your session has expired. Sign in to continue.');
+      announce();
+      return;
+    }
     if (!response.ok) return;
     const projects = await response.json();
+    if (state.token !== token || !Array.isArray(projects)) return;
+    const previouslyListed = state.projects.some((project) => project.id === state.project?.id);
     state.projects = projects;
     // An unconfirmed account is re-read each time: the address may have been
     // confirmed on another device, or SMTP may have been set up since, which
@@ -270,6 +350,7 @@ export const syncProjectsFromApi = async () => {
     if (state.user?.email_verified === false) {
       const me = await fetch('/auth/me', { headers: { Authorization: `Bearer ${state.token}` } });
       const account = me.ok ? await me.json() : null;
+      if (state.token !== token) return;
       // Checked after the wait: a confirmation made on this page meanwhile wins.
       if (typeof account?.email_verified === 'boolean' && state.user?.email_verified === false) {
         state.user = {
@@ -284,7 +365,17 @@ export const syncProjectsFromApi = async () => {
     // someone else never showed until the project was switched.
     const fresh = projects.find((project) => project.id === state.project?.id);
     if (fresh) state.project = fresh;
-    else if (!state.project && projects.length) state.project = projects[0];
+    else {
+      // A saved selection can predate loading the project list. Its scoped
+      // reads verify access; a project disappearing from a known list revokes it here.
+      const changed = previouslyListed || projects.length > 0;
+      if (changed) {
+        resetWorkspace();
+        state.project = projects[0] || null;
+        announce();
+        syncProjectFromApi();
+      }
+    }
     persist();
     if (fresh) announce();
   } catch {

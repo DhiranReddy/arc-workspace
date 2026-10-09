@@ -41,7 +41,7 @@ export const setupSteps = () => {
       id: 'sprint',
       label: 'Start a sprint',
       hint: 'Set the dates and what you are committing to.',
-      done: state.sprints.length > 0,
+      done: state.sprints.some((sprint) => !sprint.closed_at),
       action: 'new-sprint',
       cta: 'Start one',
     },

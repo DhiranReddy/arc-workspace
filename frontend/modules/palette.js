@@ -70,6 +70,13 @@ export const commands = (actions) => {
       run: () => actions.modal('holiday'),
     },
     {
+      id: 'new:work-log',
+      group: 'Create',
+      label: 'Log completed work',
+      hint: 'points and hours',
+      run: () => actions.modal('work'),
+    },
+    {
       id: 'new:invite',
       group: 'Create',
       label: 'Invite a teammate',
@@ -145,7 +152,25 @@ export const commands = (actions) => {
 /** Substring match on the label, then the hint. Good enough, and predictable. */
 export const filterCommands = (all, query) => {
   const needle = query.trim().toLowerCase();
-  if (!needle) return all.slice(0, 12);
+  if (!needle) {
+    // The unopened palette is a useful launcher, not the first twelve items
+    // in implementation order. Keep daily creation and navigation visible.
+    const starting = [
+      'new:issue',
+      'new:journal',
+      'new:work-log',
+      'new:leave',
+      'do:ask',
+      'view:overview',
+      'view:work',
+      'view:backlog',
+      'view:standup',
+      'view:calendar',
+      'view:team',
+      'do:switch',
+    ];
+    return starting.map((id) => all.find((command) => command.id === id)).filter(Boolean);
+  }
   return all
     .filter(
       (command) =>
