@@ -4,11 +4,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 
+from .. import ratelimit
 from ..calculations import build_member_summary
 from ..dependencies import (
     current_user,
     is_lead,
     project_today,
+    require_open_project_sprint,
     require_project_member,
     require_project_sprint,
 )
@@ -31,6 +33,7 @@ from ..models import (
     Member,
     MemberUpdate,
     PlanApply,
+    PlanApproval,
     Project,
     ProjectHistory,
     Sprint,
@@ -49,9 +52,11 @@ from ..models import (
 from ..narrator import narrate
 from ..notify import mentioned, tell_assigned, tell_comment
 from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
+from ..planning_review import check_plan_capacity, planning_revision
 from ..standup import build_standup
 from ..store import store
 from .epics import check_epic
+from .timers import settle_issue_timers
 
 router = APIRouter(tags=["sprints"])
 
@@ -238,7 +243,7 @@ def delete_project_holiday(
 def create_project_work_log(
     project_id: UUID, payload: WorkLogCreate, user: dict[str, str] = Depends(current_user)
 ) -> WorkLog:
-    project, _ = require_project_sprint(project_id, payload.sprint_id, user)
+    project, _ = require_open_project_sprint(project_id, payload.sprint_id, user)
     if payload.member_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Member is not part of the project")
     log = store.add_work_log(WorkLog(**payload.model_dump()))
@@ -320,9 +325,7 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
     )
 
 
-@router.get(
-    "/projects/{project_id}/sprints/{sprint_id}/narrative", response_model=SprintNarrative
-)
+@router.get("/projects/{project_id}/sprints/{sprint_id}/narrative", response_model=SprintNarrative)
 def get_project_sprint_narrative(
     project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> SprintNarrative:
@@ -374,10 +377,7 @@ def _risks(project: Project, issues: list[Issue]) -> dict[UUID, str]:
     return story_risks(issues, daily, rate, project_today(project))
 
 
-
-def _check_move(
-    project_id: UUID, issue: Issue, fields: dict, user: dict[str, str]
-) -> str | None:
+def _check_move(project_id: UUID, issue: Issue, fields: dict, user: dict[str, str]) -> str | None:
     """Where a story is being moved, as the activity feed says it, or None.
 
     Only an open sprint of this project takes work, and a closed sprint's
@@ -404,9 +404,7 @@ def _check_blockers(project_id: UUID, issue_id: UUID, blockers: list[UUID]) -> N
     known = {issue.id: issue for issue in store.get_project_issues(project)}
     for blocker_id in blockers:
         if blocker_id not in known:
-            raise HTTPException(
-                status_code=400, detail="A blocking story is not in this project"
-            )
+            raise HTTPException(status_code=400, detail="A blocking story is not in this project")
     if would_cycle(issue_id, blockers, known):
         raise HTTPException(
             status_code=400,
@@ -422,9 +420,9 @@ def create_project_issue(
     user: dict[str, str] = Depends(current_user),
 ) -> Issue:
     if payload.sprint_id:
-        project, _ = require_project_sprint(project_id, payload.sprint_id, user)
+        project, _ = require_open_project_sprint(project_id, payload.sprint_id, user)
     else:
-        project = require_project_member(project_id, user)   # straight to the backlog
+        project = require_project_member(project_id, user)  # straight to the backlog
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     check_epic(project_id, payload.epic_id)
@@ -466,7 +464,7 @@ def update_project_issue(
     if not issue or issue.project_id != project_id:
         raise HTTPException(status_code=404, detail="Issue not found")
     if issue.sprint_id:
-        require_project_sprint(project_id, issue.sprint_id, user)
+        require_open_project_sprint(project_id, issue.sprint_id, user)
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Assignee is not part of the project")
     fields = payload.model_dump(exclude_unset=True)
@@ -494,23 +492,16 @@ def update_project_issue(
         fields["column"] = None  # the first column of its new state
     check_epic(project_id, fields.get("epic_id"))
     moved_to = _check_move(project_id, issue, fields, user)
+    if moved_to is not None:
+        settle_issue_timers(project_id, [issue.id])
+    # MemoryStore returns a shared object; edit a copy so a rejected write
+    # cannot mutate the stored version before the conditional save.
+    issue = issue.model_copy(deep=True)
+    read_version = issue.version
     was_done = issue.status is WorkStatus.DONE
     previous_owner = issue.assignee_id
     for field, value in fields.items():
         setattr(issue, field, value)
-    issue.version += 1
-    if issue.status is WorkStatus.DONE and not was_done:
-        store.record(project_id, user, f"{user['name']} finished {issue.title}", "success")
-    if moved_to is not None:
-        store.record(project_id, user, f"{user['name']} moved {issue.title} {moved_to}")
-    if issue.assignee_id and issue.assignee_id != previous_owner:
-        background_tasks.add_task(
-            tell_assigned,
-            project,
-            UUID(user["id"]),
-            store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog",
-            {issue.assignee_id: [issue]},
-        )
     if "completed_on" in fields:
         pass  # The caller said when it was finished; do not overwrite it.
     elif issue.status is WorkStatus.DONE and issue.completed_on is None:
@@ -523,7 +514,26 @@ def update_project_issue(
         issue.started_on = project_today(project)
     elif issue.status is WorkStatus.TODO:
         issue.started_on = None
-    return store.save_issue(issue)
+    saved = store.compare_and_save_issue(issue, read_version)
+    if saved is None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Someone else changed this story while you were editing it. "
+                "Reopen it to see their version."
+            ),
+        )
+    if issue.status is WorkStatus.DONE and not was_done:
+        store.record(project_id, user, f"{user['name']} finished {issue.title}", "success")
+    if moved_to is not None:
+        store.record(project_id, user, f"{user['name']} moved {issue.title} {moved_to}")
+    if issue.assignee_id and issue.assignee_id != previous_owner:
+        background_tasks.add_task(
+            tell_assigned, project, UUID(user["id"]),
+            store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog",
+            {issue.assignee_id: [issue]},
+        )
+    return saved
 
 
 @router.get("/issues/{issue_id}", response_model=Issue)
@@ -553,9 +563,7 @@ def _shown(comment: Comment) -> CommentView:
     )
 
 
-@router.get(
-    "/projects/{project_id}/issues/{issue_id}/comments", response_model=list[CommentView]
-)
+@router.get("/projects/{project_id}/issues/{issue_id}/comments", response_model=list[CommentView])
 def list_issue_comments(
     project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> list[CommentView]:
@@ -638,35 +646,39 @@ def plan_project_sprint(
     sprint gets filled from collected work rather than by typing it in twice.
     Applying the plan is what actually moves them.
     """
-    project, sprint = require_project_sprint(project_id, sprint_id, user)
-    return build_plan(
+    project, sprint = require_open_project_sprint(project_id, sprint_id, user)
+    ratelimit.ai_budget(user["id"])
+    members = store.get_project_members(project)
+    holidays = store.get_project_holidays(project)
+    logs = store.get_project_work_logs(project)
+    issues = store.get_project_issues(project)
+    today = project_today(project)
+    revision = planning_revision(project, sprint, members, holidays, issues, logs, today)
+    plan = build_plan(
         sprint=sprint,
-        members=store.get_project_members(project),
-        holidays=store.get_project_holidays(project),
-        work_logs=store.get_project_work_logs(project),
-        issues=(
-            store.get_sprint_issues(sprint_id) + store.get_backlog(project_id)
-            if include_backlog
-            else store.get_sprint_issues(sprint_id)
-        ),
-        today=project_today(project),
+        members=members,
+        holidays=holidays,
+        work_logs=logs,
+        issues=[issue for issue in issues if issue.sprint_id == sprint_id
+                or (include_backlog and issue.sprint_id is None)],
+        today=today,
         rebalance=rebalance,
         headroom=headroom,
         memories=store.get_project_memories(project_id),
         journal=store.get_project_work_entries(
             project_id, project_today(project) - timedelta(days=90), project_today(project)
         ),
-        finished=store.get_project_issues(project),
+        finished=issues,
     )
+    plan.revision = revision
+    return plan
 
 
-@router.post(
-    "/projects/{project_id}/sprints/{sprint_id}/plan/apply", response_model=list[Issue]
-)
+@router.post("/projects/{project_id}/sprints/{sprint_id}/plan/apply", response_model=list[Issue])
 def apply_project_sprint_plan(
     project_id: UUID,
     sprint_id: UUID,
-    payload: list[PlanApply],
+    payload: PlanApproval | list[PlanApply],
     background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
@@ -675,13 +687,35 @@ def apply_project_sprint_plan(
     Takes what the lead accepted rather than re-running the planner, so edits
     made while reviewing are what get saved.
     """
-    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    project, sprint = require_open_project_sprint(project_id, sprint_id, user)
+    people = store.get_project_members(project)
+    holidays = store.get_project_holidays(project)
+    logs = store.get_project_work_logs(project)
+    all_issues = store.get_project_issues(project)
+    if isinstance(payload, PlanApproval):
+        revision = planning_revision(
+            project, sprint, people, holidays, all_issues, logs, project_today(project),
+        )
+        if payload.revision != revision:
+            raise HTTPException(status_code=409, detail=(
+                "This plan is out of date. Stories, dates, or team availability changed. "
+                "Re-plan before assigning work."
+            ))
+        rows = payload.assignments
+        allow_over_capacity = payload.allow_over_capacity
+    else:
+        # Existing API clients may submit the original list shape. They still
+        # receive validation and capacity checks, but should adopt revisions.
+        rows = payload
+        allow_over_capacity = False
+    if not rows or len({row.issue_id for row in rows}) != len(rows):
+        raise HTTPException(status_code=400, detail="Include each story exactly once in a plan")
     members = set(project.member_ids)
     issues = {
-        issue.id: issue
-        for issue in store.get_sprint_issues(sprint_id) + store.get_backlog(project_id)
+        issue.id: issue for issue in all_issues
+        if issue.sprint_id in (sprint_id, None)
     }
-    for row in payload:
+    for row in rows:
         if row.issue_id not in issues:
             raise HTTPException(
                 status_code=404,
@@ -689,12 +723,23 @@ def apply_project_sprint_plan(
             )
         if row.assignee_id is not None and row.assignee_id not in members:
             raise HTTPException(status_code=400, detail="Assignee is not part of the project")
+        issue = issues[row.issue_id]
+        if issue.status is WorkStatus.DONE:
+            raise HTTPException(
+                status_code=409, detail="Completed stories cannot be changed by a plan",
+            )
+        if row.expected_version is not None and row.expected_version != issue.version:
+            raise HTTPException(
+                status_code=409,
+                detail="A story in this plan changed. Re-plan before assigning work.",
+            )
+    check_plan_capacity(sprint, people, holidays, all_issues, logs, rows, allow_over_capacity)
     saved = []
     names = {member.id: member.name for member in store.get_project_members(project)}
     moved, cleared = [], 0
     newly_theirs: dict[UUID, list[Issue]] = {}
-    for row in payload:
-        issue = issues[row.issue_id]
+    for row in rows:
+        issue = issues[row.issue_id].model_copy(deep=True)
         if row.assignee_id and row.assignee_id != issue.assignee_id:
             newly_theirs.setdefault(row.assignee_id, []).append(issue)
         if issue.assignee_id and issue.assignee_id != row.assignee_id:
@@ -712,8 +757,13 @@ def apply_project_sprint_plan(
             # Pulls a backlog story into the sprint. A cleared owner is a story
             # the plan had no room for, so it stays wherever it already was.
             issue.sprint_id = sprint.id
-        issue.version += 1
-        saved.append(store.save_issue(issue))
+        updated = store.compare_and_save_issue(issue, issues[row.issue_id].version)
+        if updated is None:
+            raise HTTPException(status_code=409, detail=(
+                "A story changed while this plan was being assigned. "
+                "Refresh and re-plan to review the current assignments."
+            ))
+        saved.append(updated)
     store.record(
         project_id,
         user,
@@ -721,27 +771,27 @@ def apply_project_sprint_plan(
         f"in {sprint.name}",
         "success",
     )
-    background_tasks.add_task(
-        tell_assigned, project, UUID(user["id"]), sprint.name, newly_theirs
-    )
+    background_tasks.add_task(tell_assigned, project, UUID(user["id"]), sprint.name, newly_theirs)
     # Work changing hands is what someone asks about later ("why is Grace on
     # checkout?"). First-time assignment is not: nothing moved.
     if moved or cleared:
         shown = "; ".join(moved[:2]) + (f"; and {len(moved) - 2} more" if len(moved) > 2 else "")
-        store.add_memories([
-            event(
-                project_id,
-                f"{user['name']} replanned {sprint.name}"
-                + (f", moving {shown}" if moved else "")
-                + (
-                    f"{' and' if moved else ','} leaving {cleared} "
-                    f"{'story' if cleared == 1 else 'stories'} unassigned for lack of room"
-                    if cleared
-                    else ""
+        store.add_memories(
+            [
+                event(
+                    project_id,
+                    f"{user['name']} replanned {sprint.name}"
+                    + (f", moving {shown}" if moved else "")
+                    + (
+                        f"{' and' if moved else ','} leaving {cleared} "
+                        f"{'story' if cleared == 1 else 'stories'} unassigned for lack of room"
+                        if cleared
+                        else ""
+                    )
+                    + ".",
                 )
-                + ".",
-            )
-        ])
+            ]
+        )
     return saved
 
 
@@ -793,9 +843,7 @@ def update_project_sprint(
     return store.save_sprint(sprint)
 
 
-@router.post(
-    "/projects/{project_id}/sprints/{sprint_id}/close", response_model=SprintCloseReport
-)
+@router.post("/projects/{project_id}/sprints/{sprint_id}/close", response_model=SprintCloseReport)
 def close_project_sprint(
     project_id: UUID,
     sprint_id: UUID,
@@ -824,6 +872,9 @@ def close_project_sprint(
 
     issues = store.get_sprint_issues(sprint_id)
     unfinished = [issue for issue in issues if issue.status is not WorkStatus.DONE]
+    # Include completed stories too: their timers may still be running. Save
+    # all accrued time while the original sprint is open, before carry-over.
+    settle_issue_timers(project_id, [issue.id for issue in issues])
     for issue in unfinished:
         # Either into the next sprint or back to the backlog. Leaving it inside
         # a closed sprint would hide it from everyone.
@@ -844,21 +895,24 @@ def close_project_sprint(
     )
     # So "how did the launch sprint go?" has an answer months later.
     carried = len(unfinished)
-    store.add_memories([
-        event(
-            project_id,
-            f"{sprint.name}{f' ({sprint.goal})' if sprint.goal else ''} closed having delivered "
-            f"{report.delivered_story_points} of {sprint.committed_story_points} committed points"
-            + (
-                f"; {carried} unfinished {'story' if carried == 1 else 'stories'} "
-                f"({report.carried_story_points} points) went to {report.carried_to}."
-                if carried
-                else "."
-            ),
-        )
-    ])
+    store.add_memories(
+        [
+            event(
+                project_id,
+                f"{sprint.name}{f' ({sprint.goal})' if sprint.goal else ''} "
+                "closed having delivered "
+                f"{report.delivered_story_points} of "
+                f"{sprint.committed_story_points} committed points"
+                + (
+                    f"; {carried} unfinished {'story' if carried == 1 else 'stories'} "
+                    f"({report.carried_story_points} points) went to {report.carried_to}."
+                    if carried
+                    else "."
+                ),
+            )
+        ]
+    )
     return report
-
 
 
 def _forget_blocker(project_id: UUID, issue_id: UUID) -> None:
@@ -887,6 +941,7 @@ def delete_project_issue(
         _, sprint = require_project_sprint(project_id, issue.sprint_id, user)
         if sprint.closed_at:
             raise HTTPException(status_code=409, detail="This sprint is closed")
+    settle_issue_timers(project_id, [issue.id])
     _forget_blocker(project_id, issue_id)
     store.delete_where("comments", issue_id=issue_id)
     store.delete_issue(issue_id)
@@ -946,9 +1001,7 @@ def remove_project_member(
     store.delete_where("notifications", user_id=member_id, project_id=project_id)
 
 
-@router.get(
-    "/projects/{project_id}/sprints/{sprint_id}/standup", response_model=SprintStandup
-)
+@router.get("/projects/{project_id}/sprints/{sprint_id}/standup", response_model=SprintStandup)
 def get_project_sprint_standup(
     project_id: UUID,
     sprint_id: UUID,
@@ -999,9 +1052,7 @@ def get_project_forecast(
     finished = [sprint for sprint in sprints if sprint.closed_at]
     # How long a sprint runs here, so the answer can be a date rather than a
     # count. Taken from the team's own sprints, not assumed to be a fortnight.
-    lengths = [
-        (sprint.end_date - sprint.start_date).days + 1 for sprint in (finished or sprints)
-    ]
+    lengths = [(sprint.end_date - sprint.start_date).days + 1 for sprint in (finished or sprints)]
     return build_forecast(
         sprints,
         store.get_project_issues(project),

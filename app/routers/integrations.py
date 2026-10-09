@@ -48,7 +48,7 @@ def integration_status(
     project_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> IntegrationStatus:
     """What is connected. Never the secrets themselves."""
-    require_project_lead(project_id, user, "see integrations")
+    require_project_member(project_id, user)
     return _status(project_id)
 
 
@@ -206,7 +206,16 @@ async def github_event(
         ),
         None,
     )
-    by_number = {issue.number: issue for issue in store.get_project_issues(project)}
+    closed_sprints = {
+        sprint.id for sprint in store.get_project_sprints(project_id) if sprint.closed_at
+    }
+    # A delayed webhook must not change an archived delivery record. Stories
+    # carried into an open sprint (or the backlog) still receive their PRs.
+    by_number = {
+        issue.number: issue
+        for issue in store.get_project_issues(project)
+        if issue.sprint_id not in closed_sprints
+    }
     url = str(pull.get("html_url") or "")
     if url.startswith("https://"):
         link = PullRequestLink(
@@ -272,5 +281,3 @@ def import_stories(
         "success",
     )
     return ImportPreview(rows=rows, warnings=warnings, imported=len(rows))
-
-

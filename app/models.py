@@ -153,7 +153,8 @@ class IssueUpdate(BaseModel):
     column: str | None = None
     # Settable so imported or backdated work lands on the right burndown day.
     completed_on: date | None = None
-    # The version the caller last read. Omit to accept last-write-wins.
+    # The version the caller last read. Omit to start from the server's current
+    # version; simultaneous writes can still conflict instead of losing data.
     expected_version: int | None = Field(default=None, ge=1)
 
 
@@ -712,6 +713,7 @@ class PlannedAssignment(BaseModel):
     assignee_id: UUID
     assignee_name: str
     reason: str
+    expected_version: int | None = None
 
 
 class UnplannedIssue(BaseModel):
@@ -721,6 +723,7 @@ class UnplannedIssue(BaseModel):
     title: str
     story_points: int
     reason: str
+    expected_version: int | None = None
 
 
 class WorkloadRow(BaseModel):
@@ -732,6 +735,7 @@ class WorkloadRow(BaseModel):
     # but cannot move it unless asked to rebalance, so it is reported separately:
     # otherwise a pre-existing overload looks like the plan's doing.
     existing_hours: float
+    current_hours: float = 0
     assigned_hours: float
     assigned_points: int
     utilization_percent: float
@@ -740,6 +744,7 @@ class WorkloadRow(BaseModel):
 
 class AssignmentPlan(BaseModel):
     sprint_id: UUID
+    revision: str = ""
     # The share of each person's hours the plan deliberately left free.
     headroom_percent: int
     # "claude-opus-5" when the model estimated and matched, "rules" when the
@@ -761,6 +766,15 @@ class PlanApply(BaseModel):
     issue_id: UUID
     story_points: int | None = Field(default=None, ge=0)
     assignee_id: UUID | None
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class PlanApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: str = Field(min_length=64, max_length=64)
+    assignments: list[PlanApply] = Field(min_length=1, max_length=500)
+    allow_over_capacity: bool = False
 
 
 class BlockedItem(BaseModel):

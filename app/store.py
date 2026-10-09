@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from threading import RLock
 from uuid import UUID
 
 from pymongo import MongoClient, ReturnDocument
@@ -59,6 +60,7 @@ class MemoryStore:
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
         self.counters: dict[UUID, int] = {}
+        self._issue_lock = RLock()
 
     def _put(self, collection_name: str, record):
         """Single write path. MongoStore overrides this one method to persist."""
@@ -104,7 +106,17 @@ class MemoryStore:
         return [issue for issue in self.issues.values() if issue.project_id == project_id]
 
     def save_issue(self, issue: Issue) -> Issue:
-        return self._put("issues", issue)
+        with self._issue_lock:
+            return self._put("issues", issue)
+
+    def compare_and_save_issue(self, issue: Issue, version: int) -> Issue | None:
+        """Save an isolated edit only if the version read is still current."""
+        with self._issue_lock:
+            current = self.get_issue(issue.id)
+            if current is None or current.version != version:
+                return None
+            issue.version = version + 1
+            return self._put("issues", issue)
 
     def get_issue(self, issue_id: UUID) -> Issue | None:
         return self.issues.get(issue_id)
@@ -769,6 +781,15 @@ class MongoStore(MemoryStore):
         return document
 
     # -- writing ---------------------------------------------------------
+
+    def compare_and_save_issue(self, issue: Issue, version: int) -> Issue | None:
+        issue.version = version + 1
+        document = issue.model_dump(mode="json")
+        result = self.database["issues"].replace_one(
+            {"_id": str(issue.id), "version": version},
+            {"_id": str(issue.id), **document},
+        )
+        return issue if result.matched_count else None
 
     def _write(self, collection_name: str, record) -> None:
         document = record.model_dump(mode="json")

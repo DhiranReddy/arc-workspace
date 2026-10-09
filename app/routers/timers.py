@@ -6,7 +6,7 @@ another stops the first, and logs it.
 """
 
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -38,27 +38,55 @@ def _view(project: Project, timer: Timer) -> TimerView | None:
 
 def _stop(timer: Timer, user: dict[str, str]) -> TimerStopped | None:
     """Log what the timer ran, and end it. Nothing is logged for under a minute."""
-    store.delete_timer(timer.id)
     project = store.get_project(timer.project_id)
     issue = store.get_issue(timer.issue_id)
-    seconds = timer.elapsed(datetime.now(UTC))
     if not project or not issue or not issue.sprint_id:
         return None
+    sprint = store.get_sprint(issue.sprint_id)
+    if not sprint or sprint.closed_at:
+        raise HTTPException(status_code=409, detail="The sprint is closed; timed work is retained")
+    # Freeze the amount before saving its log. A failed write leaves a paused
+    # timer to retry with the same duration and the same work-log identity.
+    if not timer.settling:
+        timer = timer.model_copy(
+            update={
+                "banked": timer.elapsed(datetime.now(UTC)),
+                "started_at": None,
+                "work_log_id": uuid4(),
+                "settling": True,
+            }
+        )
+        store.save_timer(timer)
+    seconds = timer.banked
     hours = round(seconds / 3600, 2)
     if seconds >= SHORTEST:
         store.add_work_log(
             WorkLog(
+                id=timer.work_log_id,
                 sprint_id=issue.sprint_id,
-                member_id=UUID(user["id"]),
+                member_id=timer.id,
                 title=issue.title,
                 hours_worked=hours,
                 issue_id=issue.id,
             )
         )
         store.record(project.id, user, f"{user['name']} logged {hours:g}h on {issue.title}")
+    store.delete_timer(timer.id)
     return TimerStopped(
         logged_hours=hours if seconds >= SHORTEST else 0, label=_label(project, issue)
     )
+
+
+def settle_issue_timers(project_id: UUID, issue_ids: list[UUID]) -> None:
+    """Account for each person's time before moving or archiving their work."""
+    for timer in store.get_issue_timers(project_id, issue_ids):
+        owner = store.get_user(timer.id)
+        if not owner:
+            owner = {"id": str(timer.id), "name": "A former member"}
+        if _stop(timer, owner) is None:
+            raise HTTPException(
+                status_code=409, detail="Timed work could not be logged; timer retained"
+            )
 
 
 def _mine(project_id: UUID, user: dict[str, str]) -> tuple[Project, Timer]:
@@ -91,7 +119,10 @@ def start_timer(
             status_code=409, detail="Time is logged against a sprint: put the story in one first"
         )
     if running := store.get_timer(UUID(user["id"])):
-        _stop(running, user)
+        if _stop(running, user) is None:
+            raise HTTPException(
+                status_code=409, detail="Stop the previous timer first; its time is retained"
+            )
     timer = store.save_timer(
         Timer(
             id=UUID(user["id"]),
@@ -116,6 +147,8 @@ def pause_timer(project_id: UUID, user: dict[str, str] = Depends(current_user)) 
 @router.post("/projects/{project_id}/timer/resume", response_model=TimerView)
 def resume_timer(project_id: UUID, user: dict[str, str] = Depends(current_user)) -> TimerView:
     project, timer = _mine(project_id, user)
+    if timer.settling:
+        raise HTTPException(status_code=409, detail="Retry stopping this timer before resuming it")
     if not timer.started_at:
         timer.started_at = datetime.now(UTC)
         store.save_timer(timer)
@@ -128,5 +161,7 @@ def stop_timer(project_id: UUID, user: dict[str, str] = Depends(current_user)) -
     _, timer = _mine(project_id, user)
     stopped = _stop(timer, user)
     if stopped is None:
-        raise HTTPException(status_code=409, detail="That story is no longer in a sprint")
+        raise HTTPException(
+            status_code=409, detail="That story is no longer in a sprint; timer retained"
+        )
     return stopped

@@ -156,6 +156,14 @@ def build_plan(
     by_id = {issue.id: issue for issue in issues}
     to_place = []
     for issue in issues:
+        if issue.status is WorkStatus.DONE:
+            if issue.sprint_id == sprint.id and issue.assignee_id in capacity:
+                capacity[issue.assignee_id]["assigned_hours"] += issue.story_points * rate
+                capacity[issue.assignee_id]["assigned_points"] += issue.story_points
+            continue
+        if issue.sprint_id != sprint.id:
+            to_place.append(issue)
+            continue
         movable = (
             rebalance
             and issue.status is not WorkStatus.DONE
@@ -199,6 +207,9 @@ def build_plan(
             )
         )
 
+    for row in assignments + unplanned:
+        row.expected_version = by_id[row.issue_id].version
+
     return AssignmentPlan(
         sprint_id=sprint.id,
         headroom_percent=round(headroom * 100),
@@ -213,6 +224,10 @@ def build_plan(
                 holiday_days=row["holiday_days"],
                 available_hours=row["available_hours"],
                 existing_hours=round(existing[row["member"].id], 1),
+                current_hours=round(sum(
+                    issue.story_points * rate for issue in issues
+                    if issue.sprint_id == sprint.id and issue.assignee_id == row["member"].id
+                ), 1),
                 assigned_hours=round(row["assigned_hours"], 1),
                 assigned_points=row["assigned_points"],
                 utilization_percent=(

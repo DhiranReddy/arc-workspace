@@ -80,7 +80,17 @@ GUESSED_PRONOUN = re.compile(r"\b(he|him|his|himself|she|her|hers|herself)\b", r
 
 # Words that point a question at one of the facts the rules can answer.
 RISK_WORDS = ("risk", "late", "behind", "stuck", "slip", "block", "long", "overdue")
-LOAD_WORDS = ("overload", "capacity", "busy", "free", "load", "too much", "available", "hours")
+LOAD_WORDS = (
+    "overload",
+    "capacity",
+    "busy",
+    "free",
+    "load",
+    "room",
+    "too much",
+    "available",
+    "hours",
+)
 
 
 @dataclass
@@ -544,7 +554,8 @@ def _by_rules(ws: Workspace, question: str, asker: dict[str, str]) -> str:
         if matches:
             parts.append("From the team's memory:\n" + "\n".join(m.summary for m in matches))
         parts.append(
-            "Without a model I can answer about a person by name, what is at risk, who has "
-            "room, and your standup. Set up a model for anything else."
+            "I can answer this once a model is connected. For now, I can still read the "
+            "workspace directly: ask who has room, what is at risk, what a teammate is "
+            "working on, or ask me to draft your standup."
         )
     return "\n\n".join(parts)
