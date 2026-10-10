@@ -1,9 +1,14 @@
+from contextvars import ContextVar
+from copy import deepcopy
 from datetime import UTC, date, datetime
 from threading import RLock
 from uuid import UUID
 
-from pymongo import MongoClient, ReturnDocument
-from pymongo.errors import DuplicateKeyError
+from fastapi import HTTPException
+from pymongo import MongoClient, ReturnDocument, timeout
+from pymongo.errors import DuplicateKeyError, OperationFailure
+from pymongo.read_concern import ReadConcern
+from pymongo.write_concern import WriteConcern
 
 from .auth import ACCESS_TOKEN_DAYS
 from .config import settings
@@ -19,6 +24,7 @@ from .models import (
     Issue,
     Member,
     Memory,
+    MutationReceipt,
     Notification,
     OneOnOne,
     Project,
@@ -26,13 +32,29 @@ from .models import (
     Session,
     Sprint,
     Timer,
+    TimerSettlement,
     TriageItem,
     WorkEntry,
     WorkLog,
 )
 
+_memory_transaction = ContextVar("arc_memory_transaction", default=None)
+_mongo_transaction = ContextVar("arc_mongo_transaction", default=None)
+
 
 class MemoryStore:
+    def __getattribute__(self, name):
+        transaction = _memory_transaction.get()
+        if transaction and transaction[0] is self and name in transaction[1]:
+            return transaction[1][name]
+        value = object.__getattribute__(self, name)
+        if isinstance(value, dict) and not name.startswith("_"):
+            # Readers take a consistent collection after an atomic commit.
+            lock = object.__getattribute__(self, "_issue_lock")
+            with lock:
+                return object.__getattribute__(self, name)
+        return value
+
     def __init__(self) -> None:
         self.members: dict[UUID, Member] = {}
         self.sprints: dict[UUID, Sprint] = {}
@@ -53,9 +75,11 @@ class MemoryStore:
         self.epics: dict[UUID, Epic] = {}
         self.attachments: dict[UUID, Attachment] = {}
         self.timers: dict[UUID, Timer] = {}
+        self.timer_settlements: dict[UUID, TimerSettlement] = {}
         self.triage: dict[UUID, TriageItem] = {}
         self.one_on_ones: dict[UUID, OneOnOne] = {}
         self.sessions: dict[UUID, Session] = {}
+        self.operations: dict[UUID, MutationReceipt] = {}
         # Keys of scheduled messages already sent, so none goes out twice.
         self.sent: dict[str, bool] = {}
         # The last story number handed out per project.
@@ -64,8 +88,29 @@ class MemoryStore:
 
     def _put(self, collection_name: str, record):
         """Single write path. MongoStore overrides this one method to persist."""
-        getattr(self, collection_name)[record.id] = record
+        with self._issue_lock:
+            getattr(self, collection_name)[record.id] = record
         return record
+
+    def atomic(self, callback):
+        """Stage isolated changes; publish all collections only after success."""
+        active = _memory_transaction.get()
+        if active and active[0] is self:
+            return callback()
+        with self._issue_lock:
+            staged = {
+                key: deepcopy(value)
+                for key, value in vars(self).items()
+                if isinstance(value, dict) and not key.startswith("_")
+            }
+            token = _memory_transaction.set((self, staged))
+            try:
+                result = callback()
+                for key, value in staged.items():
+                    object.__setattr__(self, key, value)
+                return result
+            finally:
+                _memory_transaction.reset(token)
 
     def add_member(self, member: Member) -> Member:
         return self._put("members", member)
@@ -83,9 +128,10 @@ class MemoryStore:
         return self._put("work_logs", work_log)
 
     def add_issue(self, issue: Issue) -> Issue:
-        if not issue.number:
-            issue.number = self.next_issue_number(issue.project_id)
-        return self._put("issues", issue)
+        with self._issue_lock:
+            if not issue.number:
+                issue.number = self.next_issue_number(issue.project_id)
+            return self._put("issues", issue)
 
     def next_issue_number(self, project_id: UUID) -> int:
         """The project's next story number, handed out once.
@@ -121,8 +167,18 @@ class MemoryStore:
     def get_issue(self, issue_id: UUID) -> Issue | None:
         return self.issues.get(issue_id)
 
+    def get_mutation(self, operation_id: UUID) -> MutationReceipt | None:
+        return self.operations.get(operation_id)
+
+    def save_mutation(self, receipt: MutationReceipt) -> MutationReceipt:
+        return self._put("operations", receipt.model_copy(deep=True))
+
     def get_sprint_issues(self, sprint_id: UUID) -> list[Issue]:
-        return [issue for issue in self.issues.values() if issue.sprint_id == sprint_id]
+        return [
+            issue
+            for issue in self.issues.values()
+            if issue.sprint_id == sprint_id and not issue.split_into
+        ]
 
     def get_sprint(self, sprint_id: UUID) -> Sprint | None:
         return self.sprints.get(sprint_id)
@@ -140,14 +196,18 @@ class MemoryStore:
         return [log for log in self.work_logs.values() if log.sprint_id == sprint.id]
 
     def get_project_issues(self, project: Project) -> list[Issue]:
-        return [issue for issue in self.issues.values() if issue.project_id == project.id]
+        return [
+            issue
+            for issue in self.issues.values()
+            if issue.project_id == project.id and not issue.split_into
+        ]
 
     def get_backlog(self, project_id: UUID) -> list[Issue]:
         """Stories collected but not yet scheduled into a sprint."""
         return [
             issue
             for issue in self.issues.values()
-            if issue.project_id == project_id and issue.sprint_id is None
+            if issue.project_id == project_id and issue.sprint_id is None and not issue.split_into
         ]
 
     def get_project_work_logs(self, project: Project) -> list[WorkLog]:
@@ -229,7 +289,8 @@ class MemoryStore:
         self.holidays.pop(holiday_id, None)
 
     def delete_issue(self, issue_id: UUID) -> None:
-        self.issues.pop(issue_id, None)
+        with self._issue_lock:
+            self.issues.pop(issue_id, None)
 
     def delete_sprint(self, sprint_id: UUID) -> None:
         self.sprints.pop(sprint_id, None)
@@ -312,6 +373,22 @@ class MemoryStore:
 
     def save_timer(self, timer: Timer) -> Timer:
         return self._put("timers", timer)
+
+    def get_timer_settlement(self, run_id: UUID) -> TimerSettlement | None:
+        return self.timer_settlements.get(run_id)
+
+    def save_timer_settlement(self, settled: TimerSettlement) -> TimerSettlement:
+        return self._put("timer_settlements", settled)
+
+    def find_triage_report(self, project_id: UUID, source: str, external_id: str):
+        return next(
+            (
+                item
+                for item in self.get_project_triage(project_id)
+                if item.source == source and item.external_id == external_id
+            ),
+            None,
+        )
 
     def save_one_on_one(self, meeting: OneOnOne) -> OneOnOne:
         return self._put("one_on_ones", meeting)
@@ -473,9 +550,11 @@ class MongoStore(MemoryStore):
         "epics": Epic,
         "attachments": Attachment,
         "timers": Timer,
+        "timer_settlements": TimerSettlement,
         "triage": TriageItem,
         "one_on_ones": OneOnOne,
         "sessions": Session,
+        "operations": MutationReceipt,
     }
 
     # The field each query filters on. Anything read by a non-id field needs one
@@ -501,6 +580,8 @@ class MongoStore(MemoryStore):
         "one_on_ones": ["project_id"],
         "sessions": ["user_id"],
         "timers": ["project_id", "issue_id"],
+        "timer_settlements": ["project_id", "actor_id"],
+        "operations": ["project_id", "actor_id"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -526,6 +607,7 @@ class MongoStore(MemoryStore):
         # One project key per owner, enforced by the database rather than only
         # by the check in the router, which two concurrent requests can both pass.
         self.database["projects"].create_index([("owner_id", 1), ("key", 1)], unique=True)
+        self.database["triage"].create_index([("project_id", 1), ("source", 1), ("external_id", 1)])
         # Everything claimed is only asked about for a few days: a standup or a
         # reminder on its own date, a signed-out session until its token would
         # have expired anyway. Past that, Mongo drops it rather than keeping one
@@ -536,16 +618,54 @@ class MongoStore(MemoryStore):
 
     # -- reading ---------------------------------------------------------
 
+    def _session_options(self):
+        transaction = _mongo_transaction.get()
+        return {"session": transaction[1]} if transaction and transaction[0] is self else {}
+
+    def atomic(self, callback):
+        active = _mongo_transaction.get()
+        if active and active[0] is self:
+            return callback()
+
+        def attempt(session):
+            token = _mongo_transaction.set((self, session))
+            try:
+                return callback()
+            finally:
+                _mongo_transaction.reset(token)
+
+        try:
+            with timeout(20), self.client.start_session() as session:
+                return session.with_transaction(
+                    attempt,
+                    read_concern=ReadConcern("snapshot"),
+                    write_concern=WriteConcern("majority"),
+                    max_commit_time_ms=10_000,
+                )
+        except OperationFailure as error:
+            if error.code in (20, 303):
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        "This workspace needs MongoDB transaction support for this change. "
+                        "Use a replica set or Atlas. This transaction saved no changes."
+                    ),
+                ) from error
+            raise
+
     def _one(self, collection_name: str, model, **query):
-        document = self.database[collection_name].find_one(query)
+        document = self.database[collection_name].find_one(query, **self._session_options())
         return model.model_validate(document) if document else None
 
     def _many(self, collection_name: str, model, **query) -> list:
-        found = self.database[collection_name].find(query)
+        found = self.database[collection_name].find(query, **self._session_options())
         return [model.model_validate(document) for document in found]
 
     def get_issue(self, issue_id: UUID) -> Issue | None:
         return self._one("issues", Issue, id=str(issue_id))
+
+    def get_mutation(self, operation_id: UUID) -> MutationReceipt | None:
+        return self._one("operations", MutationReceipt, id=str(operation_id))
 
     def get_sprint(self, sprint_id: UUID) -> Sprint | None:
         return self._one("sprints", Sprint, id=str(sprint_id))
@@ -563,7 +683,11 @@ class MongoStore(MemoryStore):
         return self._one("invitations", Invitation, id=str(invitation_id))
 
     def get_sprint_issues(self, sprint_id: UUID) -> list[Issue]:
-        return self._many("issues", Issue, sprint_id=str(sprint_id))
+        return [
+            issue
+            for issue in self._many("issues", Issue, sprint_id=str(sprint_id))
+            if not issue.split_into
+        ]
 
     def get_memory(self, memory_id: UUID) -> Memory | None:
         return self._one("memories", Memory, id=str(memory_id))
@@ -619,6 +743,14 @@ class MongoStore(MemoryStore):
 
     def get_timer(self, user_id: UUID) -> Timer | None:
         return self._one("timers", Timer, id=str(user_id))
+
+    def get_timer_settlement(self, run_id: UUID) -> TimerSettlement | None:
+        return self._one("timer_settlements", TimerSettlement, id=str(run_id))
+
+    def find_triage_report(self, project_id: UUID, source: str, external_id: str):
+        return self._one(
+            "triage", TriageItem, project_id=str(project_id), source=source, external_id=external_id
+        )
 
     def get_issue_timers(self, project_id: UUID, issue_ids: list[UUID]) -> list[Timer]:
         return self._many(
@@ -703,12 +835,18 @@ class MongoStore(MemoryStore):
         return [
             document["id"]
             for document in self.database["sprints"].find(
-                {"project_id": str(project.id)}, {"id": 1}
+                {"project_id": str(project.id)},
+                {"id": 1},
+                **self._session_options(),
             )
         ]
 
     def get_project_issues(self, project: Project) -> list[Issue]:
-        return self._many("issues", Issue, project_id=str(project.id))
+        return [
+            issue
+            for issue in self._many("issues", Issue, project_id=str(project.id))
+            if not issue.split_into
+        ]
 
     def get_project_issues_by_id(self, project_id: UUID) -> list[Issue]:
         return self._many("issues", Issue, project_id=str(project_id))
@@ -720,6 +858,7 @@ class MongoStore(MemoryStore):
             {"$inc": {"issues": 1}},
             upsert=True,
             return_document=ReturnDocument.AFTER,
+            **self._session_options(),
         )
         number = counter["issues"]
         if number == 1:
@@ -727,13 +866,19 @@ class MongoStore(MemoryStore):
             highest = self._highest_issue_number(project_id)
             if highest:
                 self.database["counters"].update_one(
-                    {"_id": str(project_id)}, {"$set": {"issues": highest + 1}}
+                    {"_id": str(project_id)},
+                    {"$set": {"issues": highest + 1}},
+                    **self._session_options(),
                 )
                 return highest + 1
         return number
 
     def get_backlog(self, project_id: UUID) -> list[Issue]:
-        return self._many("issues", Issue, project_id=str(project_id), sprint_id=None)
+        return [
+            issue
+            for issue in self._many("issues", Issue, project_id=str(project_id), sprint_id=None)
+            if not issue.split_into
+        ]
 
     def get_project_work_logs(self, project: Project) -> list[WorkLog]:
         return self._many("work_logs", WorkLog, sprint_id={"$in": self._sprint_ids(project)})
@@ -788,6 +933,7 @@ class MongoStore(MemoryStore):
         result = self.database["issues"].replace_one(
             {"_id": str(issue.id), "version": version},
             {"_id": str(issue.id), **document},
+            **self._session_options(),
         )
         return issue if result.matched_count else None
 
@@ -797,6 +943,7 @@ class MongoStore(MemoryStore):
             {"_id": str(record.id)},
             {"_id": str(record.id), **document},
             upsert=True,
+            **self._session_options(),
         )
 
     def _put(self, collection_name: str, record):
@@ -812,7 +959,9 @@ class MongoStore(MemoryStore):
         return user
 
     def _delete(self, collection_name: str, record_id: UUID) -> None:
-        self.database[collection_name].delete_one({"_id": str(record_id)})
+        self.database[collection_name].delete_one(
+            {"_id": str(record_id)}, **self._session_options()
+        )
 
     def delete_invitation(self, invitation_id: UUID) -> None:
         self._delete("invitations", invitation_id)
@@ -830,7 +979,7 @@ class MongoStore(MemoryStore):
         query = {
             name: str(value) if isinstance(value, UUID) else value for name, value in fields.items()
         }
-        self.database[collection_name].delete_many(query)
+        self.database[collection_name].delete_many(query, **self._session_options())
 
     def delete_user(self, user_id: UUID) -> None:
         self.database["users"].delete_one({"id": str(user_id)})

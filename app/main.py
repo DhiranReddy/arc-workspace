@@ -25,6 +25,7 @@ from .routers.oauth import router as oauth_router
 from .routers.one_on_ones import router as one_on_ones_router
 from .routers.projects import router as projects_router
 from .routers.slack_standup import router as slack_standup_router
+from .routers.splits import router as splits_router
 from .routers.sprints import router as sprints_router
 from .routers.timers import router as timers_router
 from .routers.triage import router as triage_router
@@ -87,6 +88,7 @@ app.include_router(oauth_router)
 app.include_router(account_router)
 app.include_router(projects_router)
 app.include_router(sprints_router)
+app.include_router(splits_router)
 app.include_router(epics_router)
 app.include_router(attachments_router)
 app.include_router(timers_router)

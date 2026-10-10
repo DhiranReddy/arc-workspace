@@ -1,6 +1,6 @@
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 
@@ -32,6 +32,7 @@ from ..models import (
     IssueWithComments,
     Member,
     MemberUpdate,
+    MutationReceipt,
     PlanApply,
     PlanApproval,
     Project,
@@ -49,6 +50,7 @@ from ..models import (
     WorkLogCreate,
     WorkStatus,
 )
+from ..mutations import fingerprint, replay
 from ..narrator import narrate
 from ..notify import mentioned, tell_assigned, tell_comment
 from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
@@ -463,6 +465,8 @@ def update_project_issue(
     issue = store.get_issue(issue_id)
     if not issue or issue.project_id != project_id:
         raise HTTPException(status_code=404, detail="Issue not found")
+    if issue.split_into:
+        raise HTTPException(status_code=409, detail="This original story is kept as split history")
     if issue.sprint_id:
         require_open_project_sprint(project_id, issue.sprint_id, user)
     if payload.assignee_id and payload.assignee_id not in project.member_ids:
@@ -529,7 +533,9 @@ def update_project_issue(
         store.record(project_id, user, f"{user['name']} moved {issue.title} {moved_to}")
     if issue.assignee_id and issue.assignee_id != previous_owner:
         background_tasks.add_task(
-            tell_assigned, project, UUID(user["id"]),
+            tell_assigned,
+            project,
+            UUID(user["id"]),
             store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog",
             {issue.assignee_id: [issue]},
         )
@@ -659,8 +665,11 @@ def plan_project_sprint(
         members=members,
         holidays=holidays,
         work_logs=logs,
-        issues=[issue for issue in issues if issue.sprint_id == sprint_id
-                or (include_backlog and issue.sprint_id is None)],
+        issues=[
+            issue
+            for issue in issues
+            if issue.sprint_id == sprint_id or (include_backlog and issue.sprint_id is None)
+        ],
         today=today,
         rebalance=rebalance,
         headroom=headroom,
@@ -682,6 +691,46 @@ def apply_project_sprint_plan(
     background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
+    operation_id = payload.operation_id if isinstance(payload, PlanApproval) else None
+    operation_id = operation_id or uuid4()
+    body = (
+        payload.model_dump(mode="json", exclude={"operation_id"})
+        if isinstance(payload, PlanApproval)
+        else [row.model_dump(mode="json") for row in payload]
+    )
+    request_hash = fingerprint(f"plan:{sprint_id}", body)
+
+    def attempt():
+        require_project_member(project_id, user)
+        previous = replay(operation_id, project_id, user, "plan", request_hash)
+        if previous is not None:
+            return previous, []
+        pending = BackgroundTasks()
+        saved = _apply_project_sprint_plan(project_id, sprint_id, payload, pending, user)
+        store.save_mutation(
+            MutationReceipt(
+                id=operation_id,
+                project_id=project_id,
+                actor_id=UUID(user["id"]),
+                kind="plan",
+                fingerprint=request_hash,
+                issues=saved,
+            )
+        )
+        return saved, pending.tasks
+
+    saved, tasks = store.atomic(attempt)
+    background_tasks.tasks.extend(tasks)
+    return saved
+
+
+def _apply_project_sprint_plan(
+    project_id: UUID,
+    sprint_id: UUID,
+    payload: PlanApproval | list[PlanApply],
+    background_tasks: BackgroundTasks,
+    user: dict[str, str],
+) -> list[Issue]:
     """Write an approved plan onto the issues.
 
     Takes what the lead accepted rather than re-running the planner, so edits
@@ -694,13 +743,22 @@ def apply_project_sprint_plan(
     all_issues = store.get_project_issues(project)
     if isinstance(payload, PlanApproval):
         revision = planning_revision(
-            project, sprint, people, holidays, all_issues, logs, project_today(project),
+            project,
+            sprint,
+            people,
+            holidays,
+            all_issues,
+            logs,
+            project_today(project),
         )
         if payload.revision != revision:
-            raise HTTPException(status_code=409, detail=(
-                "This plan is out of date. Stories, dates, or team availability changed. "
-                "Re-plan before assigning work."
-            ))
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This plan is out of date. Stories, dates, or team availability changed. "
+                    "Re-plan before assigning work."
+                ),
+            )
         rows = payload.assignments
         allow_over_capacity = payload.allow_over_capacity
     else:
@@ -711,10 +769,7 @@ def apply_project_sprint_plan(
     if not rows or len({row.issue_id for row in rows}) != len(rows):
         raise HTTPException(status_code=400, detail="Include each story exactly once in a plan")
     members = set(project.member_ids)
-    issues = {
-        issue.id: issue for issue in all_issues
-        if issue.sprint_id in (sprint_id, None)
-    }
+    issues = {issue.id: issue for issue in all_issues if issue.sprint_id in (sprint_id, None)}
     for row in rows:
         if row.issue_id not in issues:
             raise HTTPException(
@@ -726,7 +781,8 @@ def apply_project_sprint_plan(
         issue = issues[row.issue_id]
         if issue.status is WorkStatus.DONE:
             raise HTTPException(
-                status_code=409, detail="Completed stories cannot be changed by a plan",
+                status_code=409,
+                detail="Completed stories cannot be changed by a plan",
             )
         if row.expected_version is not None and row.expected_version != issue.version:
             raise HTTPException(
@@ -759,10 +815,13 @@ def apply_project_sprint_plan(
             issue.sprint_id = sprint.id
         updated = store.compare_and_save_issue(issue, issues[row.issue_id].version)
         if updated is None:
-            raise HTTPException(status_code=409, detail=(
-                "A story changed while this plan was being assigned. "
-                "Refresh and re-plan to review the current assignments."
-            ))
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "A story changed while this plan was being assigned. "
+                    "No assignments were saved. Refresh and re-plan to review current work."
+                ),
+            )
         saved.append(updated)
     store.record(
         project_id,
@@ -937,6 +996,8 @@ def delete_project_issue(
     issue = store.get_issue(issue_id)
     if not issue or issue.project_id != project_id:
         raise HTTPException(status_code=404, detail="Issue not found")
+    if issue.split_into:
+        raise HTTPException(status_code=409, detail="Split originals are kept as history")
     if issue.sprint_id:
         _, sprint = require_project_sprint(project_id, issue.sprint_id, user)
         if sprint.closed_at:
@@ -962,7 +1023,18 @@ def delete_project_sprint(
         raise HTTPException(
             status_code=409, detail="Closed sprints are history and cannot be deleted"
         )
-    issues = store.get_sprint_issues(sprint_id)
+    issues = [
+        issue
+        for issue in store.get_project_issues_by_id(project_id)
+        if issue.sprint_id == sprint_id
+    ]
+    if any(issue.split_into for issue in issues):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This sprint contains retained split history. Close it to preserve that record."
+            ),
+        )
     if issues:
         raise HTTPException(
             status_code=409,

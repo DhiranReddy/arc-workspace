@@ -16,6 +16,7 @@ from ..assistant import ask, ask_streaming
 from ..dependencies import (
     current_user,
     project_today,
+    require_open_project_sprint,
     require_project_member,
     require_project_sprint,
 )
@@ -35,6 +36,7 @@ from ..models import (
     StoryIdea,
     StorySplit,
     ThreadSummary,
+    WorkStatus,
 )
 from ..store import store
 from ..writer import (
@@ -105,8 +107,14 @@ def split_a_story(
     project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> StorySplit:
     """Smaller stories to replace a big one. Proposed only; nothing is saved."""
-    project = _member(project_id, user)
-    return split_story(project, _story(project_id, issue_id))
+    project = require_project_member(project_id, user)
+    story = _story(project_id, issue_id)
+    if story.split_into or story.status is WorkStatus.DONE:
+        raise HTTPException(status_code=409, detail="Only an unfinished, active story can be split")
+    if story.sprint_id:
+        require_open_project_sprint(project_id, story.sprint_id, user)
+    ratelimit.ai_budget(user["id"])
+    return split_story(project, story)
 
 
 @router.post("/projects/{project_id}/sprints/{sprint_id}/retro", response_model=Retrospective)

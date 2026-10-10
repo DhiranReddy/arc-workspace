@@ -123,6 +123,9 @@ class Issue(IssueCreate):
     column: str | None = None
     # Pull requests naming it, newest first. Written only by GitHub's events.
     pull_requests: list[PullRequestLink] = Field(default_factory=list)
+    # A replaced story stays addressable as history, but is not active work.
+    split_into: list[UUID] = Field(default_factory=list)
+    split_from: UUID | None = None
 
     @property
     def order(self) -> float:
@@ -635,6 +638,8 @@ class Timer(BaseModel):
     id: UUID  # the person's id
     project_id: UUID
     issue_id: UUID
+    run_id: UUID | None = None
+    version: int = Field(default=1, ge=1)
     # When the current run began; None while paused.
     started_at: datetime | None = None
     # Seconds already run before it, across pauses.
@@ -643,24 +648,50 @@ class Timer(BaseModel):
     work_log_id: UUID | None = None
     settling: bool = False
 
+    @model_validator(mode="after")
+    def legacy_run(self):
+        if self.run_id is None:
+            from uuid import NAMESPACE_URL, uuid5
+
+            self.run_id = uuid5(NAMESPACE_URL, f"arc:legacy-timer:{self.id}:{self.issue_id}")
+        return self
+
     def elapsed(self, now: datetime) -> float:
         return self.banked + ((now - self.started_at).total_seconds() if self.started_at else 0)
 
 
-class TimerStart(BaseModel):
+class TimerAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: UUID | None = None
+    expected_run_id: UUID | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class TimerStart(TimerAction):
     issue_id: UUID
 
 
 class TimerView(BaseModel):
     issue_id: UUID
+    project_id: UUID
     label: str
     running: bool
     elapsed_seconds: int
+    run_id: UUID
+    version: int
+    settling: bool = False
 
 
 class TimerStopped(BaseModel):
     logged_hours: float
     label: str
+
+
+class TimerSettlement(BaseModel):
+    id: UUID  # run id, not the person's id
+    project_id: UUID
+    actor_id: UUID
+    result: TimerStopped
 
 
 class MemberSprintSummary(BaseModel):
@@ -775,6 +806,7 @@ class PlanApproval(BaseModel):
     revision: str = Field(min_length=64, max_length=64)
     assignments: list[PlanApply] = Field(min_length=1, max_length=500)
     allow_over_capacity: bool = False
+    operation_id: UUID | None = None
 
 
 class BlockedItem(BaseModel):
@@ -1315,6 +1347,58 @@ class StorySplit(BaseModel):
     note: str = ""
 
 
+class SplitPart(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=4000)
+    story_points: int = Field(default=0, ge=0, le=100)
+    acceptance: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        default_factory=list,
+        max_length=30,
+    )
+
+    @model_validator(mode="after")
+    def clean_title(self):
+        self.title = self.title.strip()
+        if not self.title:
+            raise ValueError("title must not be blank")
+        self.acceptance = [text.strip() for text in self.acceptance]
+        if any(not text for text in self.acceptance):
+            raise ValueError("acceptance criteria must not be blank")
+        return self
+
+
+class SplitApply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: UUID
+    expected_version: int = Field(ge=1)
+    parts: list[SplitPart] = Field(min_length=2, max_length=5)
+    keep_original: bool = False
+
+
+class SplitApplied(BaseModel):
+    operation_id: UUID
+    original_id: UUID
+    kept_original: bool
+    issues: list[Issue]
+
+
+class MutationReceipt(BaseModel):
+    """Committed result for a scoped retry. Stored in the same transaction."""
+
+    id: UUID
+    project_id: UUID
+    actor_id: UUID
+    kind: Literal[
+        "plan", "split", "timer_start", "timer_pause", "timer_resume", "timer_stop", "triage_accept"
+    ]
+    fingerprint: str
+    issues: list[Issue] = Field(default_factory=list)
+    timer: TimerView | None = None
+    stopped: TimerStopped | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 class MeetingNotes(BaseModel):
     notes: str = Field(min_length=1, max_length=20000)
 
@@ -1351,6 +1435,7 @@ class TriageItem(BaseModel):
     draft: StoryDraft | None = None
     status: Literal["new", "accepted", "dismissed"] = "new"
     issue_id: UUID | None = None
+    version: int = Field(default=1, ge=1)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -1360,8 +1445,26 @@ class TriageAccept(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, min_length=1, max_length=200)
-    story_points: int | None = Field(default=None, ge=0)
+    story_points: int | None = Field(default=None, ge=0, le=100)
     issue_type: IssueType | None = None
+    description: str | None = Field(default=None, max_length=3800)
+    acceptance: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(
+        default=None, max_length=30
+    )
+    expected_version: int | None = Field(default=None, ge=1)
+    operation_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def clean_review(self):
+        if self.title is not None:
+            self.title = self.title.strip()
+            if not self.title:
+                raise ValueError("title must not be blank")
+        if self.acceptance is not None:
+            self.acceptance = [text.strip() for text in self.acceptance]
+            if any(not text for text in self.acceptance):
+                raise ValueError("acceptance criteria must not be blank")
+        return self
 
 
 class Retrospective(BaseModel):

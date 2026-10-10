@@ -62,6 +62,8 @@ def end_session(session_id: UUID, user: dict[str, str] = Depends(current_user)) 
         raise HTTPException(status_code=404, detail="That device is not signed in")
     store.claim(revoked_session(session.sid))
     store.delete_where("sessions", id=session.id)
+
+
 # Secrets that prove who someone is: never written out, even to them. A copy of
 # the authenticator secret in a download is a second phone.
 PRIVATE = (
@@ -102,9 +104,7 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
     me = UUID(user["id"])
     projects = store.get_user_projects(me)
     return {
-        "account": {
-            key: value for key, value in user.items() if key not in PRIVATE
-        },
+        "account": {key: value for key, value in user.items() if key not in PRIVATE},
         "notifications": dump(store.get_notifications(me, limit=10_000)[1]),
         "projects": [
             {
@@ -121,14 +121,14 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
                 "one_on_ones": dump(
                     m for m in store.get_project_one_on_ones(project.id) if m.member_id == me
                 ),
-                "leave": dump(
-                    h for h in store.get_project_holidays(project) if h.member_id == me
-                ),
+                "leave": dump(h for h in store.get_project_holidays(project) if h.member_id == me),
                 "work_logs": dump(
                     log for log in store.get_project_work_logs(project) if log.member_id == me
                 ),
                 "assigned_stories": dump(
-                    issue for issue in store.get_project_issues(project) if issue.assignee_id == me
+                    issue
+                    for issue in store.get_project_issues_by_id(project.id)
+                    if issue.assignee_id == me
                 ),
                 "memories": dump(
                     memory
@@ -179,6 +179,8 @@ def delete_my_account(
     store.delete_where("notifications", user_id=me)
     store.delete_where("timers", id=me)
     store.delete_where("sessions", user_id=me)
+    store.delete_where("operations", actor_id=me)
+    store.delete_where("timer_settlements", actor_id=me)
     store.delete_where("members", id=me)
     store.delete_user(me)
 
@@ -198,7 +200,7 @@ def _forget_name(project: Project, me: UUID, name: str) -> None:
 
 
 def _leave_project(project: Project, me: UUID) -> None:
-    for issue in store.get_project_issues(project):
+    for issue in store.get_project_issues_by_id(project.id):
         if issue.assignee_id == me and issue.status is not WorkStatus.DONE:
             issue.assignee_id = None
             store.save_issue(issue)
@@ -240,9 +242,11 @@ def _delete_project(project: Project) -> None:
         "epics",
         "attachments",
         "timers",
+        "timer_settlements",
         "triage",
         "one_on_ones",
     ):
         store.delete_where(collection, project_id=project.id)
+    store.delete_where("operations", project_id=project.id)
     store.delete_where("integrations", id=project.id)
     store.delete_where("projects", id=project.id)
