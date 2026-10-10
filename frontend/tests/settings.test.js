@@ -79,12 +79,14 @@ test('a lead turns the model off for the project', async () => {
 
 test('one device is signed out, then all the others', async () => {
   document.querySelector('[data-end-session="s2"]').click();
+  document.querySelector('#confirmation-accept').click();
   await settle();
   expect(sent('DELETE').map(([path]) => path)).toEqual(['/auth/me/sessions/s2']);
   expect(document.querySelector('[data-end-session="s2"]')).toBeNull();
 
   globalThis.fetch.mockClear();
   document.querySelector('#end-other-sessions').click();
+  document.querySelector('#confirmation-accept').click();
   await settle();
   expect(sent('DELETE').map(([path]) => path)).toEqual(['/auth/me/sessions/s3']);
 });

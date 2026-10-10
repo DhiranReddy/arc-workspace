@@ -15,7 +15,7 @@ beforeEach(() => {
   document.body.innerHTML = '';
   vi.spyOn(globalThis, 'fetch').mockResolvedValue({
     ok: false,
-    status: 401,
+    status: 503,
     json: async () => ({}),
   });
 });
@@ -29,7 +29,8 @@ test('a signed-out visitor gets the sign-in page', async () => {
 
   expect(document.querySelector('#auth-form')).not.toBeNull();
   expect(document.querySelector('[name="email"]')).not.toBeNull();
-  expect(document.querySelector('[name="password"]')).not.toBeNull();
+  expect(document.querySelector('[name="password"]')).toBeNull();
+  expect(document.querySelector('.auth-submit').textContent).toBe('Continue with email');
   // Sign-in, not sign-up: no name field until you switch.
   expect(document.querySelector('[name="name"]')).toBeNull();
 });
@@ -67,6 +68,7 @@ test('signing out revokes the token and clears the cached workspace', async () =
 
   document.querySelector('#account').click();
   document.querySelector('#logout').click();
+  document.querySelector('#confirmation-accept').click();
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   expect(globalThis.fetch).toHaveBeenCalledWith(
@@ -86,6 +88,7 @@ test('signing out still ends the session when the revoke call fails', async () =
 
   document.querySelector('#account').click();
   document.querySelector('#logout').click();
+  document.querySelector('#confirmation-accept').click();
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   expect(localStorage.getItem('aas_token')).toBeNull();

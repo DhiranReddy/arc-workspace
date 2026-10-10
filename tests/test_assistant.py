@@ -120,14 +120,14 @@ def test_without_a_model_the_facts_answer_what_they_can() -> None:
     project, ada, *_, base = setup(client)
 
     about_grace, _ = ask(client, base, ada, 'What is Grace doing?', None)
-    load, _ = ask(client, base, ada, 'Who has capacity?', None)
+    load, _ = ask(client, base, ada, 'Who has room this sprint?', None)
     other, _ = ask(client, base, ada, 'Write me a poem', None)
 
     assert 'Grace' in about_grace.json()['answer']
     assert 'Shared: fixed retries' in about_grace.json()['answer']
     assert 'interviewing' not in about_grace.json()['answer']
     assert 'load' in load.json()['answer']
-    assert 'Without a model' in other.json()['answer']
+    assert 'once a model is connected' in other.json()['answer']
     assert about_grace.json()['generated_by'] == 'rules'
 
 

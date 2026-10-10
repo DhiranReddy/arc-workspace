@@ -27,6 +27,7 @@ test('a story is timed from its panel, and the dashboard counts and stops it', a
     number: 4,
   };
   const posted = [];
+  let currentTimer = null;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
     const path = String(url);
     let body = [];
@@ -35,7 +36,8 @@ test('a story is timed from its panel, and the dashboard counts and stops it', a
       body = path.endsWith('/stop')
         ? { logged_hours: 1.25, label: 'ATL-4 Refunds' }
         : { issue_id: 'i1', label: 'ATL-4 Refunds', running: true, elapsed_seconds: 3599 };
-    } else if (path.endsWith('/timer')) body = null;
+      currentTimer = path.endsWith('/stop') ? null : body;
+    } else if (path.endsWith('/timer')) body = currentTimer;
     else if (path.endsWith('/sprints/s1/issues')) body = [story];
     else if (path.endsWith('/sprints'))
       body = [

@@ -2505,8 +2505,11 @@ button.backlog-title:hover strong {
 }
 .split-parts li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px var(--s2);
+  grid-template-columns: minmax(0, 1fr) 76px;
+  gap: var(--s2);
+}
+.split-description {
+  grid-column: 1 / -1;
 }
 .split-parts small {
   grid-column: 1 / -1;

@@ -10,6 +10,25 @@ from app.main import app
 from tests.test_review import team
 from tests.test_sprint_lifecycle import make_issue, make_sprint
 
+
+def test_members_can_read_connection_status_but_never_secrets_or_change_connections() -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    base = f"/projects/{project['id']}/integrations"
+    connected = client.put(
+        f"{base}/slack", headers=ada,
+        json={"webhook_url": "https://hooks.slack.com/services/T123/B123/private-secret"},
+    )
+    assert connected.status_code == 200
+    status = client.get(base, headers=grace)
+    assert status.status_code == 200
+    assert status.json()["slack_connected"] is True
+    assert set(status.json()) == {
+        "slack_connected", "github_connected", "sentry_connected", "slack_command_connected",
+    }
+    assert "private-secret" not in status.text
+    assert client.delete(f"{base}/slack", headers=grace).status_code == 403
+
 JIRA = '''Summary,Description,Issue Type,Story Points,Status,Assignee
 Rebuild checkout,"Cards, wallets and retries",Story,5,To Do,grace@example.com
 Fix refund rounding,,Bug,2,In Progress,Grace

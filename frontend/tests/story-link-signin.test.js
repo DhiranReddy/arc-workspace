@@ -43,6 +43,7 @@ test('the story opens once you have signed in', async () => {
   expect(document.querySelector('#auth-form')).not.toBeNull();
 
   document.querySelector('input[name="email"]').value = 'ada@example.com';
+  document.querySelector('#auth-form').dispatchEvent(new Event('submit', { cancelable: true }));
   document.querySelector('input[name="password"]').value = 'correct horse battery';
   document.querySelector('#auth-form').dispatchEvent(new Event('submit', { cancelable: true }));
   await settle();

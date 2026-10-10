@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "AI Auto Scrum",
-  "short_name": "Auto Scrum",
+  "name": "Arc",
+  "short_name": "Arc",
   "description": "Sprints planned against who is actually available, and the work journal your reviews are written from.",
   "start_url": "/",
   "scope": "/",

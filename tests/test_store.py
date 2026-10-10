@@ -140,6 +140,36 @@ def test_reads_are_scoped_to_the_project_asked_about(store: MongoStore) -> None:
     assert [s.name for s in store.get_project_sprints(mine.id)] == ["Sprint 1"]
 
 
+def test_conditional_story_write_rejects_two_edits_of_the_same_version(store: MongoStore) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from uuid import uuid4
+
+    from app.store import MemoryStore
+
+    for database in [store, MemoryStore()]:
+        original = database.add_issue(Issue(project_id=uuid4(), title="Original"))
+        barrier = Barrier(2)
+
+        def edit(title):
+            draft = database.get_issue(original.id).model_copy(deep=True)
+            version = draft.version
+            draft.title = title
+            barrier.wait(timeout=5)
+            return database.compare_and_save_issue(draft, version)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(edit, ["First", "Second"]))
+        winners = [result for result in results if result is not None]
+        assert len(winners) == 1
+        assert database.get_issue(original.id).version == 2
+        assert database.get_issue(original.id).title == winners[0].title
+        # A stale write must never recreate a deleted story.
+        database.delete_issue(original.id)
+        assert database.compare_and_save_issue(winners[0], 2) is None
+        assert database.get_issue(original.id) is None
+
+
 def test_members_come_back_in_the_project_order(store: MongoStore) -> None:
     from uuid import uuid4
 

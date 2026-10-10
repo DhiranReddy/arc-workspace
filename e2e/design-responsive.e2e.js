@@ -1,0 +1,158 @@
+import { expect, test } from '@playwright/test';
+import { open, person, withDemo } from './helpers.js';
+
+const columns = async (locator) =>
+  locator.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
+
+const openView = async (page, width, view, tab) => {
+  const suffix = tab ? `[data-memory-tab="${tab}"]` : '';
+  if (width > 900) {
+    await page.locator(`.sidebar [data-view="${view}"]${suffix}`).click();
+    return;
+  }
+  const primary = page.locator(`.mobile-tabbar > [data-view="${view}"]${suffix}`);
+  if (await primary.count()) {
+    await primary.click();
+    return;
+  }
+  await page.locator('.mobile-more > summary').click();
+  await page.locator(`.mobile-more-sheet [data-view="${view}"]${suffix}`).click();
+};
+
+test('all workspace designs reflow without page overflow', async ({ page, request }) => {
+  const ada = await person(request);
+  const project = await withDemo(request, ada);
+  await open(page, ada, project);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(248, 249, 255)');
+  const themeToggle = page.locator('#theme-toggle');
+  await themeToggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 16, 14)');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 16, 14)');
+  await themeToggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  const views = [
+    ['work'],
+    ['backlog'],
+    ['analytics'],
+    ['sprints'],
+    ['team'],
+    ['calendar'],
+    ['standup'],
+    ['memory', 'journal'],
+    ['memory', 'reviews'],
+    ['memory', 'knowledge'],
+    ['settings'],
+    ['plan'],
+  ];
+  const sizes = [
+    { width: 1440, metricColumns: 4 },
+    { width: 1200, metricColumns: 2 },
+    { width: 900, metricColumns: 2 },
+    { width: 390, metricColumns: 1 },
+  ];
+
+  for (const size of sizes) {
+    await page.setViewportSize({ width: size.width, height: 900 });
+    if (size.width === 1440) {
+      await expect(page.locator('.page-head h1')).toHaveCSS('font-size', '40px');
+      await expect(page.locator('.kbd-hint')).toHaveCSS('width', '440px');
+      await expect(page.locator('.stat-card .stat-value strong').first()).toHaveCSS(
+        'font-size',
+        '40px',
+      );
+      await expect(page.locator('.card').first()).toHaveCSS('border-top-width', '1px');
+      await expect(page.locator('.user-chip')).toHaveCSS('border-radius', '999px');
+      await page.locator('.sidebar [data-view="work"]').click();
+      const sprintMetrics = page.locator('.board-summary .metrics .metric');
+      await expect(sprintMetrics).toHaveCount(4);
+      const metricTops = await sprintMetrics.evaluateAll((elements) =>
+        elements.map((element) => Math.round(element.getBoundingClientRect().top)),
+      );
+      expect(new Set(metricTops).size).toBe(1);
+      await page.locator('.sidebar [data-view="overview"]').click();
+      const setup = page.locator('.setup');
+      if (await setup.count()) {
+        await expect
+          .poll(() =>
+            setup.evaluate(
+              (element) =>
+                element.getBoundingClientRect().bottom <=
+                document.querySelector('.stat-cards').getBoundingClientRect().top,
+            ),
+          )
+          .toBe(true);
+        await expect
+          .poll(() => setup.evaluate((element) => element.getBoundingClientRect().height))
+          .toBeLessThan(112);
+      }
+      await page.locator('.sidebar [data-view="memory"][data-memory-tab="reviews"]').click();
+      const reviewsHead = page.locator('.page-head.reviews-head');
+      await expect(reviewsHead).toBeVisible();
+      await expect
+        .poll(() =>
+          reviewsHead.evaluate((element) => {
+            const title = element.querySelector('.page-title').getBoundingClientRect();
+            const actions = element.querySelector('.page-actions').getBoundingClientRect();
+            return actions.left > title.left && actions.left >= title.right - 1;
+          }),
+        )
+        .toBe(true);
+      await expect(page.locator('.stat-cards').first()).toBeVisible();
+      await page.locator('.sidebar [data-view="sprints"]').click();
+      const draftRetro = page.locator('.page-head [data-retro]');
+      await expect(draftRetro).toHaveText(/draft retrospective/i);
+      await expect
+        .poll(async () => {
+          const sprintId = await draftRetro.getAttribute('data-retro');
+          return page.locator(`.sprint-card.current [data-retro="${sprintId}"]`).count();
+        })
+        .toBe(1);
+      await page.locator('.sidebar [data-view="overview"]').click();
+    } else if (size.width <= 900) {
+      await expect(page.locator('.page-head h1')).toHaveCSS('font-size', '30px');
+    }
+    for (const [view, tab] of views) {
+      await openView(page, size.width, view, tab);
+      await expect(page.locator('.page-head h1')).toBeVisible();
+      await expect
+        .poll(() =>
+          page
+            .locator('.content')
+            .evaluate((element) => element.scrollWidth <= element.clientWidth),
+        )
+        .toBe(true);
+      const pageMetrics = page.locator('.stat-cards').first();
+      if (await pageMetrics.count())
+        await expect.poll(() => columns(pageMetrics)).toBe(size.metricColumns);
+    }
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('.sidebar [data-view="overview"]').click();
+  await page.locator('#new-issue').click();
+  const storySheet = page.locator('.modal-backdrop.sheet .modal');
+  await expect(storySheet).toBeVisible();
+  await expect(storySheet.getByRole('heading', { name: /create new story/i })).toBeVisible();
+  await expect(storySheet.getByLabel('Epic')).toBeVisible();
+  await expect(storySheet.locator('#write-story')).toBeVisible();
+  await expect(storySheet.locator('[name="checklist"]')).toBeVisible();
+  await expect
+    .poll(() => storySheet.evaluate((element) => element.getBoundingClientRect().width))
+    .toBeGreaterThan(760);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => storySheet.evaluate((element) => element.getBoundingClientRect().width))
+    .toBe(390);
+  await expect
+    .poll(() =>
+      storySheet
+        .locator('.sheet-body')
+        .evaluate((element) => element.scrollWidth <= element.clientWidth),
+    )
+    .toBe(true);
+});

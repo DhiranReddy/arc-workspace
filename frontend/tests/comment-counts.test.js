@@ -52,6 +52,15 @@ beforeEach(async () => {
           mentions: ['u2'],
           created_at: '2026-09-25T09:00:00Z',
         },
+        {
+          id: 'c2',
+          issue_id: 'i1',
+          author_id: 'u2',
+          author_name: 'Grace Hopper',
+          text: 'Yes, fixed.',
+          mentions: [],
+          created_at: '2026-09-25T10:00:00Z',
+        },
       ];
     } else if (path.endsWith('/sprints/s1/issues')) {
       body = [story('i1', 'Talked about', 2), story('i2', 'Quiet', 0)];

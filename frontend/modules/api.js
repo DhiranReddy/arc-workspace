@@ -9,23 +9,43 @@ export const apiRequest = async (path, options = {}, token = '') => {
   } catch {
     // fetch rejects before there is any response to read, so the branch below
     // never runs and the browser's own "Failed to fetch" reached the user.
-    throw new Error('Could not reach the server. Check your connection and try again.');
+    throw Object.assign(
+      new Error('Could not reach the server. Check your connection and try again.'),
+      { retryable: true },
+    );
   }
 
-  const body = response.status === 204 ? null : await response.json().catch(() => null);
+  let unreadable = false;
+  const body =
+    response.status === 204
+      ? null
+      : await response.json().catch(() => {
+          unreadable = true;
+          return null;
+        });
   if (!response.ok) {
     if (response.status === 429) {
-      throw new Error(body?.detail || 'Too many attempts. Try again shortly.');
+      throw Object.assign(new Error(body?.detail || 'Too many attempts. Try again shortly.'), {
+        status: response.status,
+        retryable: true,
+      });
     }
     if (response.status >= 500) {
-      throw new Error('The server had a problem with that. Try again in a moment.');
+      throw Object.assign(
+        new Error(body?.detail || 'The server had a problem with that. Try again in a moment.'),
+        { status: response.status, retryable: true },
+      );
     }
     // A validation failure's detail is a list of problems; say them, not "[object Object]".
     const detail = Array.isArray(body?.detail)
       ? body.detail.map((problem) => String(problem.msg).replace(/^Value error, /, '')).join(' ')
       : body?.detail;
-    throw new Error(detail || 'That did not work.');
+    throw Object.assign(new Error(detail || 'That did not work.'), { status: response.status });
   }
+  if (unreadable)
+    throw Object.assign(new Error('The server response could not be confirmed. Try again.'), {
+      retryable: true,
+    });
   return body;
 };
 

@@ -28,8 +28,9 @@ test('a pasted image lands in the comment, and shows once posted', async () => {
       posted.push(text);
       body = {
         id: 'c1',
-        author_id: 'u2',
-        author_name: 'Grace',
+        issue_id: 'b1',
+        author_id: 'u1',
+        author_name: 'Ada',
         text,
         mentions: ['u1'],
         created_at: '2026-09-26T10:00:00Z',

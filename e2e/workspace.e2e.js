@@ -5,8 +5,8 @@ test('someone signs up, opens a demo, and finds the sprint', async ({ page }) =>
   await page.goto('/');
   await page.getByRole('button', { name: 'Create an account' }).click();
   await page.getByLabel('Full name').fill('Grace Hopper');
-  await page.getByLabel('Work email').fill(`grace-${Date.now()}@example.com`);
-  await page.getByLabel('Password').fill('correct horse battery');
+  await page.getByLabel('Email address').fill(`grace-${Date.now()}@example.com`);
+  await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
   await page.locator('.auth-submit').click();
   await page.getByRole('button', { name: /open a demo workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Sprint 04 Overview' })).toBeVisible();
@@ -23,6 +23,29 @@ test('a card dragged to Done stays there after a reload', async ({ page, request
   await expect(page.locator('[data-column="done"]')).toContainText('Receipt emails');
   await page.reload();
   await expect(page.locator('[data-column="done"]')).toContainText('Receipt emails');
+});
+
+test('an archived story opens read-only through its direct link', async ({ page, request }) => {
+  const ada = await person(request);
+  const project = await withDemo(request, ada);
+  const headers = { Authorization: `Bearer ${ada.access_token}` };
+  const sprints = await request.get(`/projects/${project.id}/sprints`, { headers });
+  const closed = (await sprints.json()).find((sprint) => sprint.closed_at);
+  const stories = await request.get(`/projects/${project.id}/sprints/${closed.id}/issues`, {
+    headers,
+  });
+  const [story] = await stories.json();
+  await open(page, ada, project);
+  await page.goto(`/stories/${story.id}`);
+  const drawer = page.locator('#issue-drawer');
+  await expect(drawer).toBeVisible();
+  await expect(drawer.locator('.closed-story-note')).toContainText('read-only');
+  await expect(drawer.locator('#issue-title')).toBeDisabled();
+  await expect(drawer.locator('#issue-points')).toBeDisabled();
+  await expect(drawer.locator('#save-issue')).toHaveCount(0);
+  await expect(drawer.locator('#comment-text')).toBeEnabled();
+  await drawer.locator('#cancel-issue').click();
+  await expect(drawer).toHaveCount(0);
 });
 
 test('a teammate’s change appears without a reload', async ({ browser, request }) => {

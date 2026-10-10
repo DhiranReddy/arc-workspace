@@ -3,6 +3,20 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
+def test_sprint_planning_respects_the_shared_ai_allowance() -> None:
+    from app import ratelimit
+
+    client = TestClient(app)
+    user, headers, project, sprint = project_with_sprint(client)
+    for _ in range(ratelimit.AI_LIMIT):
+        ratelimit.ai_budget(user['id'])
+    blocked = client.post(
+        f"/projects/{project['id']}/sprints/{sprint['id']}/plan", headers=headers,
+    )
+    assert blocked.status_code == 429
+    assert 'Retry-After' in blocked.headers
+
+
 def project_with_sprint(client: TestClient) -> tuple[dict, str, dict, dict]:
     signup = client.post(
         '/auth/signup',

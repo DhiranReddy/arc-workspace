@@ -1,4 +1,4 @@
-/* AI Auto Scrum — design system.
+/* Arc — design system.
 
    Restrained on purpose. This is a tool a team keeps open all day, so it
    favours density and calm over personality: one accent colour, a tight type
@@ -17,9 +17,9 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  /* The palette of the design in ai-auto-scrum-designs/: a cool mist canvas,
+  /* The palette of the designs in auto scrum designs/: a cool mist canvas,
      pure white cards, deep evergreen for what matters and mint for progress.
      Every text colour clears WCAG AA (4.5:1) on every surface it is used on,
      in both themes -- tests/contrast.test.js measures it. */
@@ -121,81 +121,80 @@
   --radius-lg: 24px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / 3%), 0 1px 3px rgb(15 23 42 / 4%);
-  --shadow: 0 1px 2px rgb(15 23 42 / 3%), 0 8px 24px -4px rgb(15 23 42 / 5%);
-  --shadow-lg: 0 24px 48px -12px rgb(15 23 42 / 16%);
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 3%), 0 8px 24px -16px rgb(15 23 42 / 16%);
+  --shadow: 0 2px 4px rgb(15 23 42 / 3%), 0 18px 42px -22px rgb(15 23 42 / 22%);
+  --shadow-lg: 0 30px 70px -24px rgb(15 23 42 / 24%);
   --shadow-hero: 0 12px 32px -8px rgb(10 92 54 / 35%);
 
   --sidebar-w: 260px;
   --topbar-h: 64px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #0c100e;
-    --frame: #0c100e;
-    --bg: #0c100e;
-    --surface: #131a16;
-    --surface-2: #16211b;
-    --surface-3: #1b2921;
-    --surface-4: #22332a;
-    --surface-5: #2a3f33;
-    --border: #1f2e25;
-    --border-strong: #2a3f33;
-    /* Inverted: the high-contrast button is emerald with dark ink. */
-    --ink: #10b981;
-    --ink-text: #04331c;
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #0c100e;
+  --frame: #0c100e;
+  --bg: #0c100e;
+  --surface: #131a16;
+  --surface-2: #16211b;
+  --surface-3: #1b2921;
+  --surface-4: #22332a;
+  --surface-5: #2a3f33;
+  --border: #1f2e25;
+  --border-strong: #2a3f33;
+  /* Inverted: the high-contrast button is emerald with dark ink. */
+  --ink: #10b981;
+  --ink-text: #04331c;
 
-    --text: #f1f5f3;
-    --text-2: #a3b0bd;
-    --text-3: #94a3b8;
+  --text: #f1f5f3;
+  --text-2: #a3b0bd;
+  --text-3: #94a3b8;
 
-    --accent: #10b981;
-    --accent-hover: #34d399;
-    --accent-soft: #123526;
-    --accent-text: #04331c;
-    /* Mint chips go dark green with light ink, as the dark design draws them. */
-    --mint: #134e36;
-    --mint-text: #6ee7b7;
-    --mint-2: #34d399;
-    --mint-soft: #123526;
-    --accent-2: #10b981;
-    --accent-3: #34d399;
-    --accent-4: #0b5c3d;
-    --hatch: #94a3b8;
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-soft: #123526;
+  --accent-text: #04331c;
+  /* Mint chips go dark green with light ink, as the dark design draws them. */
+  --mint: #134e36;
+  --mint-text: #6ee7b7;
+  --mint-2: #34d399;
+  --mint-soft: #123526;
+  --accent-2: #10b981;
+  --accent-3: #34d399;
+  --accent-4: #0b5c3d;
+  --hatch: #94a3b8;
 
-    --risk: #f87171;
-    --risk-soft: #2c1a1c;
-    --watch: #fbbf24;
-    --watch-soft: #2a2115;
-    --good: #34d399;
-    --good-soft: #123526;
+  --risk: #f87171;
+  --risk-soft: #2c1a1c;
+  --watch: #fbbf24;
+  --watch-soft: #2a2115;
+  --good: #34d399;
+  --good-soft: #123526;
 
-    --nav-bg: #0f1412;
-    --nav-hover: #16211b;
-    --nav-active: #123526;
-    --nav-border: #1f2e25;
-    --nav-text: #cfd8d3;
-    --nav-text-2: #94a3b8;
-    --nav-active-text: #34d399;
-    --nav-accent: #10b981;
+  --nav-bg: #0f1412;
+  --nav-hover: #16211b;
+  --nav-active: #123526;
+  --nav-border: #1f2e25;
+  --nav-text: #cfd8d3;
+  --nav-text-2: #94a3b8;
+  --nav-active-text: #34d399;
+  --nav-accent: #10b981;
 
-    --hero-bg: #0f4e34;
-    --hero-bg-2: #0b3a27;
-    --hero-text: #ffffff;
-    --hero-text-2: #a7f3d0;
-    --hero-accent: #34d399;
-    --hero-border: #1a7a52;
+  --hero-bg: #0f4e34;
+  --hero-bg-2: #0b3a27;
+  --hero-text: #ffffff;
+  --hero-text-2: #a7f3d0;
+  --hero-accent: #34d399;
+  --hero-border: #1a7a52;
 
-    --ai: #34d399;
-    --ai-soft: #16211b;
-    --ai-spark: #34d399;
+  --ai: #34d399;
+  --ai-soft: #16211b;
+  --ai-spark: #34d399;
 
-    --shadow-sm: none;
-    --shadow: none;
-    --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 65%);
-    --shadow-hero: 0 12px 32px -8px rgb(0 0 0 / 50%);
-  }
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 65%);
+  --shadow-hero: 0 12px 32px -8px rgb(0 0 0 / 50%);
 }
 
 *,

@@ -2,6 +2,7 @@ import { localDay } from './format.js';
 import { persistKeys, persistRaw, rawStorage, storage } from './storage.js';
 import { clearAccountDrafts } from './drafts.js';
 import { clearAccountReviewDrafts } from './review-drafts.js';
+import { clearAccountCommentDrafts } from './comment-drafts.js';
 
 /** How many backlog stories the workspace reads at a time. */
 export const BACKLOG_PAGE = 100;
@@ -128,6 +129,9 @@ export const state = {
   // otherwise carry every story's comments on every re-read.
   comments: null,
   commentDraft: '',
+  commentRecovery: null,
+  commentBusy: false,
+  deletingComments: new Set(),
   // An @ being typed in the comment box: where it starts and what follows it.
   mention: null,
   mentionIndex: 0,
@@ -268,6 +272,7 @@ export const resetWorkspace = () => {
     'columnsDraft',
     'openIssue',
     'comments',
+    'commentRecovery',
     'split',
     'activeReview',
     'retro',
@@ -307,6 +312,7 @@ export const resetWorkspace = () => {
     'memoryExtracting',
     'hydrated',
     'journalSaving',
+    'commentBusy',
     'applyingPlan',
     'timerBusy',
     'planningIncludeBacklog',
@@ -322,12 +328,14 @@ export const resetWorkspace = () => {
   state.backlogPage = 0;
   state.issueAssignee = state.issueEpic = state.issueLabel = 'all';
   state.pendingDeletes = new Set();
+  state.deletingComments = new Set();
   state.sessionClock = { startedAt: null, elapsed: 0 };
   state.view = 'overview';
 };
 export const clearSession = (notice = '') => {
   clearAccountDrafts(state.user?.id);
   clearAccountReviewDrafts(state.user?.id);
+  clearAccountCommentDrafts(state.user?.id);
   state.authEmail = '';
   resetWorkspace();
   state.user = null;

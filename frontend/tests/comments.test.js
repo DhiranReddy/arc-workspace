@@ -130,6 +130,12 @@ test('only your own comments offer Delete, and deleting takes it off the page', 
   ).toEqual(['c2']);
 
   document.querySelector('[data-delete-comment="c2"]').click();
+  expect(document.querySelector('#confirmation-cancel')).toBe(document.activeElement);
+  document.querySelector('#confirmation-cancel').click();
+  await settle();
+  expect(requests().some(([method]) => method === 'DELETE')).toBe(false);
+  document.querySelector('[data-delete-comment="c2"]').click();
+  document.querySelector('#confirmation-accept').click();
   await settle();
 
   expect(requests()).toContainEqual(['DELETE', '/projects/p1/issues/i1/comments/c2']);
@@ -154,4 +160,283 @@ test('a blank comment is never sent', async () => {
   await settle();
 
   expect(requests().some(([method]) => method === 'POST')).toBe(false);
+});
+
+const type = (text) => {
+  const box = document.querySelector('#comment-text');
+  box.value = text;
+  box.dispatchEvent(new Event('input'));
+};
+const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const success = (text, issueId = 'i1') =>
+  response({
+    id: 'posted',
+    issue_id: issueId,
+    author_id: 'u1',
+    author_name: 'Ada',
+    text,
+    created_at: new Date().toISOString(),
+  });
+const posts = () =>
+  requests().filter(([method, path]) => method === 'POST' && path.endsWith('/comments'));
+
+test('closing and reopening recovers a draft; discard is deliberate and does not delete comments', async () => {
+  await open();
+  type('Unsent decision');
+  document.querySelector('#close-issue').click();
+  await open();
+  expect(document.querySelector('#comment-text').value).toBe('Unsent decision');
+  expect(document.querySelector('#comment-device-status').textContent).toContain(
+    'saved on this device',
+  );
+  document.querySelector('#comment-discard').click();
+  document.querySelector('#confirmation-cancel').click();
+  await settle();
+  expect(document.querySelector('#comment-text').value).toBe('Unsent decision');
+  document.querySelector('#comment-discard').click();
+  document.querySelector('#confirmation-accept').click();
+  await settle();
+  expect(document.querySelector('#comment-text').value).toBe('');
+  expect(document.querySelectorAll('.comment')).toHaveLength(2);
+  expect(posts()).toHaveLength(0);
+});
+
+test('keyboard repeat and re-entry cannot double send; success preserves newer typing', async () => {
+  await open();
+  const fallback = globalThis.fetch.getMockImplementation();
+  let finish;
+  globalThis.fetch.mockImplementation((url, init) =>
+    init?.method === 'POST' && String(url).endsWith('/comments')
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : fallback(url, init),
+  );
+  type('First');
+  document.querySelector('#post-comment').click();
+  document
+    .querySelector('#comment-text')
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true }));
+  document.querySelector('#close-issue').click();
+  await open();
+  expect(document.querySelector('#post-comment').disabled).toBe(true);
+  type('Second thought');
+  document
+    .querySelector('#comment-text')
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
+  expect(posts()).toHaveLength(1);
+  finish(success('First'));
+  await settle();
+  expect(document.querySelector('#comment-text').value).toBe('Second thought');
+  expect(document.querySelector('.comment-list').textContent).toContain('First');
+  expect(document.querySelector('#post-comment').disabled).toBe(false);
+});
+
+test('lost and malformed send results remain visible and never automatically repost', async () => {
+  await open();
+  const fallback = globalThis.fetch.getMockImplementation();
+  globalThis.fetch.mockImplementation((url, init) =>
+    init?.method === 'POST' && String(url).endsWith('/comments')
+      ? Promise.reject(new TypeError('lost response'))
+      : fallback(url, init),
+  );
+  type('Possibly sent');
+  document.querySelector('#post-comment').click();
+  await settle();
+  expect(document.querySelector('.comment-pending').textContent).toContain('wasn’t confirmed');
+  document.querySelector('#close-issue').click();
+  await open();
+  expect(posts()).toHaveLength(1);
+  document.querySelector('#post-comment').click();
+  expect(document.querySelector('#confirmation').textContent).toContain('avoid posting it twice');
+  document.querySelector('#confirmation-cancel').click();
+  await settle();
+  expect(posts()).toHaveLength(1);
+  globalThis.fetch.mockImplementation((url, init) =>
+    init?.method === 'POST' && String(url).endsWith('/comments')
+      ? Promise.resolve(response({}))
+      : fallback(url, init),
+  );
+  document.querySelector('#post-comment').click();
+  document.querySelector('#confirmation-accept').click();
+  await settle();
+  expect(posts()).toHaveLength(2);
+  expect(document.querySelector('.comment-pending pre').textContent).toBe('Possibly sent');
+  expect(document.querySelector('#comment-text').value).toBe('Possibly sent');
+});
+
+test('known validation rejection keeps editable text without an unconfirmed-send warning', async () => {
+  await open();
+  const fallback = globalThis.fetch.getMockImplementation();
+  globalThis.fetch.mockImplementation((url, init) =>
+    init?.method === 'POST' && String(url).endsWith('/comments')
+      ? Promise.resolve(response({ detail: 'Text too long' }, 422))
+      : fallback(url, init),
+  );
+  type('Rejected draft');
+  document.querySelector('#post-comment').click();
+  await settle();
+  expect(document.querySelector('.comment-pending')).toBeNull();
+  expect(document.querySelector('#comment-text').value).toBe('Rejected draft');
+});
+
+test('discussion read failure is not an empty thread and deliberate retry preserves typing', async () => {
+  const fallback = globalThis.fetch.getMockImplementation();
+  globalThis.fetch.mockImplementation((url, init) =>
+    String(url).endsWith('/comments')
+      ? Promise.resolve(response({ detail: 'Discussion offline' }, 503))
+      : fallback(url, init),
+  );
+  await open();
+  expect(document.querySelector('.discussion').textContent).toContain('Discussion offline');
+  expect(document.querySelector('.discussion').textContent).not.toContain('Nothing said yet');
+  type('Keep my words');
+  document
+    .querySelector('#comment-text')
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true }));
+  expect(posts()).toHaveLength(0);
+  globalThis.fetch.mockImplementation(fallback);
+  document.querySelector('#discussion-retry').click();
+  await settle();
+  expect(document.querySelectorAll('.comment')).toHaveLength(2);
+  expect(document.querySelector('#comment-text').value).toBe('Keep my words');
+});
+
+test('a failed refresh keeps loaded comments and explains why sending is disabled', async () => {
+  await open();
+  type('Keep this thought');
+  globalThis.fetch.mockResolvedValue(response({ detail: 'Refresh unavailable' }, 503));
+  document.querySelector('#discussion-retry').click();
+  await settle();
+  expect(document.querySelectorAll('.comment')).toHaveLength(2);
+  expect(document.querySelector('.discussion').textContent).toContain(
+    'Showing the last loaded discussion',
+  );
+  expect(document.querySelector('.discussion').textContent).toContain('Refresh unavailable');
+  expect(document.querySelector('#post-comment').disabled).toBe(true);
+  expect(document.querySelector('#comment-text').value).toBe('Keep this thought');
+});
+
+test('sign-out fences a late send response and clears all account drafts', async () => {
+  await open();
+  const fallback = globalThis.fetch.getMockImplementation();
+  let finish;
+  globalThis.fetch.mockImplementation((url, init) =>
+    init?.method === 'POST' && String(url).endsWith('/comments')
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : fallback(url, init),
+  );
+  type('First account');
+  document.querySelector('#post-comment').click();
+  const { state, clearSession } = await import('../modules/state.js');
+  clearSession();
+  state.user = { id: 'u2', name: 'Grace' };
+  state.token = 'new-token';
+  state.project = { id: 'p2', name: 'Other', key: 'OTH' };
+  state.openIssue = null;
+  document.dispatchEvent(new Event('aas:synced'));
+  finish(success('First account'));
+  await settle();
+  const { hasCommentDrafts } = await import('../modules/comment-drafts.js');
+  expect(hasCommentDrafts('u1')).toBe(false);
+  expect(state.user.id).toBe('u2');
+  expect(state.commentDraft).toBe('');
+});
+
+test('a refresh begun before a confirmed send cannot erase the new comment', async () => {
+  await open();
+  const fallback = globalThis.fetch.getMockImplementation();
+  let finishPost, finishRead;
+  globalThis.fetch.mockImplementation((url, init) => {
+    if (!String(url).endsWith('/comments')) return fallback(url, init);
+    return new Promise((resolve) => {
+      if (init?.method === 'POST') finishPost = resolve;
+      else finishRead = resolve;
+    });
+  });
+  type('Newest comment');
+  document.querySelector('#post-comment').click();
+  document.querySelector('#discussion-retry').click();
+  finishPost(success('Newest comment'));
+  await settle();
+  finishRead(response(thread));
+  await settle();
+  expect(document.querySelectorAll('.comment')).toHaveLength(3);
+  expect(document.querySelector('.comment-list').textContent).toContain('Newest comment');
+});
+
+test('a late send cannot clear another story draft or its summary', async () => {
+  await open();
+  const fallback = globalThis.fetch.getMockImplementation();
+  let finish;
+  globalThis.fetch.mockImplementation(async (url, init) => {
+    if (init?.method === 'POST' && String(url).endsWith('/comments'))
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    const original = await fallback(url, init);
+    if (String(url).endsWith('/sprints/s1/issues')) {
+      const items = await original.json();
+      return response([...items, { ...items[0], id: 'i2', title: 'Another story' }]);
+    }
+    return original;
+  });
+  type('For the first story');
+  document.querySelector('#post-comment').click();
+  const { state } = await import('../modules/state.js');
+  state.issues.push({ ...state.issues[0], id: 'i2', title: 'Another story' });
+  state.openIssue = 'i2';
+  document.dispatchEvent(new Event('aas:synced'));
+  await settle();
+  type('For the second story');
+  state.threadSummary = {
+    issueId: 'i2',
+    data: { summary: 'Keep this summary', decisions: [], generated_by: 'rules' },
+  };
+  finish(success('For the first story'));
+  await settle();
+  expect(state.openIssue).toBe('i2');
+  expect(document.querySelector('#comment-text').value).toBe('For the second story');
+  expect(state.threadSummary?.issueId).toBe('i2');
+  expect(state.comments.items.some((comment) => comment.text === 'For the first story')).toBe(
+    false,
+  );
+});
+
+test('a late read from an earlier opening cannot replace a newer read of the same story', async () => {
+  const fallback = globalThis.fetch.getMockImplementation();
+  let finishOld;
+  let reads = 0;
+  globalThis.fetch.mockImplementation((url, init) => {
+    if (String(url).endsWith('/comments') && ++reads === 1)
+      return new Promise((resolve) => {
+        finishOld = resolve;
+      });
+    return fallback(url, init);
+  });
+  await open();
+  document.querySelector('#close-issue').click();
+  await open();
+  finishOld(response([]));
+  await settle();
+  expect(document.querySelectorAll('.comment')).toHaveLength(2);
+});
+
+test('editing a draft while retry confirmation is open cancels the stale send', async () => {
+  await open();
+  const { beginCommentPost, writeCommentDraft } = await import('../modules/comment-drafts.js');
+  const scope = { userId: 'u1', projectId: 'p1', issueId: 'i1' };
+  type('Unconfirmed');
+  const draft = writeCommentDraft(scope, 'Unconfirmed');
+  beginCommentPost(scope, draft.draft.revision);
+  document.dispatchEvent(new Event('aas:synced'));
+  document.querySelector('#post-comment').click();
+  writeCommentDraft(scope, 'Changed in another tab');
+  document.querySelector('#confirmation-accept').click();
+  await settle();
+  expect(posts()).toHaveLength(0);
+  expect(document.querySelector('#comment-text').value).toBe('Changed in another tab');
+  expect(document.querySelector('.comment-pending pre').textContent).toBe('Unconfirmed');
 });

@@ -2291,7 +2291,9 @@ const discussion = (issue) => {
   const thread = state.comments?.issueId === issue.id ? state.comments.items : null;
   const said =
     thread === null
-      ? '<p class="muted-note">Reading the discussion…</p>'
+      ? state.comments?.error
+        ? ''
+        : '<p class="muted-note" role="status">Reading the discussion…</p>'
       : thread.length
         ? `<ol class="comment-list">${thread
             .map(
@@ -2304,7 +2306,7 @@ const discussion = (issue) => {
         <div>
           <p class="comment-meta"><strong>${html(comment.author_name)}</strong><time datetime="${html(comment.created_at)}">${html(moment(comment.created_at))}</time>${
             comment.author_id === state.user?.id
-              ? `<button class="link-danger" data-delete-comment="${comment.id}">Delete</button>`
+              ? `<button class="link-danger" data-delete-comment="${comment.id}"${state.deletingComments.has(comment.id) ? ' disabled' : ''}>${state.deletingComments.has(comment.id) ? 'Deleting…' : 'Delete'}</button>`
               : ''
           }</p>
           <div class="comment-text md">${withMentions(comment)}</div>
@@ -2325,14 +2327,17 @@ const discussion = (issue) => {
         }</div>`
     : '';
   return `<section class="discussion" aria-label="Discussion">
-    <div class="discussion-head"><span class="field-label">Discussion</span>${
+    <div class="discussion-head"><span class="field-label">Discussion</span><div><button type="button" class="link" id="discussion-retry"${state.comments?.loading ? ' disabled' : ''}>${state.comments?.error ? 'Retry discussion' : 'Refresh'}</button>${
       thread && thread.length >= 3 && !recap
         ? `<button type="button" class="ai-inline" id="catch-up">${spark(12)}Catch me up</button>`
         : ''
-    }</div>
+    }</div></div>
     ${summary}
+    ${state.comments?.error ? `<p class="muted-note" role="status">${html(state.comments.error)} ${thread === null ? 'Your draft is kept.' : 'Showing the last loaded discussion. Your draft is kept.'}</p>` : ''}
     ${said}
-    <label>Add a comment<textarea id="comment-text" rows="3" placeholder="Ask, decide, explain… @name tells them" aria-autocomplete="list"${picks.length ? ' aria-controls="mention-list"' : ''}>${html(state.commentDraft)}</textarea></label>
+    <label>Add a comment<textarea id="comment-text" rows="3" maxlength="4000" aria-describedby="comment-device-status" placeholder="Ask, decide, explain… @name tells them" aria-autocomplete="list"${picks.length ? ' aria-controls="mention-list"' : ''}>${html(state.commentDraft)}</textarea></label>
+    <p class="comment-device-status" id="comment-device-status" role="status">${state.commentRecovery ? (state.commentRecovery.persistent ? 'Draft saved on this device · cleared on sign-out' : 'Draft held in this tab · device storage unavailable') : 'Mention a teammate to bring them into the conversation.'}</p>
+    ${state.commentRecovery?.draft.pending && !state.commentBusy ? `<section class="comment-pending" role="status"><b>The previous send wasn’t confirmed.</b><p>Refresh the discussion to check whether it posted before sending again.</p><details><summary>Comment sent for confirmation</summary><pre>${html(state.commentRecovery.draft.pending.text)}</pre></details></section>` : ''}
     ${
       picks.length
         ? `<ul class="mention-list" id="mention-list" role="listbox" aria-label="People to mention">${picks
@@ -2343,7 +2348,7 @@ const discussion = (issue) => {
             .join('')}</ul>`
         : ''
     }
-    <div class="comment-actions"><button class="button" id="post-comment"${thread === null ? ' disabled' : ''}>Comment</button><small>⌘↵ to post</small></div>
+    <div class="comment-actions"><button class="button" id="post-comment"${thread === null || state.commentBusy || state.comments?.loading || state.comments?.error ? ' disabled' : ''}>${state.commentBusy ? 'Sending…' : 'Post comment'}</button><button type="button" class="link" id="comment-discard"${!state.commentRecovery ? ' hidden' : ''}${state.commentBusy ? ' disabled' : ''}>Discard draft</button><small>⌘↵ to post</small></div>
   </section>`;
 };
 
