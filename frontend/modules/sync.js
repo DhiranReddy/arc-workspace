@@ -41,6 +41,8 @@ export const toIssue = (issue) => ({
   column: issue.column || null,
   checklist: issue.checklist || [],
   pullRequests: issue.pull_requests || [],
+  splitInto: issue.split_into || [],
+  splitFrom: issue.split_from || null,
 });
 
 /**
@@ -82,6 +84,8 @@ export const syncProjectFromApi = async () => {
   const projectId = state.project.id;
   const token = state.token;
   const epoch = state.workspaceEpoch;
+  const timerEpoch = state.timerEpoch;
+  const timerReadBlocked = state.timerBusy;
   const base = `/projects/${projectId}`;
   const headers = { Authorization: `Bearer ${state.token}` };
   // Switched to another project while this was out -- from the picker, or by
@@ -214,7 +218,8 @@ export const syncProjectFromApi = async () => {
     if (triage !== undefined) state.triage = triage || [];
     if (oneOnOnes !== undefined) state.oneOnOnes = oneOnOnes || [];
     // When it was read, so the clock can count on from there without asking again.
-    if (timer !== undefined) state.timer = timer ? { ...timer, readAt: Date.now() } : null;
+    if (timer !== undefined && !timerReadBlocked && timerEpoch === state.timerEpoch)
+      state.timer = timer ? { ...timer, readAt: Date.now() } : null;
     state.journal = journal || state.journal;
     if (sprints) {
       state.sprints = sprints.map((sprint) => ({

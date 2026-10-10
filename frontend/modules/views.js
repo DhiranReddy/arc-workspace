@@ -16,6 +16,7 @@ import { html, initials, localDay, markdown, plainText } from './format.js';
 import { setupPending, setupSteps } from './setup.js';
 import { reviewPlan } from './planning.js';
 import { SYMBOLS, TOPS } from './symbols.js';
+import { emailProfile, entryShell } from './entry.js';
 
 // Every export here returns an HTML string and touches nothing else.
 
@@ -23,12 +24,26 @@ import { SYMBOLS, TOPS } from './symbols.js';
 const logo = () =>
   `<img class="brand-logo" src="/static/arc-mark.svg" alt="" width="32" height="32" />`;
 
+export const journalDraftNotice = () => {
+  const recovery = state.journalRecovery;
+  if (!state.journalDraft && !recovery?.pending) return '';
+  const status = state.journalSaving
+    ? 'Saving your entry… Keep this page open until it’s confirmed.'
+    : recovery?.pending
+      ? 'The previous save wasn’t confirmed. Check your journal before posting again.'
+      : recovery?.persistent
+        ? `${recovery.restored ? 'Draft recovered.' : 'Draft saved on this device.'} Not posted. Cleared on sign-out; expires after 7 days.`
+        : 'Draft is only held in this tab. Device storage is unavailable; a reload may lose it.';
+  return `<div class="draft-note${recovery?.pending ? ' uncertain' : ''}"><p role="status">${html(status)}</p>${
+    recovery?.pending
+      ? `<details><summary>Review the unconfirmed entry</summary><p>${html(recovery.pending.day)} · ${recovery.pending.shared ? 'Team standup' : 'Private'}</p><pre>${html(recovery.pending.text)}</pre></details>`
+      : ''
+  }<button type="button" class="text-button" id="journal-discard"${state.journalSaving ? ' disabled' : ''}>Discard draft</button></div>`;
+};
+
 /** A connected orbit: project scope around a shared centre, not generic layers. */
 const projectMark = (size = 20) =>
   `<svg class="project-mark" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" aria-hidden="true"><path d="M5.3 8.7a7.4 7.4 0 0 1 11.9-2.2M18.7 15.3a7.4 7.4 0 0 1-11.9 2.2M7.2 17.6 4.7 18l.4-2.5M16.8 6.4l2.5-.4-.4 2.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="m12 8.2 3.3 1.9V14L12 15.8 8.7 14v-3.9L12 8.2Z" fill="currentColor"/></svg>`;
-
-const entryHeader = () =>
-  `<header class="entry-header"><a class="entry-brand" href="/">${logo()}<span>arc<span class="entry-brand-caption">Work, in perspective.</span></span></a><span class="entry-edition">${window.__TAURI__ ? 'Desktop' : 'Workspace'}</span></header>`;
 
 const entryWorkspace = () =>
   window.__TAURI__
@@ -36,7 +51,9 @@ const entryWorkspace = () =>
     : '';
 
 export const invitationTemplate = () =>
-  `<div class="entry">${entryHeader()}<main class="entry-main"><section class="entry-card" aria-labelledby="entry-title"><p class="entry-kicker">Team invitation</p><h1 id="entry-title">You're invited.</h1><p class="entry-description">Join your team's workspace to see the sprint and get started.</p><button class="auth-submit" id="accept-invite" type="button">Join project</button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></section></main></div>`;
+  entryShell(
+    `<section aria-labelledby="entry-title"><p class="entry-kicker">Team invitation</p><h1 id="entry-title">You're invited.</h1><p class="entry-description">Join your team's workspace to see the sprint and get started.</p><button class="auth-submit" id="accept-invite" type="button">Join project</button><p class="auth-switch"><button type="button" id="decline-invite">Not now</button></p></section>`,
+  );
 const AUTH = {
   signin: {
     eyebrow: 'Welcome back',
@@ -84,12 +101,15 @@ const passwordField = (mode) =>
 const AUTH_FIELDS = {
   name: '<div class="entry-field"><label for="auth-name">Full name</label><input id="auth-name" name="name" autocomplete="name" required placeholder="Alex Morgan" /></div>',
   email:
-    '<div class="entry-field"><label for="auth-email">Work email</label><input id="auth-email" name="email" type="email" required autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@company.com" /></div>',
+    '<div class="entry-field"><label for="auth-email">Email address</label><input id="auth-email" name="email" type="email" required maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@company.com or you@gmail.com" /></div>',
   password: passwordField,
   code: '<div class="entry-field"><label for="auth-code">Verification code</label><input id="auth-code" name="code" required autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="6-digit or recovery code" /></div>',
   'new-password': passwordField,
 };
-export const authSubmitLabel = (mode) => (AUTH[mode] || AUTH.signin).submit;
+export const authSubmitLabel = (mode) =>
+  mode === 'signin' && !state.authEmail
+    ? 'Continue with email'
+    : (AUTH[mode] || AUTH.signin).submit;
 
 const PROVIDER_NAMES = { google: 'Google', github: 'GitHub' };
 
@@ -116,13 +136,22 @@ export const authTemplate = (mode) => {
   const screen = AUTH[mode] || AUTH.signin;
   const hint = mode === 'signin' && state.sessionNotice ? html(state.sessionNotice) : screen.hint;
   const [question, target, label] = screen.other;
-  return `<div class="entry">${entryHeader()}<main class="entry-main"><section class="entry-card" aria-labelledby="entry-title">${entryWorkspace()}<p class="entry-kicker">${mode === 'signin' ? 'Your workspace awaits' : screen.eyebrow}</p><h1 id="entry-title">${screen.title}</h1><p class="entry-description">${hint}</p><div id="auth-providers">${providerButtons(mode)}</div><form class="auth-form" id="auth-form" data-mode="${mode}">${screen.fields
-    .map((field) =>
-      typeof AUTH_FIELDS[field] === 'function' ? AUTH_FIELDS[field](mode) : AUTH_FIELDS[field],
-    )
-    .join(
-      '',
-    )}<p class="auth-error" id="auth-error" role="status" tabindex="-1"></p><button class="auth-submit" type="submit">${screen.submit}</button></form><p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></section><p class="entry-footnote">A little clarity for the work ahead.</p></main></div>`;
+  const emailFirst = mode === 'signin' && !state.authEmail;
+  const credentials = mode === 'signin' && state.authEmail;
+  const profile = emailProfile(state.authEmail);
+  const identity = credentials
+    ? `<div class="entry-email-identity"><span>${html(state.authEmail)}</span><button type="button" class="entry-link" data-auth-email>Change email</button></div><input id="auth-email" type="hidden" name="email" value="${html(state.authEmail)}" />`
+    : '';
+  const fields = emailFirst ? ['email'] : credentials ? ['password'] : screen.fields;
+  return entryShell(
+    `<section aria-labelledby="entry-title">${entryWorkspace()}<p class="entry-kicker">${mode === 'signin' ? 'Welcome to Arc' : screen.eyebrow}</p><h1 id="entry-title">${emailFirst ? 'Start with your email.' : screen.title}</h1><p class="entry-description">${emailFirst ? (state.sessionNotice ? html(state.sessionNotice) : 'One place for your work, and a clearer way forward.') : hint}</p><div id="auth-providers">${providerButtons(mode)}</div><form class="auth-form" id="auth-form" data-mode="${mode}" data-step="${emailFirst ? 'email' : 'credentials'}">${identity}${fields
+      .map((field) =>
+        typeof AUTH_FIELDS[field] === 'function' ? AUTH_FIELDS[field](mode) : AUTH_FIELDS[field],
+      )
+      .join(
+        '',
+      )}<p class="auth-error" id="auth-error" role="status" tabindex="-1"></p><button class="auth-submit" type="submit">${authSubmitLabel(mode)}</button></form>${emailFirst ? '<p class="entry-email-hint">Personal or work email. Both welcome.</p>' : credentials && profile ? `<p class="entry-email-hint">${profile.personal ? 'Personal email' : `Work email · ${html(profile.domain)}`} · Sign in to this workspace.</p>` : ''}<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></section>`,
+  );
 };
 /**
  * Icons: Material Symbols outlines, the set the design draws with, inlined as
@@ -310,8 +339,27 @@ const syncBanner = () =>
   state.syncError
     ? `<div class="workspace-alert" role="status"><span>${icon('sync', 18)}</span><div><b>Workspace refresh needs attention</b><p>${html(state.syncError)}</p>${state.lastSyncedAt ? `<small>Last refreshed at ${html(new Date(state.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</small>` : ''}</div><button type="button" class="button" id="sync-retry">Retry</button></div>`
     : '';
+const reviewRecovery = () => {
+  const records = state.reviewDrafts.filter(
+    ({ record }) =>
+      !(
+        state.activeReview?.kind === record.kind && state.activeReview.entityId === record.entityId
+      ) && !(record.kind === 'split' && state.split?.issueId === record.entityId),
+  );
+  if (!records.length) return '';
+  return `<section class="review-recovery" aria-label="Saved reviews"><div class="review-recovery-head"><i class="tile soft">${icon('rule', 20)}</i><div><h2>Pick up your reviews</h2><p>Nothing applies automatically. Drafts are cleared on sign-out.</p></div><span class="tag">${records.length}</span></div><ul>${records.map(({ record, persistent }) => `<li><div><b>${html(record.title || 'Untitled review')}</b><small>${record.kind === 'split' ? 'Story split' : 'Incoming report'} · ${record.request ? 'Needs confirmation' : 'Not applied'}${persistent ? '' : ' · This tab only'}</small></div><button type="button" class="button small" data-resume-review="${html(record.entityId)}" data-review-kind="${record.kind}">${record.request ? 'Check saved result' : 'Continue review'}</button><button type="button" class="icon-button" data-discard-review="${html(record.entityId)}" data-review-kind="${record.kind}" aria-label="Discard review for ${html(record.title)}">${icon('close', 18)}</button></li>`).join('')}</ul></section>`;
+};
 const verifyBanner = () =>
   syncBanner() +
+  reviewRecovery() +
+  (state.aiError && ['settings', 'memory'].includes(state.view)
+    ? `<div class="workspace-alert" role="status"><span>${icon('psychology', 18)}</span><div><b>AI status is unavailable</b><p>${html(state.aiError)} Your saved work is still available.</p></div><button type="button" class="button" id="ai-status-retry">Retry AI status</button></div>`
+    : '') +
+  (state.timerRequest &&
+  state.timerRequest.userId === state.user?.id &&
+  state.timerRequest.workspaceId === state.project?.id
+    ? `<div class="workspace-alert" role="status"><span>${icon('timer', 18)}</span><div><b>${state.timerBusy ? 'Saving timer change…' : 'Timer change needs confirmation'}</b><p>${state.timerBusy ? 'Other timer controls are locked until this finishes.' : 'The saved result was not confirmed. Safely retry the same change before starting another.'}</p></div><button type="button" class="button" id="timer-retry" ${state.timerBusy ? 'disabled' : ''}>Check saved result / retry</button></div>`
+    : '') +
   (state.user?.confirmation_pending
     ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`
     : '');
@@ -432,7 +480,7 @@ export const appTemplate = () => {
     ([section, links]) =>
       `<p class="side-section">${section}</p>${links.map(navLink).join('')}${
         section === 'General'
-          ? `<button class="side-link" id="side-logout">${icon('logout', 20)}<span class="side-label">Log out</span></button>`
+          ? `<button class="side-link" id="side-logout">${icon('logout', 20)}<span class="side-label">Sign out</span></button>`
           : ''
       }`,
   ).join(
@@ -758,7 +806,7 @@ const timerCard = () => {
   const key = timer?.label?.match(/^[A-Z][A-Z0-9]*-\d+/)?.[0];
   return `<section class="timer-card"><div class="timer-head"><p><i class="live-dot${timer?.running ? ' on' : ''}"></i>Sprint pulse &amp; timer</p>${key ? `<span class="timer-key">${html(key)}</span>` : ''}</div>${
     timer
-      ? `<p class="timer-kicker">Currently active session</p><p class="timer-story">${html((timer.label || '').replace(/^[A-Z][A-Z0-9]*-\d+\s*/, ''))}</p><p class="timer-clock" id="timer-clock">${clock(timerSeconds(timer))}</p><div class="timer-buttons"><button type="button" class="timer-button" id="timer-toggle" aria-label="${timer.running ? 'Pause' : 'Resume'}">${icon(timer.running ? 'pause' : 'play_arrow', 22)}</button><button type="button" class="timer-button stop" id="timer-stop" aria-label="Stop and log the time">${icon('stop', 20)}</button><button type="button" class="timer-log" id="log-work">${icon('add_task', 18)}Log by hand</button></div>`
+      ? `<p class="timer-kicker">${timer.settling ? 'Time frozen · retry stopping to save' : timer.project_id && timer.project_id !== state.project?.id ? `Timing in ${html(state.projects.find((project) => project.id === timer.project_id)?.name || 'another project')}` : 'Currently active session'}</p><p class="timer-story">${html((timer.label || '').replace(/^[A-Z][A-Z0-9]*-\d+\s*/, ''))}</p><p class="timer-clock" id="timer-clock">${clock(timerSeconds(timer))}</p><div class="timer-buttons"><button type="button" class="timer-button" id="timer-toggle" aria-label="${timer.running ? 'Pause' : 'Resume'}" ${timer.settling || state.timerBusy || state.timerRequest ? 'disabled' : ''}>${icon(timer.running ? 'pause' : 'play_arrow', 22)}</button><button type="button" class="timer-button stop" id="timer-stop" aria-label="Stop and log the time" ${state.timerBusy || state.timerRequest ? 'disabled' : ''}>${icon('stop', 20)}</button><button type="button" class="timer-log" id="log-work">${icon('add_task', 18)}Log by hand</button></div>`
       : mine.length
         ? `<p class="timer-kicker">Nothing being timed</p><p class="timer-clock idle">00:00:00</p><div class="timer-start"><select id="timer-story" aria-label="Story to time">${mine
             .map((issue) => `<option value="${issue.id}">${html(issue.title)}</option>`)
@@ -1668,13 +1716,15 @@ export const settings = () => {
     }),
     statCard({
       title: 'AI Model Engine',
-      value: usesModel ? html(model) : 'Rules',
+      value: state.aiError ? 'Unavailable' : usesModel ? html(model) : 'Rules',
       chip: usesModel ? 'Connected' : '',
-      note: usesModel
-        ? 'Writes summaries and plans'
-        : model
-          ? 'Turned off for this project'
-          : 'No model configured',
+      note: state.aiError
+        ? 'Could not verify model settings'
+        : usesModel
+          ? 'Writes summaries and plans'
+          : model
+            ? 'Turned off for this project'
+            : 'No model configured',
       small: true,
     }),
     statCard({
@@ -1913,7 +1963,11 @@ const tags = (issue) => {
 };
 
 const storyClosed = (issue) =>
-  Boolean(state.sprints.find((sprint) => sprint.id === issue.sprintId)?.closed_at);
+  Boolean(
+    issue.splitInto?.length ||
+    state.sprints.find((sprint) => sprint.id === issue.sprintId)?.closed_at,
+  );
+export const closedSplitSource = (issue) => storyClosed(issue) || issue.status === 'done';
 
 const issueCard = (issue) => {
   const owner = state.members.find((member) => member.id === issue.assignee);
@@ -2218,14 +2272,18 @@ const splitPanel = (issue) => {
     : split.parts.length
       ? `<ol class="split-parts">${split.parts
           .map(
-            (part) =>
-              `<li><b>${html(part.title)}</b><span class="figure">${part.story_points ? `${part.story_points} pts` : '—'}</span>${part.description ? `<small>${html(part.description)}</small>` : ''}</li>`,
+            (part, index) =>
+              `<li><label>Story ${index + 1}<input data-split-part="${index}" data-split-field="title" maxlength="200" value="${html(part.title)}" required ${split.request ? 'disabled' : ''} /></label><label>Points<input type="number" min="0" max="100" step="1" data-split-part="${index}" data-split-field="story_points" value="${part.story_points}" ${split.request ? 'disabled' : ''} /></label><label class="split-description">Description<textarea rows="3" maxlength="4000" data-split-part="${index}" data-split-field="description" ${split.request ? 'disabled' : ''}>${html(part.description || '')}</textarea></label>${part.acceptance?.length ? `<small>Acceptance criteria: ${part.acceptance.map(html).join(' · ')}</small>` : ''}</li>`,
           )
           .join('')}</ol>
-        <label class="check"><input type="checkbox" id="split-keep" /> Keep the original story as well</label>
-        <div class="split-actions"><button class="button dark" id="split-apply">Replace with these ${split.parts.length}</button><button class="button" id="split-cancel">Cancel</button></div>`
+        <p class="muted-note">New stories start in To do and inherit the owner, priority, epic, labels, blockers and checklist. When replaced, the original keeps its comments, links and time history; stories waiting on it will wait on the replacements.</p>
+        <p class="review-device-note" role="status">${split.blocked ? 'Another tab is confirming this split. Close this review and check its saved result before making a different change.' : split.persistent ? 'Review saved on this device. Cleared on sign-out.' : 'Review is held in this tab; device storage is unavailable.'}</p>
+        ${split.conflict ? `<section class="story-conflict-note" role="status"><b>The original story changed.</b><p>Your edited split is preserved. Review the latest source before deciding whether these replacement stories still fit.</p>${split.conflictVerified ? `<details><summary>Latest source story</summary><p>${html(issue.title)}</p><p>${html(issue.description || 'No description')}</p><small>${issue.points} points · ${html(issue.status)}</small></details>${!closedSplitSource(issue) ? '<button type="button" class="button small" id="split-use-latest">Keep my split on this version</button>' : '<p>This source is finished or archived. The split cannot be applied here.</p>'}` : '<p>Close and continue this review to reload the current source.</p>'}</section>` : ''}
+        ${split.request ? '<p class="story-conflict-note" role="alert">The saved result could not be confirmed. Retry this exact split safely—already saved stories will not be duplicated.</p>' : ''}
+        <label class="check"><input type="checkbox" id="split-keep" ${split.keepOriginal ? 'checked' : ''} ${split.request ? 'disabled' : ''} /> Keep the original story as well</label>
+        <div class="split-actions"><button class="button dark" id="split-apply" ${split.applying || split.blocked || (split.conflict && !split.request) ? 'disabled' : ''}>${split.applying ? 'Applying…' : split.request ? 'Check saved result / retry' : `Apply ${split.parts.length} stories`}</button><button class="button" id="split-cancel" ${split.applying ? 'disabled' : ''}>Close review</button></div>`
       : `<p class="muted-note">${html(split.note)}</p><div class="split-actions"><button class="button" id="split-cancel">Close</button></div>`;
-  return `<section class="split ai"><p class="eyebrow">${spark()}Split into smaller stories</p>${body}</section>`;
+  return `<section class="split ai"><p class="eyebrow">${spark()}Review replacement stories</p><p class="muted-note">For <b>${html(issue.title)}</b>. ${split.request ? 'Confirm the saved result before making another split.' : 'Nothing changes until you apply.'}</p>${body}</section>`;
 };
 
 /** What the team has said on a story, and a place to say more. */
@@ -2313,6 +2371,7 @@ export const issuePanel = () => {
   const issue = all.find((item) => item.id === state.openIssue);
   if (!issue) return '';
   const closed = storyClosed(issue);
+  const reviewingSplit = state.split?.issueId === issue.id;
   const blocking = (issue.blockedBy || [])
     .map((id) => {
       const other = all.find((item) => item.id === id);
@@ -2336,12 +2395,14 @@ export const issuePanel = () => {
     .join('');
   return `<aside class="drawer" id="issue-drawer" role="dialog" aria-modal="true" aria-label="${html(issue.title)}">
     <div class="drawer-head">
-      <div class="drawer-context"><span class="pill">${html(issue.type || 'story')}</span><span class="drawer-save-state" role="status">Saved</span></div>
+      <div class="drawer-context"><span class="pill">${html(issue.type || 'story')}</span><span class="drawer-save-state" role="status">${reviewingSplit ? (state.split.applying ? 'Applying…' : state.split.request ? 'Needs verification' : 'Review · not applied') : 'Saved'}</span></div>
       <button class="drawer-close" id="close-issue" aria-label="Close">✕</button>
     </div>
-    ${closed ? '<p class="closed-story-note" role="status">This story belongs to a closed sprint. Its details are read-only; you can still read and add comments.</p>' : ''}
+    ${issue.splitInto?.length ? `<section class="closed-story-note" role="status"><p>This story was replaced by a split. Its details and history are preserved.</p><div class="split-actions">${issue.splitInto.map((id, index) => `<button class="button" data-open-story="${id}">Open story ${index + 1}</button>`).join('')}</div></section>` : closed ? '<p class="closed-story-note" role="status">This story belongs to a closed sprint. Its details are read-only; you can still read and add comments.</p>' : ''}
+    ${issue.splitFrom ? `<button class="link" data-open-story="${issue.splitFrom}">View original story and history</button>` : ''}
     ${state.issueEdit?.id === issue.id && state.issueEdit.conflict ? `<section class="story-conflict-note" role="status"><b>Your draft is safe.</b><p>A teammate changed this story. Review their saved version, then choose which edits to keep.</p><details><summary>Latest saved version</summary><dl><dt>Title</dt><dd>${html(issue.title)}</dd><dt>Description</dt><dd>${html(issue.description || 'No description')}</dd><dt>Points</dt><dd>${issue.points}</dd><dt>Owner</dt><dd>${html(state.members.find((member) => member.id === issue.assignee)?.name || 'Unassigned')}</dd><dt>Priority</dt><dd>${html(issue.priority || 'medium')}</dd></dl></details>${closed ? '' : '<div><button type="button" class="button" id="issue-use-latest">Use latest version</button><button type="button" class="button dark" id="issue-keep-draft">Keep my edits</button></div>'}</section>` : ''}
-    <fieldset class="story-fields"${closed ? ' disabled' : ''}><legend class="sr-only">Story details</legend>
+    ${closed && !state.split?.request ? '' : splitPanel(issue)}
+    <fieldset class="story-fields"${closed || reviewingSplit ? ' disabled' : ''}><legend class="sr-only">Story details</legend>
     ${issue.risk ? `<p class="risk-note">${icon('standup', 14)}<span><b>Running long.</b> ${html(issue.risk)}</span></p>` : ''}
     <label class="drawer-title">Title<input id="issue-title" value="${html(issue.title)}" /></label>
     ${
@@ -2394,14 +2455,13 @@ export const issuePanel = () => {
       ${candidates ? `<select id="add-blocker" aria-label="Add a story it waits on"><option value="">Add a story it waits on…</option>${candidates}</select>` : ''}
     </div>
     </fieldset>
-    ${closed ? '' : splitPanel(issue)}
     ${discussion(issue)}
     <div class="drawer-actions story-drawer-actions">
-      ${closed ? '' : `<button class="button dark" id="save-issue" data-issue="${issue.id}">Save changes</button>`}
-      <button class="button" id="cancel-issue">${closed ? 'Close' : 'Cancel'}</button>
+      ${closed || reviewingSplit ? '' : `<button class="button dark" id="save-issue" data-issue="${issue.id}">Save changes</button>`}
+      <button class="button" id="cancel-issue">${closed || reviewingSplit ? 'Close' : 'Cancel'}</button>
       ${
         // Time can only be logged against a sprint, so backlog stories have no timer.
-        !closed && issue.sprintId && issue.status !== 'done'
+        !closed && !reviewingSplit && issue.sprintId && issue.status !== 'done'
           ? state.timer?.issue_id === issue.id
             ? '<span class="timing">Being timed</span>'
             : `<button class="button" id="time-issue" data-issue="${issue.id}">▶ Start timer</button>`
@@ -2409,7 +2469,7 @@ export const issuePanel = () => {
       }
       ${
         // Worth splitting: work that is not done and too big to sit comfortably in a sprint.
-        !closed && issue.status !== 'done' && Number(issue.points) >= 5
+        !closed && !reviewingSplit && issue.status !== 'done' && Number(issue.points) >= 5
           ? `<button class="button ai-outline" id="split-issue">${spark(13)}Split</button>`
           : ''
       }
@@ -2835,7 +2895,7 @@ export const plan = () => {
               .join('')}
           </ul>
           ${unplanned}
-          ${proposal.staleReason ? `<p class="plan-stale" role="alert">${html(proposal.staleReason)} Re-plan to review current work and availability.</p>` : ''}
+          ${proposal.retryPending ? '<p class="plan-stale" role="alert">The saved result could not be confirmed. Retry the same approval safely; already saved assignments will not be duplicated.</p>' : proposal.staleReason ? `<p class="plan-stale" role="alert">${html(proposal.staleReason)} Re-plan to review current work and availability.</p>` : ''}
           ${proposal.invalid ? '<p class="plan-stale" role="alert">Choose an owner and a whole-number estimate for every story.</p>' : ''}
           ${proposal.needsOverride ? `<label class="plan-override"><input type="checkbox" id="plan-overload-override" ${proposal.allowOverCapacity ? 'checked' : ''} /> <span>Accept work beyond available hours<small>This intentionally overloads a teammate. Reduce estimates or change owners to avoid it.</small></span></label>` : ''}
           <div class="plan-actions">
@@ -2844,7 +2904,7 @@ export const plan = () => {
               // a story taken off someone it no longer fits. A plan that placed
               // nothing offered "Accept" anyway, and reported "0 stories assigned".
               proposal.assignments.length || (proposal.rebalance && proposal.unplanned.length)
-                ? `<button class="button dark wide" id="apply-plan" ${state.planning || state.applyingPlan || proposal.staleReason || proposal.invalid || (proposal.needsOverride && !proposal.allowOverCapacity) ? 'disabled' : ''}>${icon('rocket_launch', 18)}${state.applyingPlan ? 'Assigning…' : 'Accept and assign'}</button><span class="spacer">Stories and availability are checked again when you accept.</span>`
+                ? `<button class="button dark wide" id="apply-plan" ${state.planning || state.applyingPlan || (!proposal.retryPending && (proposal.staleReason || proposal.invalid || (proposal.needsOverride && !proposal.allowOverCapacity))) ? 'disabled' : ''}>${icon('rocket_launch', 18)}${state.applyingPlan ? 'Assigning…' : proposal.retryPending ? 'Check saved result / retry' : 'Accept and assign'}</button><span class="spacer">Stories and availability are checked again when you accept.</span>`
                 : '<span class="spacer">Nothing here to accept. Make room, or split what does not fit, and plan again.</span>'
             }
           </div>
@@ -3021,7 +3081,7 @@ const triagePanel = () => {
             ? `<b>${html(item.draft.title)}</b><p class="triage-body">${html(plainText(item.draft.description).slice(0, 160))}</p>`
             : `<b>${html(item.title)}</b><p class="muted-note">Drafting a story from it…</p>`
         }
-        <div class="triage-actions">${item.draft ? `<span class="tag ${TYPE[item.draft.issue_type] ?? ''}">${html(item.draft.issue_type)}</span>` : ''}${item.url ? `<a href="${html(item.url)}" target="_blank" rel="noopener noreferrer">The original</a>` : ''}<button type="button" class="triage-dismiss" data-triage-dismiss="${item.id}">Dismiss</button><button type="button" class="button dark small" data-triage-accept="${item.id}">Accept</button></div>
+        <div class="triage-actions">${item.draft ? `<span class="tag ${TYPE[item.draft.issue_type] ?? ''}">${html(item.draft.issue_type)}</span>` : ''}${item.url ? `<a href="${html(item.url)}" target="_blank" rel="noopener noreferrer">The original</a>` : ''}<button type="button" class="triage-dismiss" data-triage-dismiss="${item.id}">Dismiss</button><button type="button" class="button dark small" data-triage-accept="${item.id}">Review</button></div>
       </li>`,
             )
             .join('')}</ul>`
@@ -3542,7 +3602,8 @@ const journal = (tabs) => {
       <section class="card journal-panel">
         <div class="card-head"><div class="card-title"><i class="tile soft">${icon('edit_note', 20)}</i><h2>Quick work entry</h2></div><span class="tag">Markdown supported</span></div>
         <form id="journal-form" class="journal-form">
-          <textarea id="journal-text" rows="4" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR">${html(state.journalDraft)}</textarea>
+          <textarea id="journal-text" rows="4" maxlength="12000" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR">${html(state.journalDraft)}</textarea>
+          <div id="journal-draft-status">${journalDraftNotice()}</div>
           <div class="journal-row">
             <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Share to team standup <small>(untick for 1-on-1 only)</small></label>
             <label class="journal-day-field"><span class="sr-only">Day</span><input type="date" id="journal-day" value="${state.journalDay || today}" max="${today}" required /></label>
@@ -4113,7 +4174,7 @@ const knowledge = (tabs) => {
         ${rules.length ? `<ul class="rule-list">${rules.map((item) => `<li><i class="tile mint">${icon(KIND_ICON[item.kind], 16)}</i><div><b>${html(item.summary)}</b><small>About ${html(nameOf(item.member_id) || 'a teammate')} · ${html(item.kind)}</small></div>${icon('check_circle', 18)}</li>`).join('')}</ul>` : '<p class="muted-note">What is recorded about a person shows here, and shapes who the planner gives work to.</p>'}
       </section>
       <section class="timer-card memory-glance">
-        <div class="timer-head"><p>${icon('database', 18)}Storage &amp; index status</p><span class="timer-key">${state.ai ? 'Operational' : 'Reading…'}</span></div>
+        <div class="timer-head"><p>${icon('database', 18)}Storage &amp; index status</p><span class="timer-key">${state.aiError ? 'Unavailable' : state.ai ? 'Operational' : 'Reading…'}</span></div>
         <div class="glance-row"><p><span>${html(state.ai?.store || 'Memory store')} · word index</span><b>${state.memories.length} ${state.memories.length === 1 ? 'record' : 'records'} (100%)</b></p><span class="glance-bar"><i style="width:100%"></i></span></div>
         <div class="glance-row"><p><span>Rate limit (${state.ai?.limit ?? 30} a minute each)</span><b>${state.ai?.used ?? 0} / ${state.ai?.limit ?? 30}</b></p><span class="glance-bar"><i style="width:${state.ai ? Math.round((state.ai.used / state.ai.limit) * 100) : 0}%"></i></span></div>
         <div class="glance-boxes"><p><small>By kind</small><b>${MEMORY_KINDS.map((kind) => state.memories.filter((item) => item.kind === kind).length).join(' · ')}</b></p><p><small>Answers from</small><b>${state.ai?.configured && state.ai.use_model ? html(state.ai.model) : 'Rules'}</b></p></div>
@@ -4320,7 +4381,8 @@ export const standup = () => {
         <div class="card-head"><div class="card-title"><i class="tile soft">${icon('edit_note', 20)}</i><h2>Add my standup update</h2></div><small class="muted-note">${html(state.user?.name || '')}</small></div>
         <form id="journal-form" class="journal-form">
           <label class="field-label" for="journal-text">Quick note or journal reflection</label>
-          <textarea id="journal-text" rows="3" placeholder="e.g. Wrapped up the review early, starting the sharding spike">${html(state.journalDraft)}</textarea>
+          <textarea id="journal-text" rows="3" maxlength="12000" aria-label="Standup update" placeholder="e.g. Wrapped up the review early, starting the sharding spike">${html(state.journalDraft)}</textarea>
+          <div id="journal-draft-status">${journalDraftNotice()}</div>
           <input type="hidden" id="journal-day" value="${state.journalDay || projectDay()}" />
           <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Include in the team’s standup</label>
           <button class="button dark wide" type="submit" ${state.journalSaving ? 'disabled' : ''}>${icon('add_task', 18)}${state.journalSaving ? 'Saving…' : 'Submit entry'}</button>

@@ -81,4 +81,31 @@ test('a pasted image lands in the comment, and shows once posted', async () => {
   const shown = document.querySelector('.comment-text');
   expect(shown.querySelector('img').getAttribute('src')).toBe(IMAGE);
   expect(shown.querySelector('.mention').textContent).toBe('@Ada');
+
+  const selected = document.querySelector('#comment-text');
+  selected.value = 'Replace this text please';
+  selected.setSelectionRange(8, 17);
+  const replace = new Event('paste', { bubbles: true, cancelable: true });
+  replace.clipboardData = paste.clipboardData;
+  selected.dispatchEvent(replace);
+  await settle();
+  expect(document.querySelector('#comment-text').value).toBe(`Replace ![image](${IMAGE}) please`);
+
+  let finish;
+  globalThis.fetch.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const delayed = new Event('paste', { bubbles: true, cancelable: true });
+  delayed.clipboardData = paste.clipboardData;
+  document.querySelector('#comment-text').dispatchEvent(delayed);
+  const { state, resetWorkspace } = await import('../modules/state.js');
+  resetWorkspace();
+  state.project = { id: 'p2', name: 'Another team', key: 'NEXT' };
+  document.body.innerHTML = '<textarea id="comment-text">Different team’s private draft</textarea>';
+  finish({ ok: true, status: 201, json: async () => ({ url: IMAGE }) });
+  await settle();
+  expect(document.querySelector('#comment-text').value).toBe('Different team’s private draft');
 });

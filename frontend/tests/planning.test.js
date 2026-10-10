@@ -151,3 +151,32 @@ test('accepting a rebalance takes what did not fit off its owner', async () => {
     { issue_id: 'i2', assignee_id: null },
   ]);
 });
+
+test('lost approval responses freeze review edits and retry the same operation', async () => {
+  document.querySelector('[data-view="overview"]').click();
+  await settle();
+  document.querySelector('[data-rebalance]').click();
+  await settle();
+  const originalFetch = globalThis.fetch.getMockImplementation();
+  let failed = false;
+  globalThis.fetch.mockImplementation(async (path, init) => {
+    if (String(path).endsWith('/plan/apply') && !failed) {
+      failed = true;
+      throw new TypeError('Response lost after commit');
+    }
+    return originalFetch(path, init);
+  });
+  document.querySelector('#apply-plan').click();
+  await settle();
+  expect(document.querySelector('#apply-plan').disabled).toBe(false);
+  expect(document.querySelector('#apply-plan').textContent).toContain('retry');
+  expect(document.querySelector('#make-plan').disabled).toBe(true);
+  document.querySelector('#apply-plan').click();
+  await settle();
+  const requests = globalThis.fetch.mock.calls
+    .filter(([path]) => String(path).endsWith('/plan/apply'))
+    .map(([, init]) => JSON.parse(init.body));
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(requests[0].operation_id).toMatch(/^[0-9a-f-]{36}$/);
+});

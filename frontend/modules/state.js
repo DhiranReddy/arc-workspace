@@ -1,5 +1,7 @@
 import { localDay } from './format.js';
 import { persistKeys, persistRaw, rawStorage, storage } from './storage.js';
+import { clearAccountDrafts } from './drafts.js';
+import { clearAccountReviewDrafts } from './review-drafts.js';
 
 /** How many backlog stories the workspace reads at a time. */
 export const BACKLOG_PAGE = 100;
@@ -37,6 +39,7 @@ export const state = {
   // What writes for this project and your allowance, and your signed-in
   // devices: undefined until read, null while reading.
   ai: undefined,
+  aiError: '',
   sessions: undefined,
   // Booked one-to-ones, soonest first.
   oneOnOnes: [],
@@ -110,8 +113,11 @@ export const state = {
   feed: null,
   // Deleted, but still within Undo's few seconds: hidden, not yet gone.
   pendingDeletes: new Set(),
-  // Your timer in this project: { issue_id, label, running, elapsed_seconds, readAt }.
+  // Your one timer across accessible projects, with its run/version and read time.
   timer: null,
+  timerRequest: storage('timerRequest', null),
+  timerBusy: false,
+  timerEpoch: 0,
   // The board's columns while a lead edits them; null when nobody is.
   columnsDraft: null,
   // Id of the story open in the side panel, if any. Not persisted: a reload
@@ -127,6 +133,8 @@ export const state = {
   mentionIndex: 0,
   // A split of the open story being proposed: { issueId, parts, note, loading }.
   split: null,
+  reviewDrafts: [],
+  activeReview: null,
   // A sprint's retrospective being read: { sprintId, data, loading }.
   retro: null,
   // "Catch me up" on the open story's discussion: { issueId, data, loading }.
@@ -141,7 +149,10 @@ export const state = {
   journalShared: true,
   journalDraft: '',
   journalSaving: false,
+  journalRecovery: null,
   sessionNotice: '',
+  // Entry email is session-only. Never use its domain as authorization.
+  authEmail: '',
   review: null,
   reviewPeriod: '',
   reviewMember: '',
@@ -200,6 +211,7 @@ export const persist = () => {
     'standup',
     'forecast',
     'plan',
+    'timerRequest',
     'planningSprintId',
     'planningIncludeBacklog',
     'memories',
@@ -232,6 +244,7 @@ export const resetWorkspace = () => {
     'epics',
     'oneOnOnes',
     'triage',
+    'reviewDrafts',
     'goals',
     'savedReviews',
     'memoryThread',
@@ -251,10 +264,12 @@ export const resetWorkspace = () => {
     'tidy',
     'feed',
     'timer',
+    'timerRequest',
     'columnsDraft',
     'openIssue',
     'comments',
     'split',
+    'activeReview',
     'retro',
     'threadSummary',
     'digest',
@@ -265,6 +280,7 @@ export const resetWorkspace = () => {
     'memoryProposals',
     'editingDescription',
     'issueEdit',
+    'journalRecovery',
     'lastSyncedAt',
   ])
     state[key] = null;
@@ -280,6 +296,7 @@ export const resetWorkspace = () => {
     'importCsv',
     'issueQuery',
     'syncError',
+    'aiError',
   ])
     state[key] = '';
   for (const key of [
@@ -291,12 +308,14 @@ export const resetWorkspace = () => {
     'hydrated',
     'journalSaving',
     'applyingPlan',
+    'timerBusy',
     'planningIncludeBacklog',
     'setupDismissed',
   ])
     state[key] = false;
   state.ai = undefined;
   state.slackPreview = undefined;
+  state.journalShared = true;
   state.standupDay = null;
   state.backlogTotal = 0;
   state.backlogLimit = BACKLOG_PAGE;
@@ -307,6 +326,9 @@ export const resetWorkspace = () => {
   state.view = 'overview';
 };
 export const clearSession = (notice = '') => {
+  clearAccountDrafts(state.user?.id);
+  clearAccountReviewDrafts(state.user?.id);
+  state.authEmail = '';
   resetWorkspace();
   state.user = null;
   state.token = '';

@@ -32,6 +32,7 @@ beforeEach(async () => {
 
 const signIn = async () => {
   document.querySelector('input[name="email"]').value = 'ada@example.com';
+  document.querySelector('#auth-form').dispatchEvent(new Event('submit', { cancelable: true }));
   document.querySelector('input[name="password"]').value = 'correct horse battery';
   document.querySelector('#auth-form').dispatchEvent(new Event('submit', { cancelable: true }));
   await settle();

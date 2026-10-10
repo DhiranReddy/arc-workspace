@@ -52,6 +52,8 @@ afterEach(() => window.history.replaceState({}, '', '/'));
 
 test('signing in offers a way back in for a forgotten password', async () => {
   await boot();
+  document.querySelector('input[name="email"]').value = 'ada@example.com';
+  document.querySelector('#auth-form').dispatchEvent(new Event('submit', { cancelable: true }));
   document.querySelector('[data-auth="forgot"]').click();
   await settle();
 
