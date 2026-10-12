@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { open, person, withDemo } from './helpers.js';
+import { open, person, ready, withDemo } from './helpers.js';
 
 const storySetup = async (page, request, theme = 'light') => {
   const who = await person(request);
@@ -17,6 +17,7 @@ const storySetup = async (page, request, theme = 'light') => {
   return { who, project, id };
 };
 const openStory = async (page, id) => {
+  await ready(page);
   await page.locator(`.issue-card[data-issue="${id}"]`).click();
   await expect(page.locator('#post-comment')).toBeEnabled();
 };
@@ -42,7 +43,11 @@ for (const theme of ['light', 'dark']) {
     await page.reload();
     await openStory(page, id);
     await expect(page.locator('#comment-text')).toHaveValue(text);
-    await page.locator('.comment-actions').scrollIntoViewIfNeeded();
+    // Scroll synchronously on the current node: background account refreshes
+    // may replace the drawer during Playwright's asynchronous stability check.
+    await page
+      .locator('.comment-actions')
+      .evaluate((node) => node.scrollIntoView({ block: 'nearest' }));
     await accessible(page);
     await page.screenshot({ path: testInfo.outputPath('discussion-desktop.png') });
     await page.setViewportSize({ width: 390, height: 844 });

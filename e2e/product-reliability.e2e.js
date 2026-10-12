@@ -47,6 +47,8 @@ for (const theme of ['light', 'dark']) {
     const form = page.locator('#modal-form');
     await expect(form).toBeVisible();
     await form.locator('[name="name"]').fill('A calmer checkout');
+    await page.evaluate(() => document.dispatchEvent(new Event('aas:synced')));
+    await expect(form.locator('[name="name"]')).toHaveValue('A calmer checkout');
     await form.locator('[name="goal"]').fill('Make payment recovery predictable');
     await form.locator('[name="start_date"]').fill('2026-11-02');
     await form.locator('[name="end_date"]').fill('2026-11-13');

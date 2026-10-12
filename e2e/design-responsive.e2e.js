@@ -21,17 +21,26 @@ const openView = async (page, width, view, tab) => {
 
 test('all workspace designs reflow without page overflow', async ({ page, request }) => {
   const ada = await person(request);
+  // The worker's account is shared, and its theme now survives between tests.
+  expect(
+    (
+      await request.put('/auth/me/appearance', {
+        headers: { Authorization: `Bearer ${ada.access_token}` },
+        data: { theme: 'light' },
+      })
+    ).status(),
+  ).toBe(200);
   const project = await withDemo(request, ada);
   await open(page, ada, project);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(248, 249, 255)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 245, 239)');
   const themeToggle = page.locator('#theme-toggle');
   await themeToggle.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 16, 14)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(16, 23, 20)');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 16, 14)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(16, 23, 20)');
   await themeToggle.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 

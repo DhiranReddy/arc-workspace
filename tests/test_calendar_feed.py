@@ -27,7 +27,8 @@ def test_the_feed_carries_sprints_leave_and_the_standup() -> None:
     text = ics.text
     assert 'SUMMARY:Sprint 5' in text
     assert 'DTSTART;VALUE=DATE:20260914' in text and 'DTEND;VALUE=DATE:20260926' in text
-    assert 'Grace away: Family visit\\, and a wedding\;' in text.replace('\r\n ', '')
+    assert 'Grace away' in text
+    assert 'Family visit' not in text  # Personal reasons stay out of subscription feeds.
     assert 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR' in text and 'T093000' in text
     assert all(len(line.encode()) <= 75 for line in text.split('\r\n'))
 

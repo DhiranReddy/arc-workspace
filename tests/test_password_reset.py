@@ -136,12 +136,8 @@ def test_one_account_being_attacked_does_not_lock_out_another() -> None:
     ).status_code == 200
 
 
-def test_the_reset_link_is_logged_when_smtp_is_not_configured(caplog) -> None:
-    """Local development has no SMTP, so the link has to reach the log.
-
-    It did not: a module logger at INFO with no root handler is dropped, so the
-    fallback wrote into a void and there was no way to recover an account.
-    """
+def test_reset_credentials_are_not_logged_without_smtp(caplog) -> None:
+    """Missing mail configuration must never leak bearer links into logs."""
     import logging
 
     client = TestClient(app)
@@ -150,5 +146,6 @@ def test_the_reset_link_is_logged_when_smtp_is_not_configured(caplog) -> None:
         client.post('/auth/forgot-password', json={'email': 'ada@example.com'})
 
     printed = '\n'.join(record.getMessage() for record in caplog.records)
-    assert '/reset-password?token=' in printed
-    assert 'ada@example.com' in printed
+    assert 'SMTP is not configured' in printed
+    assert '/reset-password?token=' not in printed
+    assert 'ada@example.com' not in printed

@@ -247,7 +247,7 @@ def test_a_review_is_for_the_person_and_their_lead_and_nobody_else() -> None:
     assert own.status_code == 200 and own.json()['entries'][0]['text'] == 'Shipped search'
     assert as_lead.status_code == 200 and as_lead.json()['entries_logged'] == 1
     assert peer.status_code == 403
-    assert peer.json()['detail'] == 'Only Ada and project leads can see this review'
+    assert peer.json()['detail'] == 'Only Ada and their assigned manager can see this review'
     outsider = client.post('/auth/signup', json={
         'name': 'Eve', 'email': 'eve@example.com', 'password': PASSWORD,
     }).json()
@@ -431,6 +431,9 @@ def test_a_saved_review_keeps_its_numbers_and_each_side_writes_only_its_own_part
                         json={'self_review': 'A good year'}).status_code == 200
     assert client.patch(f'{reviews}/{year}', headers=ada,
                         json={'lead_comment': 'Agreed'}).status_code == 200
+    # Manager feedback stays private until it is explicitly published.
+    assert client.get(reviews, headers=grace).json()[0]['lead_comment'] == ''
+    assert client.post(f'{reviews}/{year}/publish', headers=ada).status_code == 200
     assert client.patch(f'{reviews}/{year}', headers=ada,
                         json={'self_review': 'Words in her mouth'}).status_code == 403
     assert client.patch(f'{reviews}/{year}', headers=grace,

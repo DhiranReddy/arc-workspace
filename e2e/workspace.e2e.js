@@ -80,9 +80,14 @@ test('the backlog is ranked from the keyboard, and the rank is kept', async ({ p
   await page.keyboard.press('Alt+ArrowUp');
   // Once the move is saved the page repaints; the story keeps the focus, so
   // the next press moves it again.
-  await saved;
-  await page.waitForTimeout(300);
+  expect((await saved).ok()).toBe(true);
+  await expect.poll(order).toEqual(['First', 'Third', 'Second']);
+  await expect(page.locator('[data-open-issue]', { hasText: 'Third' })).toBeFocused();
+  const savedAgain = page.waitForResponse((response) => response.request().method() === 'PATCH');
   await page.keyboard.press('Alt+ArrowUp');
+  // Optimistic ordering is not confirmation that PostgreSQL has committed it.
+  // Reload only after the second save has succeeded too.
+  expect((await savedAgain).ok()).toBe(true);
   await expect.poll(order).toEqual(['Third', 'First', 'Second']);
   await page.reload();
   await expect.poll(order).toEqual(['Third', 'First', 'Second']);

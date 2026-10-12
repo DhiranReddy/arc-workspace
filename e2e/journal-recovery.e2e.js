@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { open, person, withDemo } from './helpers.js';
+import { open, person, ready, withDemo } from './helpers.js';
 
 for (const theme of ['light', 'dark']) {
   test(`${theme}: private drafts survive reload with deliberate accessible discard`, async ({
@@ -19,6 +19,7 @@ for (const theme of ['light', 'dark']) {
     await page.locator('#journal-shared').uncheck();
     await expect(page.locator('#journal-draft-status')).toContainText('Not posted');
     await page.reload();
+    await ready(page);
     await expect(page.locator('#journal-text')).toHaveValue(
       'A private note for my next one-on-one',
     );
@@ -29,10 +30,15 @@ for (const theme of ['light', 'dark']) {
     expect(
       accessibility.violations.filter(({ impact }) => ['serious', 'critical'].includes(impact)),
     ).toEqual([]);
-    await page.locator('#journal-form').scrollIntoViewIfNeeded();
+    // Hydration can replace the form between Playwright's stability checks.
+    await expect(async () => {
+      await page.locator('#journal-form').scrollIntoViewIfNeeded();
+    }).toPass();
     await page.screenshot({ path: testInfo.outputPath('draft-recovery.png') });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('#journal-draft-status').scrollIntoViewIfNeeded();
+    await expect(async () => {
+      await page.locator('#journal-draft-status').scrollIntoViewIfNeeded();
+    }).toPass();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
@@ -51,6 +57,7 @@ for (const theme of ['light', 'dark']) {
     await page.locator('#confirmation-accept').click();
     await expect(page.locator('#journal-text')).toHaveValue('');
     await page.reload();
+    await ready(page);
     await expect(page.locator('#journal-text')).toHaveValue('');
     await expect(page.locator('#journal-discard')).toHaveCount(0);
   });

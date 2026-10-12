@@ -1,7 +1,21 @@
 // One person per test worker: the server allows five sign-ups an hour from one
 // address, and every test here comes from the same one. Each test still gets
 // a workspace of its own.
+import { expect } from '@playwright/test';
+
 let signedUp = null;
+let teammate = null;
+/** The multi-user workflows share one member per worker to respect signup limits. */
+export const teamMember = async (request) => {
+  teammate ??= newPerson(request, 'Rowan Member');
+  return teammate;
+};
+export const ready = async (page) => {
+  await expect(page.locator('.app')).toBeVisible();
+  // Wait for critical project hydration, not unrelated background account/org
+  // refreshes. "workspace-syncing" is not the project "syncing" class.
+  await expect(page.locator('body')).not.toHaveClass(/(^|\s)syncing(\s|$)/);
+};
 
 /** Someone signed in through the API. */
 export const person = async (request) => {
@@ -27,6 +41,23 @@ export const withDemo = async (request, who) => {
 /** Open the workspace as someone, on a view, without going through the form. */
 export const open = async (page, who, project, view = 'overview') => {
   await page.goto('/');
+  // Visual tests deliberately seed a device theme. Seed its account preference
+  // too now that real users' choices sync through PostgreSQL. An unseeded new
+  // browser retains no fixture override and tests the actual cross-device read.
+  const theme = await page.evaluate(() => {
+    try {
+      return JSON.parse(localStorage.getItem('aas_theme'));
+    } catch {
+      return null;
+    }
+  });
+  if (['light', 'dark'].includes(theme)) {
+    const saved = await page.request.put('/auth/me/appearance', {
+      headers: { Authorization: `Bearer ${who.access_token}` },
+      data: { theme },
+    });
+    expect(saved.status()).toBe(200);
+  }
   await page.evaluate(
     ([user, token, current, where]) => {
       localStorage.setItem('aas_user', JSON.stringify(user));
@@ -37,4 +68,5 @@ export const open = async (page, who, project, view = 'overview') => {
     [who.user, who.access_token, project, view],
   );
   await page.reload();
+  await ready(page);
 };

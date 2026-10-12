@@ -79,6 +79,9 @@ def test_an_owner_hands_a_shared_project_over_before_leaving_and_a_solo_one_goes
     assert refused.status_code == 409 and 'A' in refused.json()['detail']
 
     client.post(f"/projects/{project['id']}/transfer", headers=ada, json={'member_id': grace_id})
+    assert erase(client, ada).status_code == 409  # Organization ownership is separate.
+    assert client.post(f"/organizations/{project['organization_id']}/transfer", headers=ada,
+                       json={'member_id': grace_id}).status_code == 200
     own = client.post('/projects', headers=ada, json={'name': 'Solo', 'key': 'SOLO'}).json()
     make_sprint(client, ada, own, 'Only sprint', '2026-09-14', '2026-09-25')
 

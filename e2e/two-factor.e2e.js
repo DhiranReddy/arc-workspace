@@ -33,14 +33,15 @@ test('with two-step sign-in on, the password leads to the code, and the code sig
   });
 
   await page.goto('/');
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password').fill('correct horse battery');
+  await page.getByLabel('Email address').fill(email);
+  await page.getByRole('button', { name: 'Continue with email' }).click();
+  await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
   await page.locator('.auth-submit').click();
   await expect(page.getByRole('heading', { name: 'Enter your code.' })).toBeVisible();
-  await page.getByLabel('Code').fill('000000');
+  await page.getByLabel('Verification code', { exact: true }).fill('000000');
   await page.locator('.auth-submit').click();
   await expect(page.locator('#auth-error')).toContainText('not right');
-  await page.getByLabel('Code').fill(code(secret));
+  await page.getByLabel('Verification code', { exact: true }).fill(code(secret));
   await page.locator('.auth-submit').click();
   await expect(page.locator('#auth-form')).toHaveCount(0);
 });
