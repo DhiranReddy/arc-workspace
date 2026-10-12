@@ -502,19 +502,6 @@
   font-size: 11px;
   text-align: center;
 }
-.entry-help {
-  margin-top: 24px;
-  color: var(--entry-muted);
-  font-size: 11px;
-  line-height: 1.7;
-}
-.entry-help summary {
-  width: max-content;
-  cursor: pointer;
-}
-.entry-help p {
-  margin: 10px 0 0;
-}
 .entry-secondary {
   display: block;
   width: 100%;
@@ -576,9 +563,6 @@
   border-top-color: var(--entry-accent);
   border-radius: 50%;
   animation: entry-spin 0.8s linear infinite;
-}
-.entry-loading .entry-description {
-  margin-bottom: 18px;
 }
 @keyframes entry-spin {
   to {

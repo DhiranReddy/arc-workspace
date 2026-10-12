@@ -1,4 +1,5 @@
-import { html, localDay, notify, paintToasts, uid, UNDO_MS } from './modules/format.js';
+import { html, localDay, notify, paintToasts, UNDO_MS } from './modules/format.js';
+import { prepareCompanyAccount, ensureCompany, bindCompany } from './modules/company.js';
 import {
   BACKLOG_PAGE,
   activeSprint,
@@ -6,6 +7,9 @@ import {
   clearSession,
   inBacklog,
   isLead,
+  isManager,
+  isOrgAdmin,
+  canReview,
   persist,
   planningSprint,
   recentWork,
@@ -50,6 +54,14 @@ import { commands, filterCommands, paletteTemplate } from './modules/palette.js'
 import { storage } from './modules/storage.js';
 import { consumeEntryEmail, emailProfile } from './modules/entry.js';
 import { confirmAction } from './modules/dialogs.js';
+import { saveAppearance } from './modules/appearance.js';
+import { bindWorkspace, ensureWorkspace, prepareWorkspaceAccount } from './modules/workspace.js';
+import { bindBusiness, ensureBusiness, prepareBusinessAccount } from './modules/business.js';
+import {
+  bindOrganization,
+  ensureOrganization,
+  refreshOrganization,
+} from './modules/organization.js';
 import { readJournalDraft, removeJournalDraft, writeJournalDraft } from './modules/drafts.js';
 import {
   beginCommentPost,
@@ -82,24 +94,39 @@ document.documentElement.dataset.theme =
 // changed if the board ever grows large enough for this to feel slow.
 const captureFocus = () => {
   const active = document.activeElement;
-  if (!active?.id || active === document.body) return null;
+  if (!active || active === document.body) return null;
+  if (!active.id && !active.closest('.modal-backdrop, .palette-backdrop')) return null;
   try {
-    return { id: active.id, start: active.selectionStart, end: active.selectionEnd };
+    return { node: active, id: active.id, start: active.selectionStart, end: active.selectionEnd };
   } catch {
-    return { id: active.id, start: null, end: null }; // number inputs throw on selectionStart
+    return { node: active, id: active.id, start: null, end: null };
   }
 };
 const restoreFocus = (captured) => {
   if (!captured) return;
-  const element = document.getElementById(captured.id);
+  const element = captured.node?.isConnected ? captured.node : document.getElementById(captured.id);
   if (!element) return;
-  element.focus();
+  element.focus({ preventScroll: true });
   if (captured.start === null) return;
   try {
     element.setSelectionRange(captured.start, captured.end);
   } catch {
     /* Not a field that carries a selection. */
   }
+};
+// Compare rendered content, not live form values. An unrelated background
+// update should keep the same drawer node, scroll position and bindings.
+const drawerContent = (drawer) => {
+  if (!drawer) return '';
+  const copy = drawer.cloneNode(true);
+  copy.classList.remove('has-unsaved');
+  copy.querySelectorAll('input, textarea, select').forEach((field) => {
+    field.removeAttribute('value');
+    field.removeAttribute('checked');
+    if (field.tagName === 'TEXTAREA') field.textContent = '';
+    field.querySelectorAll('[selected]').forEach((option) => option.removeAttribute('selected'));
+  });
+  return copy.outerHTML;
 };
 /**
  * What someone has typed into the page and not saved: each field's value where
@@ -135,6 +162,12 @@ const restoreTyped = (typed) => {
 
 // A sync repaints what the data says, keeping what is being typed.
 document.addEventListener(SYNCED, () => render({ keepTyped: true }));
+// Replacing the source or drop zone during a native drag silently cancels it.
+// Reads may update state; repaint once the gesture ends, never underneath it.
+let dragRefresh = false;
+document.addEventListener('dragend', () => {
+  if (dragRefresh) render({ keepTyped: true });
+});
 
 // A browser's errors reach the server's logs, a few a page at most: otherwise
 // a bug in one person's browser is heard of only if they think to say.
@@ -272,6 +305,14 @@ const paintJournalDraftStatus = () => {
   };
 };
 const render = ({ keepTyped = false } = {}) => {
+  prepareCompanyAccount();
+  prepareBusinessAccount();
+  prepareWorkspaceAccount();
+  if (keepTyped && renderedEpoch === state.workspaceEpoch && document.querySelector('.dragging')) {
+    dragRefresh = true;
+    return;
+  }
+  dragRefresh = false;
   restoreJournalDraft();
   restoreCommentDraft();
   if (state.split && state.split.issueId !== state.openIssue) state.split = null;
@@ -288,8 +329,14 @@ const render = ({ keepTyped = false } = {}) => {
     state.split.conflictVerified = true;
   }
   const sameWorkspace = renderedEpoch === state.workspaceEpoch;
+  const retainedDrawer =
+    keepTyped && sameWorkspace ? document.getElementById('issue-drawer') : null;
   const captured = sameWorkspace ? captureFocus() : null;
   const typed = keepTyped && sameWorkspace ? typedFields() : [];
+  const expanded =
+    keepTyped && sameWorkspace
+      ? [...document.querySelectorAll('details[id][open]')].map((details) => details.id)
+      : [];
   const open = allStories().find((issue) => issue.id === state.openIssue);
   if (!open) state.issueEdit = null;
   else if (state.issueEdit?.id !== open.id) {
@@ -326,6 +373,32 @@ const render = ({ keepTyped = false } = {}) => {
       : authTemplate('signin');
   bind();
   restoreTyped(typed);
+  const drawnDrawer = document.getElementById('issue-drawer');
+  if (drawnDrawer) {
+    if (retainedDrawer) {
+      // A background update is not a fresh opening. Replaying the fade also
+      // drops text contrast while someone is reading or typing.
+      retainedDrawer.classList.add('is-retained');
+      drawnDrawer.classList.add('is-retained');
+    }
+    drawnDrawer.arcSourceVersion = open?.version;
+    if (
+      retainedDrawer?.arcSourceVersion === open?.version &&
+      drawerContent(retainedDrawer) === drawerContent(drawnDrawer)
+    ) {
+      // Bind the newly rendered shell first; the retained drawer already has
+      // its own handlers. Rebinding it would duplicate posts and mutations.
+      drawnDrawer.replaceWith(retainedDrawer);
+    }
+  }
+  bindOrganization(render);
+  bindWorkspace(render);
+  bindBusiness(render);
+  bindCompany(render);
+  for (const id of expanded) {
+    const details = document.getElementById(id);
+    if (details?.tagName === 'DETAILS') details.open = true;
+  }
   if (state.issueEdit?.dirty) {
     document.querySelector('#issue-drawer')?.classList.add('has-unsaved');
     const status = document.querySelector('.drawer-save-state');
@@ -336,9 +409,18 @@ const render = ({ keepTyped = false } = {}) => {
           ? 'Story changed since you began editing'
           : 'Unsaved changes';
   }
+  for (const overlay of overlays) {
+    // Detaching/reinserting a retained dialog restarts its entry animation.
+    // Background sync must not fade an already-open dialog (or its text) again.
+    overlay.querySelector('.modal')?.classList.add('is-retained');
+  }
   document.body.append(...overlays);
   restoreFocus(captured);
   paintToasts(); // The rewrite above removed them.
+  if (state.user) ensureOrganization();
+  if (state.user) ensureBusiness();
+  if (state.user) ensureCompany();
+  if (state.user) ensureWorkspace();
 };
 
 const issueFields = (issue) => ({
@@ -668,6 +750,27 @@ const openStory = async (issueId) => {
     notify('That story is not one you can open. It may have been deleted.');
   }
 };
+document.addEventListener('arc:open-action', async ({ detail: item }) => {
+  const token = state.token;
+  if (item.issue_id) return openStory(item.issue_id);
+  if (item.project_id && item.project_id !== state.project?.id) {
+    await syncProjectsFromApi();
+    if (state.token !== token) return;
+    if (!state.projects.some((project) => project.id === item.project_id)) {
+      return notify('This workspace is no longer available to you.');
+    }
+    useProject(item.project_id);
+  }
+  state.view = item.view;
+  state.inboxOpen = false;
+  if (item.tab) {
+    state.memoryTab = item.tab;
+    state.reviewMember = state.user.id;
+  }
+  persist();
+  render();
+  if (item.project_id) await syncProjectFromApi();
+});
 /** Arrived from a story's link: open it, and take the id out of the address. */
 const openLinkedStory = () => {
   const issueId = state.storyLink;
@@ -685,8 +788,8 @@ const openLinkedStory = () => {
  * never reached the board; the API-backed ones were bolted on as capturing
  * submit listeners that guessed the form's identity from its fields.
  */
-const people = (selected) =>
-  state.members
+const people = (selected, members = state.members) =>
+  members
     .map(
       (member) =>
         `<option value="${member.id}"${member.id === selected ? ' selected' : ''}>${html(member.name)}</option>`,
@@ -1195,6 +1298,9 @@ const MODALS = {
           body: JSON.stringify({
             name: data.name,
             key: data.key.toUpperCase(),
+            ...(isOrgAdmin() && state.project?.organization_id
+              ? { organization_id: state.project.organization_id }
+              : {}),
             // Where this browser is: the best first guess at where the team works.
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
           }),
@@ -1293,7 +1399,14 @@ const MODALS = {
         .toISOString()
         .slice(0, 16);
       return `
-      ${isLead() ? `<label>With<select name="member_id">${people(options.member || state.reviewMember || state.user?.id)}</select></label>` : `<input type="hidden" name="member_id" value="${state.user?.id}" />`}
+      ${
+        isManager()
+          ? `<label>With<select name="member_id">${people(
+              options.member || state.reviewMember || state.user?.id,
+              state.members.filter((member) => canReview(member.id)),
+            )}</select></label>`
+          : `<input type="hidden" name="member_id" value="${state.user?.id}" />`
+      }
       <label>When<input name="at" type="datetime-local" required value="${local}" /></label>
       <label>Where<input name="where" maxlength="80" placeholder="Google Meet, or the small room" /></label>`;
     },
@@ -1318,15 +1431,16 @@ const MODALS = {
     fields: (options = {}) => {
       const start = options.start || localDay();
       return `
-      <label>Person<select name="member_id"><option value="">Everyone (a team holiday)</option>${people(state.user?.id)}</select></label>
+      ${state.project?.access_policy === 2 && !isOrgAdmin() ? `<input name="member_id" type="hidden" value="${html(state.user?.id)}" /><p class="muted-note">Request your own leave. It changes capacity only after your manager approves it.</p>` : `<label>Person<select name="member_id"><option value="">Everyone (a team holiday)</option>${people(state.user?.id)}</select></label>`}
       <label>First day<input name="start_date" type="date" required value="${start}" /></label>
       <label>Last day<input name="end_date" type="date" required value="${start}" /></label>
       <label class="check"><input type="checkbox" name="half_day" /> Only half of the first day</label>
       <label>Reason<input name="reason" maxlength="120" placeholder="Annual leave" /></label>`;
     },
     run: async (data) => {
+      const request = state.project?.access_policy === 2 && !isOrgAdmin();
       await apiRequest(
-        `/projects/${state.project.id}/holidays`,
+        `/projects/${state.project.id}/${request ? 'leave-requests' : 'holidays'}`,
         {
           method: 'POST',
           body: JSON.stringify({
@@ -1340,10 +1454,28 @@ const MODALS = {
         },
         state.token,
       );
+      if (request) return 'Leave requested. Your manager will review it before capacity changes.';
       if (!data.member_id) return 'Team holiday booked. Everyone’s capacity updated.';
       return data.half_day
         ? 'Half day booked. Capacity updated.'
         : 'Leave booked. Capacity updated.';
+    },
+  },
+  appreciation: {
+    eyebrow: 'Recognition',
+    title: 'Appreciate a teammate',
+    blurb:
+      'Be specific about the impact. It stays private until the recipient chooses to share it.',
+    submit: 'Send appreciation',
+    fields: (options = {}) =>
+      `<input type="hidden" name="member_id" value="${html(options.member || '')}" /><label>What stood out<select name="kind"><option value="impact">Impact</option><option value="craft">Craft</option><option value="collaboration">Collaboration</option></select></label><label>Your appreciation<textarea name="message" required maxlength="600" rows="4" placeholder="What did they do, and why did it matter?"></textarea></label>`,
+    run: async (data) => {
+      await apiRequest(
+        `/projects/${state.project.id}/recognitions`,
+        { method: 'POST', body: JSON.stringify(data) },
+        state.token,
+      );
+      return 'Appreciation sent privately to your teammate.';
     },
   },
   memory: {
@@ -2093,6 +2225,7 @@ const bind = () => {
   document.querySelector('#theme-toggle')?.addEventListener('click', (event) => {
     const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
+    saveAppearance(theme);
     try {
       localStorage.setItem('aas_theme', JSON.stringify(theme));
     } catch {
@@ -2191,6 +2324,10 @@ const bind = () => {
       (button.onclick = (event) => {
         event.preventDefault();
         state.view = button.dataset.view;
+        if (state.view === 'company') {
+          state.companyData = null;
+          state.companyError = '';
+        }
         persist();
         render();
       }),
@@ -2283,6 +2420,8 @@ const bind = () => {
       ({
         'new-project': () => modal('project'),
         'go-team': () => go('team'),
+        'go-personal': () => go('personal'),
+        'go-work': () => go('work'),
         invite: () => modal('invite'),
         'new-sprint': () => newSprint(),
         'new-issue': () => modal('issue'),
@@ -2701,12 +2840,27 @@ const bind = () => {
   document.querySelectorAll('[data-remove-leave]').forEach((button) => {
     button.onclick = async () => {
       if (!state.project?.id) return;
+      const token = state.token,
+        project = state.project.id;
+      if (
+        !(await confirmAction({
+          title: 'Remove this leave?',
+          description:
+            'This restores capacity in the workspace. Organization time off must be managed by an organization admin.',
+          confirmLabel: 'Remove leave',
+          cancelLabel: 'Keep leave',
+        })) ||
+        token !== state.token ||
+        project !== state.project?.id
+      )
+        return;
       try {
         await apiRequest(
-          `/projects/${state.project.id}/holidays/${button.dataset.removeLeave}`,
+          `/projects/${project}/holidays/${button.dataset.removeLeave}`,
           { method: 'DELETE' },
-          state.token,
+          token,
         );
+        if (token !== state.token || project !== state.project?.id) return;
         commit();
         notify('Leave removed.');
       } catch (error) {
@@ -2904,6 +3058,179 @@ const bind = () => {
         }
       }),
   );
+  document.querySelectorAll('[data-member-access]').forEach((form) => {
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const here = workspaceContext();
+      const submit = form.querySelector('button[type="submit"]');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      const data = new FormData(form);
+      try {
+        const updated = await apiRequest(
+          `/projects/${state.project.id}/members/${form.dataset.memberAccess}/access`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              lead: form.elements.lead.checked,
+              manager: data.has('manager'),
+              reports_to: data.get('reports_to') || null,
+            }),
+          },
+          state.token,
+        );
+        if (!here()) return;
+        state.project = updated;
+        commit();
+        notify('Roles and reporting relationship saved.');
+      } catch (error) {
+        if (here()) notify(error.message);
+      } finally {
+        if (form.isConnected) submit.disabled = false;
+      }
+    };
+  });
+  document.querySelectorAll('[data-org-admin]').forEach((input) => {
+    input.onchange = async () => {
+      const here = workspaceContext();
+      input.disabled = true;
+      try {
+        await apiRequest(
+          `/organizations/${state.project.organization_id}/members/${input.dataset.orgAdmin}/role`,
+          { method: 'PUT', body: JSON.stringify({ admin: input.checked }) },
+          state.token,
+        );
+        if (here()) {
+          commit();
+          notify('Organization access updated.');
+        }
+      } catch (error) {
+        if (here()) {
+          input.checked = !input.checked;
+          notify(error.message);
+        }
+      } finally {
+        if (input.isConnected) input.disabled = false;
+      }
+    };
+  });
+  document.querySelector('#enable-scoped-access')?.addEventListener('click', async () => {
+    const here = workspaceContext();
+    if (
+      !(await confirmAction({
+        title: 'Enable scoped roles?',
+        description:
+          'Delivery leads will lose automatic access to private reviews. Assign managers and reporting relationships afterward.',
+        confirmLabel: 'Enable scoped access',
+        cancelLabel: 'Keep current access',
+      }))
+    )
+      return;
+    if (!here()) return;
+    try {
+      const updated = await apiRequest(
+        `/projects/${state.project.id}/access/enable`,
+        { method: 'POST' },
+        state.token,
+      );
+      if (here()) {
+        state.project = updated;
+        commit();
+      }
+    } catch (error) {
+      if (here()) notify(error.message);
+    }
+  });
+  document.querySelectorAll('[data-appreciate]').forEach((button) => {
+    button.onclick = () => modal('appreciation', { member: button.dataset.appreciate });
+  });
+  document
+    .querySelectorAll('[data-leave-decision], [data-cancel-leave], [data-share-recognition]')
+    .forEach((button) => {
+      button.onclick = async () => {
+        const here = workspaceContext();
+        const base = `/projects/${state.project.id}`;
+        const decision = button.dataset.leaveDecision;
+        const path = decision
+          ? `${base}/leave-requests/${button.dataset.request}/decision`
+          : button.dataset.cancelLeave
+            ? `${base}/leave-requests/${button.dataset.cancelLeave}`
+            : `${base}/recognitions/${button.dataset.shareRecognition}/share`;
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          if (
+            !(await confirmAction({
+              title: decision
+                ? `${decision === 'approve' ? 'Approve' : 'Decline'} this leave?`
+                : button.dataset.cancelLeave
+                  ? 'Cancel this leave request?'
+                  : 'Share this recognition?',
+              description:
+                decision === 'approve'
+                  ? 'Approved dates will reduce sprint capacity.'
+                  : button.dataset.shareRecognition
+                    ? 'Everyone in this project will be able to read the appreciation.'
+                    : 'This changes the saved request.',
+              confirmLabel: 'Confirm',
+              cancelLabel: 'Keep unchanged',
+            }))
+          )
+            return;
+          if (!here()) return;
+          await apiRequest(
+            path,
+            {
+              method: button.dataset.cancelLeave ? 'DELETE' : 'POST',
+              ...(decision ? { body: JSON.stringify({ decision }) } : {}),
+            },
+            state.token,
+          );
+          if (here()) {
+            commit();
+            notify('Saved.');
+          }
+        } catch (error) {
+          if (here()) notify(error.message);
+        } finally {
+          if (button.isConnected) button.disabled = false;
+        }
+      };
+    });
+  document.querySelector('#transfer-organization')?.addEventListener('click', async (event) => {
+    const here = workspaceContext(),
+      organization = state.project.organization_id;
+    const select = document.querySelector('#organization-transfer-to');
+    const member_id = select?.value;
+    if (!member_id || event.currentTarget.disabled) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      if (
+        !(await confirmAction({
+          title: 'Transfer organization ownership?',
+          description: `The selected member will own the organization. This does not transfer projects or private manager drafts. You remain an organization admin.`,
+          confirmLabel: 'Transfer ownership',
+          cancelLabel: 'Keep ownership',
+        }))
+      )
+        return;
+      if (!here()) return;
+      await apiRequest(
+        `/organizations/${organization}/transfer`,
+        { method: 'POST', body: JSON.stringify({ member_id }) },
+        state.token,
+      );
+      if (here()) {
+        commit();
+        notify('Organization ownership transferred.');
+      }
+    } catch (error) {
+      if (here()) notify(error.message);
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+  });
   document.querySelector('#transfer-project')?.addEventListener('click', async () => {
     const select = document.querySelector('#transfer-to');
     const name = select.selectedOptions[0]?.textContent;
@@ -3344,7 +3671,13 @@ const bind = () => {
       render();
     }
   });
-  document.querySelector('#save-review-notes')?.addEventListener('click', async () => {
+  document.querySelector('#save-review-notes')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    if (button.disabled) return;
+    const here = workspaceContext();
+    const member = state.review.member_id,
+      period = state.review.period;
+    button.disabled = true;
     const notes = {};
     const self = document.querySelector('#self-review');
     const lead = document.querySelector('#lead-comment');
@@ -3352,17 +3685,62 @@ const bind = () => {
     if (lead) notes.lead_comment = lead.value;
     try {
       const saved = await apiRequest(
-        `${reviewsPath(state.review.member_id)}/reviews/${state.review.period}`,
+        `${reviewsPath(member)}/reviews/${period}`,
         { method: 'PATCH', body: JSON.stringify(notes) },
         state.token,
       );
+      if (!here() || state.review?.member_id !== member || state.review.period !== period) return;
       state.savedReviews = state.savedReviews.map((item) =>
         item.period === saved.period ? saved : item,
       );
       render();
       notify('Notes saved.');
     } catch (error) {
-      notify(error.message || 'Could not save your notes.');
+      if (here()) notify(error.message || 'Could not save your notes.');
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+  });
+  document.querySelector('#publish-feedback')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    if (button.disabled) return;
+    const here = workspaceContext();
+    const member = state.review.member_id,
+      period = state.review.period;
+    const savedDraft = state.savedReviews.find((item) => item.period === period)?.manager_draft;
+    button.disabled = true;
+    try {
+      if (
+        !(await confirmAction({
+          title: 'Publish manager feedback?',
+          description:
+            'This publishes your saved draft to the member. Unsaved edits in the text box are not included. Published revisions remain in the record.',
+          confirmLabel: 'Publish feedback',
+          cancelLabel: 'Keep private',
+        }))
+      )
+        return;
+      if (
+        !here() ||
+        savedDraft !== state.savedReviews.find((item) => item.period === period)?.manager_draft
+      )
+        return;
+      const saved = await apiRequest(
+        `${reviewsPath(member)}/reviews/${period}/publish`,
+        { method: 'POST' },
+        state.token,
+      );
+      if (!here()) return;
+      if (state.review?.member_id === member && state.review.period === period)
+        state.savedReviews = state.savedReviews.map((item) =>
+          item.period === period ? saved : item,
+        );
+      render();
+      notify('Feedback published to the member.');
+    } catch (error) {
+      if (here()) notify(error.message);
+    } finally {
+      if (button.isConnected) button.disabled = false;
     }
   });
   document.querySelector('#write-review')?.addEventListener('click', async () => {
@@ -3525,6 +3903,25 @@ const bind = () => {
     state.issueAssignee = event.target.value;
     render();
   });
+  document.querySelectorAll('[data-board-lens]').forEach((button) => {
+    button.onclick = () => {
+      state.issueAssignee = button.dataset.boardLens === 'me' ? state.user.id : 'all';
+      render();
+    };
+  });
+  document.querySelectorAll('[data-focus-story], [data-focus-board]').forEach((button) => {
+    button.onclick = () => {
+      const issueId = button.dataset.focusStory;
+      if (issueId && !state.issues.some((issue) => issue.id === issueId)) return;
+      state.issueAssignee = state.issueEpic = state.issueLabel = 'all';
+      state.issueQuery = '';
+      state.view = 'work';
+      state.openIssue = issueId || null;
+      persist();
+      render();
+      document.querySelector(issueId ? '#close-issue' : '[data-board-lens="all"]')?.focus();
+    };
+  });
   // Editing the board's columns. What is typed is read back into the draft
   // before any row is added or removed, so nothing typed is lost.
   const readColumns = () =>
@@ -3608,10 +4005,12 @@ const bind = () => {
   document.querySelectorAll('#clear-filters, [data-clear-filters]').forEach(
     (button) =>
       (button.onclick = () => {
+        state.issueAssignee = 'all';
         state.issueEpic = 'all';
         state.issueLabel = 'all';
         state.issueQuery = '';
         render();
+        document.querySelector('#board-lens-all, #issue-search')?.focus();
       }),
   );
   document.querySelectorAll('[data-filter-epic]').forEach((button) => {
@@ -4878,12 +5277,6 @@ const bind = () => {
     render();
   });
 };
-const sprintPath = () => {
-  const sprint = activeSprint();
-  return state.project?.id && sprint?.id && state.sprints.length
-    ? `/projects/${state.project.id}/sprints/${sprint.id}`
-    : null;
-};
 /**
  * Ask for a plan and show it.
  *
@@ -5393,16 +5786,27 @@ const listenForChanges = () => {
 };
 /** Mark some notifications read -- or, with none named, all of them. */
 const readNews = async (ids) => {
+  const token = state.token;
   try {
-    state.inbox = await apiRequest(
+    const inbox = await apiRequest(
       '/auth/me/notifications/read',
       { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) },
-      state.token,
+      token,
     );
+    if (token !== state.token) return;
+    state.inbox = inbox;
+    const actions = state.workspaceData?.actions;
+    if (Array.isArray(actions?.items)) {
+      actions.items.forEach((item) => {
+        if (item.kind === 'story' && (!ids || ids.includes(item.key.replace('story:', ''))))
+          item.read = true;
+      });
+      actions.unread = actions.items.filter((item) => !item.read).length;
+    }
     persist();
     render();
   } catch (error) {
-    notify(error.message || 'Could not update your notifications.');
+    if (token === state.token) notify(error.message || 'Could not update your notifications.');
   }
 };
 /** Check the bell, and show anything new as a system notification if asked to. */
@@ -5444,8 +5848,19 @@ const signedIn = async (user, token) => {
   checkNews();
   // Signed in to follow a link to a story: go to it.
   if (openLinkedStory()) return;
-  if (!state.project) modal('project');
-  else commit();
+  if (!state.project) {
+    try {
+      const invites = await apiRequest('/company-invitations');
+      if (invites?.length || state.organizations?.length) {
+        state.view = 'company';
+        commit();
+        return;
+      }
+    } catch {
+      /* Existing setup remains available during discovery failures. */
+    }
+    modal('project');
+  } else commit();
 };
 /**
  * Back from Google or GitHub, with a session in the address's fragment -- or a
@@ -5548,5 +5963,9 @@ checkNews();
 // A minute is soon enough to hear about a mention, and cheap: one small read.
 const newsInterval = setInterval(checkNews, 60_000);
 newsInterval?.unref?.();
+const organizationInterval = setInterval(() => {
+  if (state.user && state.token && !state.organizationLoading) refreshOrganization();
+}, 60_000);
+organizationInterval?.unref?.();
 syncProjectsFromApi();
 syncProjectFromApi();

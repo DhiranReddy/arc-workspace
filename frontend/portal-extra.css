@@ -550,21 +550,11 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
-.team-meta {
-  display: grid;
-  gap: var(--s1);
-  align-self: center;
-}
-.team-meta small {
-  color: var(--text-3);
-  font-size: var(--text-xs);
-}
 @media (max-width: 1100px) {
   .team-row {
     grid-template-columns: minmax(0, 1fr) 104px;
   }
-  .team-row .field.wide,
-  .team-row .team-meta {
+  .team-row .field.wide {
     grid-column: 1 / -1;
   }
 }
@@ -615,11 +605,6 @@
   border: 1px dashed var(--border-strong);
   color: var(--text-3);
 }
-.has-note {
-  margin-left: auto;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-}
 @media (prefers-reduced-motion: reduce) {
   .issue-card,
   .board-drop {
@@ -649,7 +634,6 @@
 @keyframes drawer-in {
   from {
     translate: 12px 0;
-    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -940,11 +924,6 @@
   }
 }
 
-.setup-side {
-  display: flex;
-  align-items: center;
-  gap: var(--s4);
-}
 .link-quiet {
   border: 0;
   background: none;
@@ -975,24 +954,6 @@
   font-family: var(--sans);
   font-size: 10px;
   text-anchor: middle;
-}
-.bar-committed {
-  fill: var(--surface-3);
-}
-.bar-delivered {
-  fill: var(--accent);
-}
-.chart-key .key-committed,
-.chart-key .key-delivered {
-  height: 8px;
-  border-radius: 2px;
-  vertical-align: -1px;
-}
-.chart-key .key-committed {
-  background: var(--surface-3);
-}
-.chart-key .key-delivered {
-  background: var(--accent);
 }
 
 .hours-list {
@@ -1080,22 +1041,6 @@ body.syncing .sync-bar {
 }
 
 /* Sprint history --------------------------------------------------------- */
-
-.year-nav {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  margin-bottom: var(--s4);
-}
-.year-nav strong {
-  font-size: var(--text-md);
-  font-variant-numeric: tabular-nums;
-}
-.year-nav span {
-  margin-left: auto;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-}
 
 .sprint-grid {
   display: grid;
@@ -1441,9 +1386,6 @@ button.backlog-title:hover strong {
 
 /* Work memory ------------------------------------------------------------ */
 
-.memory-grid {
-  align-items: start;
-}
 .memory-thread {
   display: grid;
   gap: var(--s4);
@@ -1490,8 +1432,7 @@ button.backlog-title:hover strong {
   gap: var(--s2);
 }
 .memory-ask-form input,
-.memory-notes textarea,
-.memory-tools input {
+.memory-notes textarea {
   padding: var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -1509,8 +1450,7 @@ button.backlog-title:hover strong {
   resize: vertical;
 }
 .memory-ask-form input:focus,
-.memory-notes textarea:focus,
-.memory-tools input:focus {
+.memory-notes textarea:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -1535,12 +1475,6 @@ button.backlog-title:hover strong {
   display: block;
   color: var(--text-3);
   font-size: var(--text-xs);
-}
-.memory-tools {
-  flex-wrap: wrap;
-}
-.memory-tools input {
-  margin-left: auto;
 }
 .memory-kinds {
   display: flex;
@@ -1573,32 +1507,6 @@ button.backlog-title:hover strong {
 
 /* Journal and reviews ---------------------------------------------------- */
 
-.memory-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-bottom: var(--s5);
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-}
-.memory-tab {
-  padding: var(--s2) var(--s3);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-.memory-tab.active {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
-}
 .journal-panel {
   margin-bottom: var(--s5);
 }
@@ -1617,8 +1525,7 @@ button.backlog-title:hover strong {
   text-transform: uppercase;
 }
 .journal-form input,
-.journal-form textarea,
-.review-tools select {
+.journal-form textarea {
   padding: var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -1679,9 +1586,6 @@ button.backlog-title:hover strong {
 .journal-day li:last-child {
   border-bottom: 0;
 }
-.review-tools .button {
-  margin-left: auto;
-}
 .review-panel h2 {
   margin: var(--s1) 0 var(--s2);
 }
@@ -1694,11 +1598,6 @@ button.backlog-title:hover strong {
   color: var(--text);
   font-size: var(--text-base);
   line-height: 1.6;
-}
-.review-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--s5);
 }
 .review-highlights,
 .review-record {
@@ -1761,28 +1660,6 @@ button.backlog-title:hover strong {
 .table-scroll {
   overflow-x: auto;
 }
-.review-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-.review-table th,
-.review-table td {
-  padding: var(--s2) var(--s3);
-  border-bottom: 1px solid var(--border);
-  text-align: right;
-  white-space: nowrap;
-}
-.review-table th:first-child,
-.review-table td:first-child {
-  text-align: left;
-}
-.review-table th {
-  color: var(--text-3);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
 .standup-cols ul + .standup-label {
   display: block;
   margin-top: var(--s3);
@@ -1811,11 +1688,6 @@ button.backlog-title:hover strong {
   color: var(--text-2);
   font: inherit;
   font-size: var(--text-xs);
-}
-.transfer-tools {
-  margin-top: var(--s4);
-  padding-top: var(--s4);
-  border-top: 1px solid var(--border);
 }
 .goals-panel,
 .review-notes {
@@ -1896,10 +1768,6 @@ button.backlog-title:hover strong {
 .danger-zone .button {
   margin-top: var(--s2);
 }
-.slack-tools {
-  margin-top: var(--s3);
-  flex-wrap: wrap;
-}
 .github-setup {
   flex: 1 1 100%;
   display: grid;
@@ -1971,12 +1839,6 @@ button.backlog-title:hover strong {
 
 /* Save sits beside Remove in the row's last column, so the grid keeps its
    five tracks and the columns above still line up. */
-.team-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  align-self: end;
-}
 
 /* Settings labels stack above their control. Side by side, "Post standup to
    Slack at" broke into four stacked words next to its time field. */
@@ -2044,6 +1906,9 @@ button.backlog-title:hover strong {
   color: var(--text-3);
   font-size: var(--text-xs);
 }
+.drawer.is-retained {
+  animation: none;
+}
 
 /* Confirming an address ---------------------------------------------------- */
 .verify-banner {
@@ -2064,10 +1929,6 @@ button.backlog-title:hover strong {
   color: var(--text);
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-.auth-forgot {
-  margin-top: var(--s3);
-  text-align: right;
 }
 /* A confirmation rather than a failure, in the same place a failure appears. */
 .auth-error.ok {
@@ -2455,13 +2316,6 @@ button.backlog-title:hover strong {
 }
 
 /* The AI inside forms and panels ----------------------------------------- */
-.ai-inline-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-  margin-top: calc(var(--s2) * -1);
-}
 .ai-inline {
   display: inline-flex;
   align-items: center;
@@ -2637,24 +2491,6 @@ button.backlog-title:hover strong {
   border: 1px solid var(--border);
   color: var(--text-2);
 }
-.epic-list {
-  display: grid;
-  gap: var(--s1);
-  margin: 0 0 var(--s3);
-  padding: 0;
-  list-style: none;
-}
-.epic-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(80px, 160px) auto;
-  align-items: center;
-  gap: var(--s3);
-  padding: var(--s2) var(--s3);
-  border-radius: var(--radius-sm);
-}
-.epic-row.active {
-  background: var(--accent-soft);
-}
 .epic-pick {
   display: flex;
   align-items: center;
@@ -2687,21 +2523,8 @@ button.backlog-title:hover strong {
   font: inherit;
   font-size: var(--text-sm);
 }
-.board-tools > .filter-note {
-  margin-left: 0;
-  color: var(--text-2);
-}
 .board-tools {
   flex-wrap: wrap;
-}
-@media (max-width: 640px) {
-  .epic-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .epic-row .planning-meter {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
 }
 
 /* Ranking the backlog: a line where the dragged story will land. */
@@ -3357,4 +3180,153 @@ button.backlog-title:hover strong {
   background: var(--surface-2);
   font-family: var(--mono);
   font-size: var(--text-xs);
+}
+.org-time-off-row {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s4) 0;
+  border-top: 1px solid var(--border);
+}
+.org-time-off-row p,
+.org-time-off-row small {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.org-time-off-list {
+  margin-top: var(--s5);
+}
+.org-reschedule {
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border);
+}
+.org-reschedule summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.org-reschedule form {
+  margin-top: var(--s3);
+}
+.business-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s4);
+  margin-bottom: var(--s5);
+}
+.business-summary strong {
+  font-size: var(--text-2xl);
+}
+.business-card {
+  padding: var(--s5);
+  min-width: 0;
+}
+.org-role-controls {
+  margin-top: var(--s4);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--border);
+}
+.org-role-controls summary {
+  cursor: pointer;
+  margin: var(--s3) 0;
+  color: var(--accent);
+}
+.business-entry {
+  display: grid;
+  grid-template-columns: 1.2fr 0.6fr 1fr 1.5fr;
+  align-items: end;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+.time-interval {
+  grid-column: 1 / -1;
+  padding: var(--s2) 0;
+}
+.time-interval[open] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s3);
+}
+.time-interval :is(summary, small) {
+  grid-column: 1 / -1;
+}
+.company-time-preview,
+.company-invitation,
+.company-person {
+  border-top: 1px solid var(--border);
+  padding: var(--s4) 0;
+  overflow-wrap: anywhere;
+}
+.company-person summary,
+#company-policies > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: var(--s2);
+}
+[data-company-form] {
+  display: grid;
+  gap: var(--s3);
+  margin-block: var(--s4);
+}
+[data-company-form] fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--s3);
+}
+.company-limit {
+  padding: var(--s3);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--s3);
+}
+.business-entry > *,
+.business-record > * {
+  min-width: 0;
+}
+.business-record {
+  border-top: 1px solid var(--border);
+  padding: var(--s5) 0;
+  overflow-wrap: anywhere;
+}
+.business-record form {
+  margin-top: var(--s4);
+}
+.business-record input[type='file'] {
+  max-width: 100%;
+}
+.business-notice {
+  padding: var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.business-table-scroll {
+  overflow-x: auto;
+}
+.business-table-scroll table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+  min-width: 760px;
+}
+.business-table-scroll :is(th, td) {
+  padding: var(--s3);
+  border-bottom: 1px solid var(--border);
+  max-width: 280px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .business-summary {
+    grid-template-columns: 1fr;
+  }
+  .business-entry {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .org-time-off-row {
+    flex-direction: column;
+  }
 }

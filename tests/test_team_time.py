@@ -74,7 +74,12 @@ def test_a_team_holiday_takes_capacity_from_everyone_and_only_on_its_project() -
     base = f"/projects/{project['id']}"
     sprint = make_sprint(client, ada, project, 'Sprint 5', '2026-09-14', '2026-09-25')
 
-    booked = client.post(f'{base}/holidays', headers=grace, json={
+    denied = client.post(f'{base}/holidays', headers=grace, json={
+        'member_id': None, 'start_date': '2026-09-17', 'end_date': '2026-09-17',
+        'reason': 'Founders day',
+    })
+    assert denied.status_code == 403
+    booked = client.post(f'{base}/holidays', headers=ada, json={
         'member_id': None, 'start_date': '2026-09-17', 'end_date': '2026-09-17',
         'reason': 'Founders day',
     })
@@ -146,10 +151,11 @@ def test_a_lead_manages_the_team_but_only_the_owner_hands_out_roles() -> None:
 
     promoted = client.put(f'{base}/members/{grace_id}/role', headers=ada, json={'role': 'lead'})
     assert promoted.json()['lead_ids'] == [grace_id]
-    assert client.get(f'{base}/review?period={year}', headers=grace).status_code == 200
+    # Delivery leadership does not grant people-management access.
+    assert client.get(f'{base}/review?period={year}', headers=grace).status_code == 403
     assert client.get(
         f"{base}/members/{project['owner_id']}/review?period={year}", headers=grace
-    ).status_code == 200
+    ).status_code == 403
     assert client.post(
         f'{base}/invitations', headers=grace, json={'email': 'sam@example.com'}
     ).status_code == 201

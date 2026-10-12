@@ -8,7 +8,19 @@ __pycache__/
 .ruff_cache/
 tests/
 frontend/tests/
+desktop/
+auto scrum designs/
+e2e/
+scripts/
+test-results/
+playwright-report/
+.claude/
+.agents/
+.codex/
+.aws/
 .env
+.env.*
+!.env.example
 *.md
 !README.md
 backups/
