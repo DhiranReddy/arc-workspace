@@ -216,15 +216,15 @@ def build_signals(
     stuck = [
         (issue, waiting)
         for issue in issues
-        if issue.status is not WorkStatus.DONE
-        and (waiting := unfinished_blockers(issue, by_id))
+        if issue.status is not WorkStatus.DONE and (waiting := unfinished_blockers(issue, by_id))
     ]
     if stuck:
         points = sum(issue.story_points for issue, _ in stuck)
         # Work that cannot start is worse than work nobody has picked up: no
         # amount of capacity moves it.
         outside = [
-            issue for issue, waiting in stuck
+            issue
+            for issue, waiting in stuck
             if any(blocker.sprint_id != sprint.id for blocker in waiting)
         ]
         signals.append(

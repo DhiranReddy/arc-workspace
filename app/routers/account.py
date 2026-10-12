@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from ..auth import ACCESS_TOKEN_DAYS, decode_access_token, verify_password
 from ..dependencies import current_user, oauth2_scheme, revoked_session
@@ -17,6 +17,9 @@ from ..models import (
     WorkStatus,
 )
 from ..store import store
+from ..transactions import atomic_write
+from .activity import activity_page
+from .time_off import time_off_for
 
 router = APIRouter(prefix="/auth/me", tags=["account"])
 
@@ -53,6 +56,7 @@ def list_sessions(
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
+@atomic_write(lambda: store)
 def end_session(session_id: UUID, user: dict[str, str] = Depends(current_user)) -> None:
     """Sign one device out, as if signing out on it."""
     session = next(
@@ -105,7 +109,54 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
     projects = store.get_user_projects(me)
     return {
         "account": {key: value for key, value in user.items() if key not in PRIVATE},
+        # Explicitly paged instead of silently truncating history or loading an
+        # unbounded audit table. Follow next_cursor through /auth/me/activity.
+        "activity": activity_page(Response(), user=user, limit=100),
         "notifications": dump(store.get_notifications(me, limit=10_000)[1]),
+        "workspace": {
+            name: dump(store.workspace_records(name, user_id=me))
+            for name in (
+                "work_preferences",
+                "ui_preferences",
+                "focus_blocks",
+                "impact_drafts",
+                "inbox_receipts",
+            )
+        },
+        "organization_events": dump(
+            event
+            for org in store.get_user_organizations(me)
+            for event in store.get_organization_events(org.id)
+            if me in event.invited_ids
+        ),
+        "organization_announcements": dump(
+            announcement
+            for org in store.get_user_organizations(me)
+            for announcement in store.get_organization_announcements(org.id, limit=10_000)
+            if announcement.author_id == me
+        ),
+        "organization_time_off": dump(
+            row for org in store.get_user_organizations(me) for row in time_off_for(org, me)
+        ),
+        "company_operations": {
+            collection: dump(store.workspace_records(collection, user_id=me))
+            for collection in (
+                "company_employees",
+                "company_delegations",
+                "time_sheets",
+                "expense_claims",
+                "expense_receipts",
+                "business_decisions",
+            )
+        },
+        "company_invitations": dump(
+            row
+            for row in store.workspace_records("company_invitations")
+            if row.email == user["email"] or row.invited_by == me
+        ),
+        "received_company_delegations": dump(
+            store.workspace_records("company_delegations", delegate_id=me)
+        ),
         "projects": [
             {
                 "id": str(project.id),
@@ -117,11 +168,24 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
                 else "member",
                 "journal": dump(store.get_member_work_entries(project.id, me, date.min, date.max)),
                 "goals": dump(store.get_member_goals(project.id, me)),
-                "saved_reviews": dump(store.get_saved_reviews(project.id, me)),
+                "saved_reviews": [
+                    saved.model_dump(mode="json", exclude={"manager_draft", "manager_draft_by"})
+                    for saved in store.get_saved_reviews(project.id, me)
+                ],
                 "one_on_ones": dump(
                     m for m in store.get_project_one_on_ones(project.id) if m.member_id == me
                 ),
                 "leave": dump(h for h in store.get_project_holidays(project) if h.member_id == me),
+                "leave_requests": dump(
+                    request
+                    for request in store.get_project_leave_requests(project.id)
+                    if request.member_id == me
+                ),
+                "recognitions": dump(
+                    item
+                    for item in store.get_project_recognitions(project.id)
+                    if me in (item.member_id, item.author_id)
+                ),
                 "work_logs": dump(
                     log for log in store.get_project_work_logs(project) if log.member_id == me
                 ),
@@ -147,6 +211,7 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
 
 
 @router.delete("", status_code=204)
+@atomic_write(lambda: store)
 def delete_my_account(
     payload: AccountDeletion, user: dict[str, str] = Depends(current_user)
 ) -> None:
@@ -169,6 +234,27 @@ def delete_my_account(
         raise HTTPException(
             status_code=409, detail=f"Hand these projects to someone first: {names}"
         )
+    organizations = store.get_user_organizations(me)
+    from ..company import policy
+
+    financial_orgs = {
+        row.organization_id
+        for name in ("time_sheets", "expense_claims")
+        for row in store.workspace_records(name, user_id=me)
+    }
+    if any(
+        (org := store.get_organization(org_id)) and policy(org).retain_financial_on_deletion
+        for org_id in financial_orgs
+    ):
+        raise HTTPException(
+            409,
+            "Your company retains financial records. Export your data and contact "
+            "its administrator to review retention before account deletion",
+        )
+    if any(org.owner_id == me and len(org.member_ids) > 1 for org in organizations):
+        raise HTTPException(
+            status_code=409, detail="Transfer organization ownership before deleting your account"
+        )
     for project in projects:
         if project.owner_id == me:
             _delete_project(project)
@@ -177,11 +263,117 @@ def delete_my_account(
             _leave_project(project, me)
     store.delete_where("holidays", member_id=me)
     store.delete_where("notifications", user_id=me)
+    for collection in (
+        "work_preferences",
+        "ui_preferences",
+        "focus_blocks",
+        "impact_drafts",
+        "inbox_receipts",
+        "calendar_connections",
+        "action_deliveries",
+        "time_sheets",
+        "expense_claims",
+        "expense_receipts",
+        "business_operations",
+        "business_decisions",
+        "company_employees",
+        "company_delegations",
+        "company_operations",
+    ):
+        store.delete_where(collection, user_id=me)
+    # Operational history remains, without a deleted account's identity.
+    for org in organizations:
+        for event in store.workspace_records("audit_events", organization_id=org.id):
+            if event.actor_id == me:
+                event.actor_id = None
+                store.save_workspace_record("audit_events", event)
     store.delete_where("timers", id=me)
     store.delete_where("sessions", user_id=me)
     store.delete_where("operations", actor_id=me)
+    store.delete_where("organization_operations", actor_id=me)
+    store.delete_where("business_operations", actor_id=me)
+    store.delete_where("company_operations", actor_id=me)
+    store.delete_where("company_delegations", delegate_id=me)
+    for invitation in store.workspace_records("company_invitations"):
+        if invitation.email == user["email"]:
+            store.delete_where("company_invitations", id=invitation.id)
+        elif invitation.invited_by == me:
+            invitation.invited_by = None
+            store.save_workspace_record("company_invitations", invitation)
     store.delete_where("timer_settlements", actor_id=me)
     store.delete_where("members", id=me)
+    for organization in organizations:
+        for event in store.workspace_records("business_decisions", organization_id=organization.id):
+            if event.actor_id == me:
+                event.actor_id = None
+                store.save_workspace_record("business_decisions", event)
+        if organization.owner_id == me:
+            for collection in (
+                "company_policies",
+                "company_employees",
+                "company_delegations",
+                "company_invitations",
+                "company_operations",
+                "time_sheets",
+                "expense_claims",
+                "expense_receipts",
+                "business_operations",
+                "business_decisions",
+            ):
+                store.delete_where(collection, organization_id=organization.id)
+            store.delete_where("organization_time_off", organization_id=organization.id)
+            store.delete_where("organization_operations", organization_id=organization.id)
+            store.delete_where("organization_announcements", organization_id=organization.id)
+            store.delete_where("organization_events", organization_id=organization.id)
+            store.delete_where("audit_events", organization_id=organization.id)
+            store.delete_where("organizations", id=organization.id)
+        else:
+            for row in store.workspace_records(
+                "organization_time_off", organization_id=organization.id
+            ):
+                if row.created_by == me:
+                    row.created_by = None
+                if row.cancelled_by == me:
+                    row.cancelled_by = None
+                if row.member_ids is not None and me in row.member_ids:
+                    row.member_ids = [actor for actor in row.member_ids if actor != me]
+                    if not row.member_ids:
+                        row.member_ids = None
+                        row.label = "Removed time off"
+                        row.cancelled_at = row.cancelled_at or datetime.now(UTC)
+                store.save_workspace_record("organization_time_off", row)
+            for receipt in store.workspace_records(
+                "organization_operations", organization_id=organization.id
+            ):
+                if me in receipt.result.invited_ids or receipt.result.booked_by == me:
+                    store.delete_where("organization_operations", id=receipt.id)
+            for announcement in store.get_organization_announcements(organization.id, limit=10_000):
+                if announcement.author_id == me:
+                    announcement.author_id = None
+                    store.save_organization_announcement(announcement)
+            for event in store.get_organization_events(organization.id):
+                affected = (
+                    me in event.invited_ids or event.booked_by == me or event.cancelled_by == me
+                )
+                event.invited_ids = [person for person in event.invited_ids if person != me]
+                event.attendee_ids = [person for person in event.attendee_ids if person != me]
+                event.responses.pop(str(me), None)
+                if event.booked_by == me:
+                    event.booked_by = None
+                if event.cancelled_by == me:
+                    event.cancelled_by = None
+                if not event.invited_ids and not event.cancelled_at:
+                    event.cancelled_at = datetime.now(UTC)
+                if affected:
+                    event.revision += 1
+                    event.updated_at = datetime.now(UTC)
+                store.save_organization_event(event)
+            organization.member_ids = [person for person in organization.member_ids if person != me]
+            organization.admin_ids = [person for person in organization.admin_ids if person != me]
+            organization.finance_ids = [
+                person for person in organization.finance_ids if person != me
+            ]
+            store.save_organization(organization)
     store.delete_user(me)
 
 
@@ -217,10 +409,24 @@ def _leave_project(project: Project, me: UUID) -> None:
         if comment.author_id == me:
             comment.author_id = None
             store.add_comment(comment)
-    for collection in ("work_entries", "goals", "saved_reviews", "one_on_ones"):
+    for collection in (
+        "work_entries",
+        "goals",
+        "saved_reviews",
+        "one_on_ones",
+        "leave_requests",
+        "recognitions",
+    ):
         store.delete_where(collection, project_id=project.id, member_id=me)
+    store.delete_where("recognitions", project_id=project.id, author_id=me)
     project.member_ids = [member for member in project.member_ids if member != me]
     project.lead_ids = [lead for lead in project.lead_ids if lead != me]
+    project.manager_ids = [manager for manager in project.manager_ids if manager != me]
+    project.reporting_lines = {
+        person: manager
+        for person, manager in project.reporting_lines.items()
+        if person != str(me) and manager != me
+    }
     store.save_project(project)
 
 
@@ -245,6 +451,8 @@ def _delete_project(project: Project) -> None:
         "timer_settlements",
         "triage",
         "one_on_ones",
+        "leave_requests",
+        "recognitions",
     ):
         store.delete_where(collection, project_id=project.id)
     store.delete_where("operations", project_id=project.id)

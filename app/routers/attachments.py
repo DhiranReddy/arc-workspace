@@ -35,9 +35,7 @@ def _kind(data: bytes) -> str | None:
     return next((kind for start, kind in SIGNATURES.items() if data.startswith(start)), None)
 
 
-@router.post(
-    "/projects/{project_id}/attachments", response_model=AttachmentSaved, status_code=201
-)
+@router.post("/projects/{project_id}/attachments", response_model=AttachmentSaved, status_code=201)
 async def upload_image(
     project_id: UUID, request: Request, user: dict[str, str] = Depends(current_user)
 ) -> AttachmentSaved:

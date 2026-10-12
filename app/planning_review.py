@@ -34,6 +34,11 @@ def planning_revision(
         "logs": rows(logs),
         "day": today.isoformat(),
     }
+    from .workspace import blocked_hours
+
+    facts["busy_hours"] = {
+        str(member.id): blocked_hours(sprint, member, holidays) for member in members
+    }
     encoded = json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
 

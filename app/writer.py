@@ -304,8 +304,28 @@ def digest(
 
 # Too common in story titles to say two stories are about the same thing.
 COMMON = {
-    "the", "and", "for", "with", "from", "into", "when", "add", "adds", "make", "use", "new",
-    "update", "fix", "support", "allow", "can", "should", "page", "user", "users", "story",
+    "the",
+    "and",
+    "for",
+    "with",
+    "from",
+    "into",
+    "when",
+    "add",
+    "adds",
+    "make",
+    "use",
+    "new",
+    "update",
+    "fix",
+    "support",
+    "allow",
+    "can",
+    "should",
+    "page",
+    "user",
+    "users",
+    "story",
 }
 # How many stories a check looks at: every pair of them is compared.
 # ponytail: pairwise, so 500 stories is 125k comparisons; index by word first
@@ -409,9 +429,12 @@ def estimate_backlog(project: Project) -> BacklogEstimates:
             for i in todo
         )
     )
-    data = _json(
-        model.ask(ESTIMATE_SYSTEM.replace("KEY-", f"{project.key}-"), prompt, max_tokens=1200)
-    ) or {}
+    data = (
+        _json(
+            model.ask(ESTIMATE_SYSTEM.replace("KEY-", f"{project.key}-"), prompt, max_tokens=1200)
+        )
+        or {}
+    )
     estimates, seen = [], set()
     for item in data.get("estimates") or []:
         if not isinstance(item, dict):
@@ -529,7 +552,8 @@ def stakeholder_update(project: Project, today) -> StakeholderUpdate:
         days = (sprint.end_date - sprint.start_date).days + 1
         gone = min(days, max(0, (today - sprint.start_date).days + 1))
         facts.append(
-            f"{sprint.name}" + (f' ("{sprint.goal}")' if sprint.goal else "")
+            f"{sprint.name}"
+            + (f' ("{sprint.goal}")' if sprint.goal else "")
             + f" is {round(gone / days * 100)}% of the way through its time and "
             f"{round(done / committed * 100) if committed else 0}% through its work; "
             f"it ends {sprint.end_date:%A %d %B}."
@@ -562,9 +586,7 @@ def stakeholder_update(project: Project, today) -> StakeholderUpdate:
             )
         elif epic.stories and epic.done_stories == epic.stories:
             facts.append(f"{epic.name}: finished.")
-    upcoming = [
-        i for i in sorted(store.get_backlog(project.id), key=lambda i: i.order)
-    ][:5]
+    upcoming = [i for i in sorted(store.get_backlog(project.id), key=lambda i: i.order)][:5]
     if upcoming:
         facts.append("Next up: " + "; ".join(i.title for i in upcoming) + ".")
 

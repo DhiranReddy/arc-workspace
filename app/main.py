@@ -10,25 +10,35 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import live, ratelimit
+from .audit_context import AuditContext
 from .config import FRONTEND, settings
 from .live import AnnounceChanges
 from .observability import start_error_reports, start_logging
+from .routers.access import router as access_router
 from .routers.account import router as account_router
+from .routers.activity import router as activity_router
 from .routers.assistant import router as assistant_router
 from .routers.attachments import router as attachments_router
 from .routers.auth import router as auth_router
+from .routers.business import router as business_router
 from .routers.calendar import router as calendar_router
+from .routers.calendar_connect import router as calendar_connect_router
+from .routers.company import router as company_router
 from .routers.epics import router as epics_router
 from .routers.integrations import router as integrations_router
 from .routers.memory import router as memory_router
 from .routers.oauth import router as oauth_router
 from .routers.one_on_ones import router as one_on_ones_router
+from .routers.organization import router as organization_router
+from .routers.people import router as people_router
 from .routers.projects import router as projects_router
 from .routers.slack_standup import router as slack_standup_router
 from .routers.splits import router as splits_router
 from .routers.sprints import router as sprints_router
+from .routers.time_off import router as time_off_router
 from .routers.timers import router as timers_router
 from .routers.triage import router as triage_router
+from .routers.workspace import router as workspace_router
 from .store import MongoStore, store
 
 start_logging()
@@ -52,7 +62,7 @@ async def _every_minute() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # With MongoDB there may be several workers or servers: changes go through it.
-    if isinstance(store, MongoStore):
+    if isinstance(store, MongoStore) and not hasattr(store, "postgres"):
         live.relay_through(store.database)
     ticker = asyncio.create_task(_every_minute()) if settings.scheduler_enabled else None
     yield
@@ -65,6 +75,10 @@ async def lifespan(_: FastAPI):
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+app.include_router(business_router)
+app.include_router(company_router)
+
+
 class Revalidated(StaticFiles):
     """The page's files, which a browser must check are current before reusing.
 
@@ -83,9 +97,12 @@ class Revalidated(StaticFiles):
 app.mount("/static", Revalidated(directory=FRONTEND), name="static")
 # Pages watching a project hear when it changes, and re-read it.
 app.add_middleware(AnnounceChanges)
+app.add_middleware(AuditContext)
 app.include_router(auth_router)
 app.include_router(oauth_router)
 app.include_router(account_router)
+app.include_router(activity_router)
+app.include_router(access_router)
 app.include_router(projects_router)
 app.include_router(sprints_router)
 app.include_router(splits_router)
@@ -93,7 +110,12 @@ app.include_router(epics_router)
 app.include_router(attachments_router)
 app.include_router(timers_router)
 app.include_router(one_on_ones_router)
+app.include_router(people_router)
+app.include_router(organization_router)
+app.include_router(time_off_router)
+app.include_router(workspace_router)
 app.include_router(calendar_router)
+app.include_router(calendar_connect_router)
 app.include_router(triage_router)
 app.include_router(slack_standup_router)
 app.include_router(memory_router)
@@ -143,7 +165,13 @@ def health(response: Response) -> dict[str, str]:
     """What an uptime check or a load balancer asks. It asks the database too:
     a server that cannot reach its data is not up, whatever its process says."""
     status = "ok"
-    if isinstance(store, MongoStore):
+    if hasattr(store, "postgres"):
+        try:
+            store.ping()
+        except Exception:
+            status = "database unreachable"
+            response.status_code = 503
+    elif isinstance(store, MongoStore):
         try:
             store.client.admin.command("ping")
         except Exception:
@@ -152,6 +180,10 @@ def health(response: Response) -> dict[str, str]:
     # Reports the store that was actually built, not the one that was configured.
     return {
         "status": status,
-        "database": "mongodb" if isinstance(store, MongoStore) else "memory",
+        "database": "postgresql"
+        if hasattr(store, "postgres")
+        else "mongodb"
+        if isinstance(store, MongoStore)
+        else "memory",
         "version": settings.app_version,
     }

@@ -27,9 +27,8 @@ class JsonLines(logging.Formatter):
 
 
 def start_logging() -> None:
-    # Without a handler on the root logger, uvicorn drops everything this package
-    # logs at INFO -- including the invitation and password-reset links the
-    # emailer falls back to printing when SMTP is not configured.
+    # Without a root handler, uvicorn drops this package's operational INFO logs.
+    # Mail bodies and credential links are never part of those logs.
     handler = logging.StreamHandler()
     handler.setFormatter(
         JsonLines()

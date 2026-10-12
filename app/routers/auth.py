@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from .. import emailer, ratelimit, totp
+from ..audit_context import identify
 from ..auth import (
     create_access_token,
     create_reset_token,
@@ -35,12 +36,13 @@ from ..models import (
     UserUpdate,
 )
 from ..store import store
+from ..transactions import atomic_write
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _device(request: Request | None) -> str:
-    """"Chrome on macOS": enough to tell one's own devices apart, no more."""
+    """ "Chrome on macOS": enough to tell one's own devices apart, no more."""
     agent = request.headers.get("user-agent", "") if request else ""
     browser = next(
         (
@@ -74,6 +76,7 @@ def _device(request: Request | None) -> str:
 
 
 def _token_for(user: dict[str, str], request: Request | None = None) -> str:
+    identify(user)
     # A new session id per sign-in, so this device can later be signed out alone,
     # and a record of it, so it can be seen in the list of signed-in devices.
     sid = secrets.token_urlsafe(16)
@@ -122,11 +125,13 @@ def _second_step(user: dict[str, str], code: str) -> bool:
     is spent once used."""
     step = totp.accepted_step(user["totp_secret"], code, int(user.get("totp_last_step", "0")))
     if step is not None:
+        identify(user)
         user["totp_last_step"] = str(step)
         store.add_user(user)
         return True
     left = [h for h in user.get("totp_recovery", "").split(",") if h]
     if totp.hashed(code) in left:
+        identify(user)
         left.remove(totp.hashed(code))
         user["totp_recovery"] = ",".join(left)
         store.add_user(user)
@@ -135,6 +140,7 @@ def _second_step(user: dict[str, str], code: str) -> bool:
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=201)
+@atomic_write(lambda: store)
 def signup(
     payload: UserCreate, request: Request, background_tasks: BackgroundTasks
 ) -> AuthResponse:
@@ -156,6 +162,7 @@ def signup(
         "token_version": "1",
         "email_verified": "0",
     }
+    identify(user)
     store.add_user(user)
     _send_verification(user, background_tasks)
     return AuthResponse(access_token=_token_for(user, request), user=public_user(user))
@@ -194,6 +201,7 @@ def forgot_password(
 
 
 @router.post("/reset-password", response_model=AuthResponse | TwoFactorChallenge)
+@atomic_write(lambda: store)
 def reset_password(payload: PasswordReset, request: Request) -> AuthResponse | TwoFactorChallenge:
     """Set a new password and sign every existing session out.
 
@@ -204,6 +212,7 @@ def reset_password(payload: PasswordReset, request: Request) -> AuthResponse | T
     user = decode_reset_token(payload.token, store.get_user)
     if not user:
         raise HTTPException(status_code=400, detail="That reset link is invalid or has expired")
+    identify(user)
     user["password_hash"] = hash_password(payload.password)
     user["token_version"] = str(int(user.get("token_version", "1")) + 1)
     # The link arrived at this address, which is all confirming it would prove.
@@ -216,6 +225,7 @@ def reset_password(payload: PasswordReset, request: Request) -> AuthResponse | T
 
 
 @router.post("/2fa/verify", response_model=AuthResponse)
+@atomic_write(lambda: store)
 def verify_second_step(payload: TwoFactorAnswer, request: Request) -> AuthResponse:
     """The code that completes a sign-in the first step started."""
     user = decode_two_factor_challenge(payload.challenge, store.get_user)
@@ -231,6 +241,7 @@ def verify_second_step(payload: TwoFactorAnswer, request: Request) -> AuthRespon
 
 
 @router.post("/2fa/setup", response_model=TwoFactorSetup)
+@atomic_write(lambda: store)
 def start_two_factor(user: dict[str, str] = Depends(current_user)) -> TwoFactorSetup:
     """A new secret for the authenticator app. Nothing changes until a code
     from it is confirmed."""
@@ -242,6 +253,7 @@ def start_two_factor(user: dict[str, str] = Depends(current_user)) -> TwoFactorS
 
 
 @router.post("/2fa/enable")
+@atomic_write(lambda: store)
 def enable_two_factor(
     payload: TwoFactorCode, request: Request, user: dict[str, str] = Depends(current_user)
 ) -> dict[str, list[str]]:
@@ -266,6 +278,7 @@ def enable_two_factor(
 
 
 @router.post("/2fa/disable", response_model=UserPublic)
+@atomic_write(lambda: store)
 def disable_two_factor(
     payload: TwoFactorDisable, request: Request, user: dict[str, str] = Depends(current_user)
 ) -> UserPublic:
@@ -286,6 +299,7 @@ def disable_two_factor(
 
 
 @router.post("/verify-email", response_model=UserPublic)
+@atomic_write(lambda: store)
 def verify_email(payload: EmailVerification, request: Request) -> UserPublic:
     """Confirm an address from the link sent to it. Needs no session: the link
     is often opened on a phone that was never signed in."""
@@ -293,6 +307,7 @@ def verify_email(payload: EmailVerification, request: Request) -> UserPublic:
     user = decode_verify_token(payload.token, store.get_user)
     if not user:
         raise HTTPException(status_code=400, detail="That link is invalid or has expired")
+    identify(user)
     user["email_verified"] = "1"
     store.add_user(user)
     return public_user(user)
@@ -316,6 +331,7 @@ def resend_verification(
 
 
 @router.post("/logout", status_code=204)
+@atomic_write(lambda: store)
 def logout(
     everywhere: bool = False,
     token: str = Depends(oauth2_scheme),
@@ -345,6 +361,7 @@ def me(user: dict[str, str] = Depends(current_user)) -> UserPublic:
 
 
 @router.patch("/me", response_model=UserPublic)
+@atomic_write(lambda: store)
 def update_me(payload: UserUpdate, user: dict[str, str] = Depends(current_user)) -> UserPublic:
     if payload.email_notifications is not None:
         user["email_notifications"] = "1" if payload.email_notifications else "0"

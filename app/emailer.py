@@ -8,13 +8,15 @@ logger = logging.getLogger(__name__)
 
 
 def delivers() -> bool:
-    """Whether mail really leaves this server. Without SMTP_HOST it is only logged."""
+    """Whether mail really leaves this server. Missing SMTP never logs content."""
     return bool(settings.smtp_host)
 
 
 def _deliver(email: str, subject: str, body: str) -> None:
     if not delivers():
-        logger.info("Email for %s -- %s\n%s", email, subject, body)
+        # Reset/verification links are bearer credentials. Work messages can
+        # contain private text. Neither belongs in application logs.
+        logger.info("Email not sent: SMTP is not configured")
         return
     message = EmailMessage()
     message["Subject"] = subject
@@ -94,8 +96,7 @@ def send_digest(email: str, name: str, subject: str, sections: list[str]) -> Non
     _deliver(
         email,
         subject,
-        f"Hello {name},\n\n" + "\n\n".join(sections)
-        + f"\n\nOpen the workspace: {_link('/')}\n\n"
+        f"Hello {name},\n\n" + "\n\n".join(sections) + f"\n\nOpen the workspace: {_link('/')}\n\n"
         "Change how often this comes, or stop it, from your account menu.\n",
     )
 

@@ -73,9 +73,7 @@ def build_standup(
             and issue.completed_on
             and since <= issue.completed_on <= today
         ]
-        in_flight = [
-            issue.title for issue in mine if issue.status is WorkStatus.IN_PROGRESS
-        ]
+        in_flight = [issue.title for issue in mine if issue.status is WorkStatus.IN_PROGRESS]
         blocked = [
             BlockedItem(title=issue.title, waiting_on=[b.title for b in waiting])
             for issue in mine
@@ -104,9 +102,7 @@ def build_standup(
         )
 
     remaining = [day for day in sprint_weekdays(sprint) if day >= today]
-    done_points = sum(
-        issue.story_points for issue in issues if issue.status is WorkStatus.DONE
-    )
+    done_points = sum(issue.story_points for issue in issues if issue.status is WorkStatus.DONE)
     return SprintStandup(
         sprint_id=sprint.id,
         since=since,

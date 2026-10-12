@@ -9,7 +9,10 @@ from ..calculations import build_member_summary
 from ..dependencies import (
     current_user,
     is_lead,
+    is_manager_of,
+    is_org_admin,
     project_today,
+    require_delivery_lead,
     require_open_project_sprint,
     require_project_member,
     require_project_sprint,
@@ -67,7 +70,8 @@ router = APIRouter(tags=["sprints"])
 def create_project_sprint(
     project_id: UUID, payload: SprintCreate, user: dict[str, str] = Depends(current_user)
 ) -> Sprint:
-    require_project_member(project_id, user)
+    project = require_project_member(project_id, user)
+    require_delivery_lead(project, user)
     sprint = store.add_sprint(Sprint(project_id=project_id, **payload.model_dump()))
     store.record(project_id, user, f"{user['name']} started {sprint.name}", "success")
     return sprint
@@ -86,6 +90,11 @@ def create_project_holiday(
     project_id: UUID, payload: HolidayCreate, user: dict[str, str] = Depends(current_user)
 ) -> Holiday:
     project = require_project_member(project_id, user)
+    if project.access_policy == 2 and not is_org_admin(project, user):
+        raise HTTPException(
+            status_code=403,
+            detail="Only an organization admin can assign holidays; request personal leave instead",
+        )
     if payload.member_id and payload.member_id not in project.member_ids:
         raise HTTPException(status_code=400, detail="Member is not part of the project")
     holiday = store.add_holiday(Holiday(project_id=project_id, **payload.model_dump()))
@@ -222,7 +231,16 @@ def list_project_holidays(
     The calendar and the planner both need this; without it the frontend had no
     way to show who is away.
     """
-    return store.get_project_holidays(require_project_member(project_id, user))
+    project = require_project_member(project_id, user)
+    return [
+        holiday
+        if project.access_policy == 1
+        or not holiday.member_id
+        or str(holiday.member_id) == user["id"]
+        or is_manager_of(project, user, holiday.member_id)
+        else holiday.model_copy(update={"reason": "Leave"})
+        for holiday in store.get_project_holidays(project)
+    ]
 
 
 @router.delete("/projects/{project_id}/holidays/{holiday_id}", status_code=204)
@@ -236,8 +254,15 @@ def delete_project_holiday(
         if holiday.member_id
         else holiday.project_id == project_id
     )
-    if not ours:
+    if not ours or (project.access_policy == 2 and holiday.project_id != project_id):
         raise HTTPException(status_code=404, detail="Holiday not found")
+    if project.access_policy == 2 and not is_org_admin(project, user):
+        raise HTTPException(
+            status_code=403, detail="Only an organization admin can remove assigned holidays"
+        )
+    request = store.get_leave_request(holiday_id)
+    if request and request.status == "approved":
+        raise HTTPException(status_code=409, detail="Cancel approved leave through its request")
     store.delete_holiday(holiday_id)
 
 
@@ -465,6 +490,8 @@ def update_project_issue(
     issue = store.get_issue(issue_id)
     if not issue or issue.project_id != project_id:
         raise HTTPException(status_code=404, detail="Issue not found")
+    if "assignee_id" in payload.model_fields_set and payload.assignee_id != issue.assignee_id:
+        require_delivery_lead(project, user)
     if issue.split_into:
         raise HTTPException(status_code=409, detail="This original story is kept as split history")
     if issue.sprint_id:
@@ -654,6 +681,7 @@ def plan_project_sprint(
     """
     project, sprint = require_open_project_sprint(project_id, sprint_id, user)
     ratelimit.ai_budget(user["id"])
+    require_delivery_lead(project, user)
     members = store.get_project_members(project)
     holidays = store.get_project_holidays(project)
     logs = store.get_project_work_logs(project)
@@ -737,6 +765,7 @@ def _apply_project_sprint_plan(
     made while reviewing are what get saved.
     """
     project, sprint = require_open_project_sprint(project_id, sprint_id, user)
+    require_delivery_lead(project, user)
     people = store.get_project_members(project)
     holidays = store.get_project_holidays(project)
     logs = store.get_project_work_logs(project)
@@ -918,6 +947,7 @@ def close_project_sprint(
     project, sprint = require_project_sprint(project_id, sprint_id, user)
     if sprint.closed_at:
         raise HTTPException(status_code=409, detail="This sprint is already closed")
+    require_delivery_lead(project, user)
 
     target = None
     if payload.carry_over_to:
@@ -1068,6 +1098,12 @@ def remove_project_member(
             store.save_issue(issue)
     project.member_ids.remove(member_id)
     project.lead_ids = [lead for lead in project.lead_ids if lead != member_id]
+    project.manager_ids = [manager for manager in project.manager_ids if manager != member_id]
+    project.reporting_lines = {
+        person: manager
+        for person, manager in project.reporting_lines.items()
+        if person != str(member_id) and manager != member_id
+    }
     store.save_project(project)
     # Their news from a project they can no longer open would only lead to 404s.
     store.delete_where("notifications", user_id=member_id, project_id=project_id)

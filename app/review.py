@@ -237,8 +237,7 @@ def build_review(
         "stories_finished": review.completed_titles,
         "goals": [goal.text for goal in review.goals],
         "journal": [
-            {"day": entry.day.isoformat(), "did": entry.text}
-            for entry in entries[-PROMPT_ENTRIES:]
+            {"day": entry.day.isoformat(), "did": entry.text} for entry in entries[-PROMPT_ENTRIES:]
         ],
         "journal_entries_left_out_as_oldest": max(0, len(entries) - PROMPT_ENTRIES),
     }

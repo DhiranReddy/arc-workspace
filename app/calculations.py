@@ -8,9 +8,7 @@ def weekdays_between(start_date: date, end_date: date) -> int:
     return sum((start_date + timedelta(days=offset)).weekday() < 5 for offset in range(days))
 
 
-def holiday_weekdays(
-    start_date: date, end_date: date, holidays: list[Holiday], member_id
-) -> float:
+def holiday_weekdays(start_date: date, end_date: date, holidays: list[Holiday], member_id) -> float:
     """Weekdays of leave inside a range: a sprint, or a quarter being reviewed.
 
     Counted by date rather than by booking, so a public holiday inside someone's
@@ -42,7 +40,14 @@ def member_capacity(
     working_days = weekdays_between(sprint.start_date, sprint.end_date)
     leave = holiday_weekdays(sprint.start_date, sprint.end_date, holidays, member.id)
     holiday_days = min(working_days, leave)
-    return working_days, holiday_days, (working_days - holiday_days) * member.capacity_hours_per_day
+    from .workspace import blocked_hours
+
+    meeting, focus = blocked_hours(sprint, member, holidays)
+    return (
+        working_days,
+        holiday_days,
+        max(0, (working_days - holiday_days) * member.capacity_hours_per_day - meeting - focus),
+    )
 
 
 def build_member_summary(
@@ -60,7 +65,10 @@ def build_member_summary(
     points repeated on work logs double-entered them and let the headline
     figure disagree with the burndown. Work logs carry the hours.
     """
+    from .workspace import blocked_hours
+
     working_days, holiday_days, available_hours = member_capacity(sprint, member, holidays)
+    meeting_hours, focus_hours = (0, 0) if former else blocked_hours(sprint, member, holidays)
     if former:
         # They were not here for the sprint, so counting their hours against a
         # full capacity would read as someone doing nothing.
@@ -79,6 +87,8 @@ def build_member_summary(
         working_days=working_days,
         holiday_days=holiday_days,
         available_hours=round(available_hours, 2),
+        meeting_hours=meeting_hours,
+        focus_hours=focus_hours,
         hours_worked=round(hours_worked, 2),
         story_points_completed=story_points,
         utilization_percent=round(utilization, 1),

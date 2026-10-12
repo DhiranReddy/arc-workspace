@@ -20,7 +20,7 @@ router = APIRouter(tags=["calendar"])
 
 
 def _escape(text: str) -> str:
-    return text.replace("\\", "\\\\").replace(";", "\;").replace(",", "\\,").replace("\n", "\\n")
+    return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 
 def _fold(line: str) -> str:
@@ -76,7 +76,11 @@ def feed(project) -> str:
             f"leave-{leave.id}",
             f"{who} away"
             + (" (half day)" if leave.half_day else "")
-            + (f": {leave.reason}" if leave.reason else ""),
+            + (
+                f": {leave.reason}"
+                if leave.reason and (project.access_policy == 1 or not leave.member_id)
+                else ""
+            ),
             leave.start_date,
             leave.end_date,
             stamp,

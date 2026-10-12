@@ -1,0 +1,182 @@
+"""Personal leave and consent-based recognition, scoped to the current project."""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from ..company import review_leave, validate_leave
+from ..dependencies import current_user, require_project_lead, require_project_member
+from ..models import (
+    Holiday,
+    HolidayCreate,
+    LeaveDecision,
+    LeaveRequest,
+    LeaveRequestCreate,
+    Recognition,
+    RecognitionCreate,
+)
+from ..store import store
+
+router = APIRouter(tags=["people"])
+
+
+@router.get("/projects/{project_id}/leave-requests", response_model=list[LeaveRequest])
+def requests(project_id: UUID, user: dict[str, str] = Depends(current_user)):
+    project = require_project_member(project_id, user)
+    return [
+        request
+        for request in store.get_project_leave_requests(project_id)
+        if str(request.member_id) == user["id"] or review_leave(project, request, UUID(user["id"]))
+    ]
+
+
+@router.post("/projects/{project_id}/leave-requests", response_model=LeaveRequest, status_code=201)
+def request_leave(
+    project_id: UUID, payload: LeaveRequestCreate, user: dict[str, str] = Depends(current_user)
+):
+    def apply():
+        from .business import fresh_user
+
+        project = require_project_member(project_id, fresh_user(user))
+        if payload.member_id != UUID(user["id"]):
+            raise HTTPException(status_code=403, detail="Request leave only for yourself")
+        if project.access_policy == 2 and str(payload.member_id) not in project.reporting_lines:
+            raise HTTPException(
+                status_code=409,
+                detail="Ask an admin to assign your manager before requesting leave",
+            )
+        previous = store.get_leave_request(payload.id)
+        if previous:
+            if (
+                previous.project_id != project_id
+                or previous.model_dump(include=set(LeaveRequestCreate.model_fields))
+                != payload.model_dump()
+                or previous.status == "cancelled"
+            ):
+                raise HTTPException(409, "This leave request ID has already been used")
+            return previous
+        record = LeaveRequest(project_id=project_id, **payload.model_dump())
+        org = store.get_organization(project.organization_id) if project.organization_id else None
+        if org:
+            validate_leave(org, record)
+        return store.save_leave_request(record)
+
+    return store.atomic(apply)
+
+
+@router.post(
+    "/projects/{project_id}/leave-requests/{request_id}/decision", response_model=LeaveRequest
+)
+def decide_leave(
+    project_id: UUID,
+    request_id: UUID,
+    payload: LeaveDecision,
+    user: dict[str, str] = Depends(current_user),
+):
+    def apply():
+        from .business import fresh_user
+
+        fresh_user(user)
+        project = store.get_project(project_id)
+        request = store.get_leave_request(request_id)
+        if not project or not request or request.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Leave request not found")
+        if not review_leave(project, request, UUID(user["id"])):
+            raise HTTPException(
+                status_code=403, detail="Only the assigned manager can decide this request"
+            )
+        if request.status != "pending":
+            raise HTTPException(status_code=409, detail="This request has already been decided")
+        request.status = "approved" if payload.decision == "approve" else "declined"
+        org = store.get_organization(project.organization_id) if project.organization_id else None
+        if org and payload.decision == "approve":
+            validate_leave(org, request, exclude=request.id)
+        request.decided_by, request.decided_at = UUID(user["id"]), datetime.now(UTC)
+        if request.status == "approved":
+            store.add_holiday(
+                Holiday(
+                    id=request.id,
+                    project_id=project_id,
+                    **request.model_dump(include=set(HolidayCreate.model_fields)),
+                )
+            )
+        store.save_leave_request(request)
+        from ..workspace import audit
+
+        audit(project.organization_id, user["id"], f"leave.{request.status}", request.id)
+        store.record(project_id, user, "A leave request was decided")
+        return request
+
+    return store.atomic(apply)
+
+
+@router.delete("/projects/{project_id}/leave-requests/{request_id}", status_code=204)
+def cancel_request(
+    project_id: UUID, request_id: UUID, user: dict[str, str] = Depends(current_user)
+):
+    def apply():
+        require_project_member(project_id, user)
+        request = store.get_leave_request(request_id)
+        if not request or request.project_id != project_id or str(request.member_id) != user["id"]:
+            raise HTTPException(status_code=404, detail="Leave request not found")
+        if request.status not in ("pending", "approved"):
+            raise HTTPException(status_code=409, detail="This leave request is already closed")
+        if request.status == "approved":
+            store.delete_holiday(request.id)
+        request.status = "cancelled"
+        store.save_leave_request(request)
+
+    store.atomic(apply)
+
+
+@router.get("/projects/{project_id}/recognitions", response_model=list[Recognition])
+def recognitions(project_id: UUID, user: dict[str, str] = Depends(current_user)):
+    require_project_member(project_id, user)
+    actor = UUID(user["id"])
+    return sorted(
+        (
+            item
+            for item in store.get_project_recognitions(project_id)
+            if item.shared or actor in (item.member_id, item.author_id)
+        ),
+        key=lambda item: item.created_at,
+        reverse=True,
+    )
+
+
+@router.post("/projects/{project_id}/recognitions", response_model=Recognition, status_code=201)
+def appreciate(
+    project_id: UUID, payload: RecognitionCreate, user: dict[str, str] = Depends(current_user)
+):
+    project = require_project_lead(project_id, user, "send team appreciation")
+    if payload.member_id not in project.member_ids:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if str(payload.member_id) == user["id"]:
+        raise HTTPException(status_code=403, detail="Appreciate a teammate, not yourself")
+    if not payload.message.strip():
+        raise HTTPException(status_code=422, detail="Write what you appreciated")
+    return store.save_recognition(
+        Recognition(project_id=project_id, author_id=UUID(user["id"]), **payload.model_dump())
+    )
+
+
+@router.post(
+    "/projects/{project_id}/recognitions/{recognition_id}/share", response_model=Recognition
+)
+def share_recognition(
+    project_id: UUID, recognition_id: UUID, user: dict[str, str] = Depends(current_user)
+):
+    def apply():
+        require_project_member(project_id, user)
+        recognition = store.get_recognition(recognition_id)
+        if (
+            not recognition
+            or recognition.project_id != project_id
+            or str(recognition.member_id) != user["id"]
+        ):
+            raise HTTPException(status_code=404, detail="Recognition not found")
+        recognition.shared = True
+        return store.save_recognition(recognition)
+
+    return store.atomic(apply)

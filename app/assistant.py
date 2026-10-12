@@ -72,8 +72,23 @@ starting ACTIONS: followed by a JSON list of the proposals."""
 # model still offered "create a monitoring story" to "which stories are at
 # risk?" -- so this is checked here rather than hoped for.
 CHANGE_WORDS = (
-    "move", "reassign", "assign", "give", "hand", "rebalance", "balance", "add", "create",
-    "new story", "split", "should", "suggest", "fix", "free up", "what would you", "who should",
+    "move",
+    "reassign",
+    "assign",
+    "give",
+    "hand",
+    "rebalance",
+    "balance",
+    "add",
+    "create",
+    "new story",
+    "split",
+    "should",
+    "suggest",
+    "fix",
+    "free up",
+    "what would you",
+    "who should",
 )
 
 GUESSED_PRONOUN = re.compile(r"\b(he|him|his|himself|she|her|hers|herself)\b", re.IGNORECASE)
@@ -284,9 +299,7 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
     backlog = sorted(store.get_backlog(project.id), key=lambda i: i.order)
     if backlog:
         lines.append(f"\nBacklog: {len(backlog)} stories. The first ones:")
-        lines.extend(
-            f"- {_key(project, i)} {i.title} · {i.story_points} pts" for i in backlog[:15]
-        )
+        lines.extend(f"- {_key(project, i)} {i.title} · {i.story_points} pts" for i in backlog[:15])
 
     # Other people's journals only where they chose to share them.
     entries = store.get_project_work_entries(project.id, today - timedelta(days=14), today)

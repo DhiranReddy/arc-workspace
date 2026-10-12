@@ -20,6 +20,7 @@ from ..models import (
     Invitation,
     InvitationCreate,
     Member,
+    Organization,
     OwnershipTransfer,
     Project,
     ProjectCreate,
@@ -27,11 +28,13 @@ from ..models import (
     RoleChange,
 )
 from ..store import store
+from ..transactions import atomic_write
 
 router = APIRouter(tags=["projects"])
 
 
 @router.post("/projects", response_model=Project, status_code=201)
+@atomic_write(lambda: store)
 def create_project(
     payload: ProjectCreate,
     user: dict[str, str] = Depends(current_user),
@@ -40,13 +43,28 @@ def create_project(
     key = payload.key.upper()
     if store.find_project_by_key(user_id, key):
         raise HTTPException(status_code=409, detail=f"You already have a project with key {key}")
-    store.add_member(Member(id=user_id, name=user["name"], email=user["email"]))
+    organization = (
+        store.get_organization(payload.organization_id) if payload.organization_id else None
+    )
+    if payload.organization_id and (not organization or user_id not in organization.admin_ids):
+        raise HTTPException(status_code=403, detail="Only an organization admin can add projects")
+    if not organization:
+        organization = store.save_organization(
+            Organization(
+                name=payload.name, owner_id=user_id, member_ids=[user_id], admin_ids=[user_id]
+            )
+        )
+    if not store.get_member(user_id):
+        store.add_member(Member(id=user_id, name=user["name"], email=user["email"]))
     project = Project(
         name=payload.name,
         key=key,
         timezone=payload.timezone,
         owner_id=user_id,
         member_ids=[user_id],
+        organization_id=organization.id,
+        access_policy=2,
+        manager_ids=[user_id],
     )
     store.add_project(project)
     store.record(project.id, user, f"{user['name']} created {project.name}", "success")
@@ -144,7 +162,11 @@ def ai_status(project_id: UUID, user: dict[str, str] = Depends(current_user)) ->
         "used": ratelimit.ai_used(user["id"]),
         "limit": ratelimit.AI_LIMIT,
         "window_seconds": ratelimit.AI_WINDOW,
-        "store": "MongoDB" if settings.mongodb_url else "In memory",
+        "store": "PostgreSQL"
+        if hasattr(store, "postgres")
+        else "MongoDB"
+        if settings.mongodb_url
+        else "In memory",
     }
 
 
@@ -229,6 +251,7 @@ def cancel_project_invitation(
 
 
 @router.post("/invitations/{invitation_id}/accept", response_model=Project)
+@atomic_write(lambda: store)
 def accept_invitation(
     invitation_id: UUID,
     user: dict[str, str] = Depends(current_user),
@@ -237,19 +260,36 @@ def accept_invitation(
     project = store.get_project(invitation.project_id) if invitation else None
     if not invitation or not project:
         raise HTTPException(status_code=404, detail="Invitation not found")
+    if invitation.email != user["email"]:
+        raise HTTPException(status_code=403, detail="This invitation belongs to another email")
     if invitation.status != "pending":
-        if invitation.status == "accepted":
+        if invitation.status == "accepted" and UUID(user["id"]) in project.member_ids:
             return project
         raise HTTPException(status_code=410, detail="Invitation is no longer active")
     if invitation.expires_at <= datetime.now(UTC):
         invitation.status = "expired"
         store.save_invitation(invitation)
         raise HTTPException(status_code=410, detail="Invitation has expired")
-    if invitation.email != user["email"]:
-        raise HTTPException(status_code=403, detail="This invitation belongs to another email")
     user_id = UUID(user["id"])
+    if project.organization_id:
+        from ..company import employee
+
+        org = store.get_organization(project.organization_id)
+        if org and employee(org, user_id).status == "offboarded":
+            raise HTTPException(
+                410,
+                "Ask an organization admin to reactivate company membership "
+                "before joining a workspace",
+            )
     if user_id not in project.member_ids:
         project.member_ids.append(user_id)
+        if project.access_policy == 2 and project.owner_id in project.manager_ids:
+            project.reporting_lines[str(user_id)] = project.owner_id
+    if project.organization_id:
+        organization = store.get_organization(project.organization_id)
+        if organization and user_id not in organization.member_ids:
+            organization.member_ids.append(user_id)
+            store.save_organization(organization)
     store.add_member(Member(id=user_id, name=user["name"], email=user["email"]))
     invitation.status = "accepted"
     store.save_invitation(invitation)

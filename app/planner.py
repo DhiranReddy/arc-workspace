@@ -224,10 +224,14 @@ def build_plan(
                 holiday_days=row["holiday_days"],
                 available_hours=row["available_hours"],
                 existing_hours=round(existing[row["member"].id], 1),
-                current_hours=round(sum(
-                    issue.story_points * rate for issue in issues
-                    if issue.sprint_id == sprint.id and issue.assignee_id == row["member"].id
-                ), 1),
+                current_hours=round(
+                    sum(
+                        issue.story_points * rate
+                        for issue in issues
+                        if issue.sprint_id == sprint.id and issue.assignee_id == row["member"].id
+                    ),
+                    1,
+                ),
                 assigned_hours=round(row["assigned_hours"], 1),
                 assigned_points=row["assigned_points"],
                 utilization_percent=(

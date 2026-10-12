@@ -1,0 +1,571 @@
+"""Personal action inbox, evidence, focus and organization operational health."""
+
+import calendar
+from datetime import UTC, date, datetime, time, timedelta
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..calculations import member_capacity
+from ..dependencies import current_user, is_lead, is_manager_of, project_today
+from ..models import WorkStatus
+from ..planner import hours_per_point
+from ..store import store
+from ..workspace import blocked_hours, busy_intervals, identity, preferences
+from ..workspace_models import (
+    AppearanceChange,
+    AppearancePreferences,
+    FocusBlock,
+    FocusCreate,
+    ImpactDraft,
+    InboxReceipt,
+    WorkPreferences,
+)
+from .access import organization_for
+
+router = APIRouter(tags=["workspace"])
+
+
+def actions(actor, user):
+    items = []
+
+    def add(key, title, detail, view, kind, at=None, project_id=None, tab=None):
+        items.append(
+            dict(
+                key=key,
+                title=title,
+                detail=detail,
+                view=view,
+                kind=kind,
+                at=at,
+                project_id=project_id,
+                tab=tab,
+            )
+        )
+
+    now = datetime.now(UTC)
+    for invitation in store.workspace_records(
+        "company_invitations", email=user.get("email", "").lower()
+    ):
+        org = store.get_organization(invitation.organization_id)
+        if org and invitation.status == "pending" and invitation.expires_at > now:
+            add(
+                f"company-invite:{invitation.id}",
+                f"Company invitation · {org.name}",
+                "Open Company hub to accept with your sign-in email",
+                "company",
+                "invitation",
+            )
+    for org in store.get_user_organizations(actor):
+        from ..company import policy, review_business
+
+        for kind, collection in (("timesheet", "time_sheets"), ("expense", "expense_claims")):
+            for record in store.workspace_records(
+                collection, organization_id=org.id, status="submitted"
+            ):
+                if not review_business(
+                    org, record, actor, "sheet" if kind == "timesheet" else "expense"
+                ):
+                    continue
+                member = store.get_member(record.user_id)
+                add(
+                    f"business:{kind}:{record.id}:{record.version}",
+                    f"{kind.title()} approval · {member.name if member else 'Member'}",
+                    "A company submission needs your review",
+                    "operations",
+                    "approval",
+                    record.updated_at,
+                )
+                items[-1]["organization_id"] = org.id
+                items[-1]["week"] = (
+                    record.week
+                    if kind == "timesheet"
+                    else record.expense_date - timedelta(days=record.expense_date.weekday())
+                )
+        config = policy(org)
+        if config.timesheet_reminders:
+            previous = now.date() - timedelta(days=now.weekday() + 7)
+            own = store.workspace_records(
+                "time_sheets", organization_id=org.id, user_id=actor, week=previous
+            )
+            if not own or own[0].status in ("draft", "returned"):
+                add(
+                    f"timesheet-due:{org.id}:{previous}",
+                    "Your previous week needs a timesheet",
+                    f"Week of {previous}; review and submit when ready",
+                    "operations",
+                    "reminder",
+                )
+                items[-1].update(organization_id=org.id, week=previous)
+        from .company import queue
+
+        for approval in queue(org, actor):
+            if approval["kind"] == "leave" and approval["delegated"]:
+                add(
+                    f"delegated-leave:{approval['id']}",
+                    "Delegated leave approval",
+                    "A leave request needs your review",
+                    "company",
+                    "approval",
+                )
+                items[-1]["organization_id"] = org.id
+            if approval["overdue"]:
+                add(
+                    f"approval-overdue:{approval['id']}:{now.date()}",
+                    "An approval is overdue",
+                    "Review the current company approval queue",
+                    "company",
+                    "reminder",
+                )
+                items[-1]["organization_id"] = org.id
+        for item in store.get_organization_announcements(org.id):
+            add(
+                f"announcement:{item.id}",
+                item.title,
+                item.message,
+                "actions",
+                "announcement",
+                item.created_at,
+            )
+        for event in store.get_organization_events(org.id):
+            if actor in event.invited_ids and not event.cancelled_at and event.ends_at > now:
+                if str(actor) not in event.responses:
+                    add(
+                        f"invite:{event.id}" + (f":{event.revision}" if event.revision else ""),
+                        event.title,
+                        "New time · your RSVP is needed"
+                        if event.revision
+                        else "Your RSVP is needed",
+                        "calendar",
+                        "invitation",
+                        event.starts_at,
+                    )
+    for project in store.get_user_projects(actor):
+        for request in store.get_project_leave_requests(project.id):
+            if request.status == "pending" and is_manager_of(project, user, request.member_id):
+                member = store.get_member(request.member_id)
+                add(
+                    f"leave:{request.id}",
+                    f"Leave approval · {member.name if member else 'Member'}",
+                    f"{request.start_date} – {request.end_date}",
+                    "team",
+                    "approval",
+                    project_id=project.id,
+                )
+        for review in store.get_saved_reviews(project.id, actor):
+            if review.published_at and review.lead_comment:
+                add(
+                    f"feedback:{review.id}:{review.feedback_version}",
+                    "Your manager shared feedback",
+                    review.lead_comment,
+                    "memory",
+                    "feedback",
+                    review.published_at,
+                    project.id,
+                    "reviews",
+                )
+        for recognition in store.get_project_recognitions(project.id):
+            if recognition.member_id == actor:
+                add(
+                    f"recognition:{recognition.id}",
+                    "Someone noticed your impact",
+                    recognition.message,
+                    "team",
+                    "appreciation",
+                    recognition.created_at,
+                    project.id,
+                )
+    _, notifications = store.get_notifications(actor, limit=100)
+    projects = {p.id for p in store.get_user_projects(actor)}
+    for item in notifications:
+        issue = store.get_issue(item.issue_id)
+        if item.project_id in projects and issue and issue.project_id == item.project_id:
+            add(
+                f"story:{item.id}",
+                item.title,
+                item.excerpt,
+                "work",
+                "story",
+                item.created_at,
+                item.project_id,
+            )
+            items[-1]["read"] = item.read
+            items[-1]["issue_id"] = item.issue_id
+    receipts = {r.key for r in store.workspace_records("inbox_receipts", user_id=actor)}
+    for item in items:
+        item["read"] = item.get("read", False) or item["key"] in receipts
+    return sorted(
+        items, key=lambda i: (i["read"], i["kind"] != "approval", str(i["at"] or "")), reverse=False
+    )
+
+
+@router.get("/auth/me/actions")
+def inbox(user=Depends(current_user)):
+    items = actions(UUID(user["id"]), user)
+    return {"unread": sum(not i["read"] for i in items), "items": items}
+
+
+class ReceiptInput(BaseModel):
+    keys: list[str] = Field(max_length=200)
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.post("/auth/me/actions/read")
+def read_actions(payload: ReceiptInput, user=Depends(current_user)):
+    def apply():
+        actor = UUID(user["id"])
+        allowed = {i["key"] for i in actions(actor, user)}
+        if any(key not in allowed for key in payload.keys):
+            raise HTTPException(404, "Action is no longer available")
+        for key in payload.keys:
+            store.save_workspace_record(
+                "inbox_receipts", InboxReceipt(id=identity(actor, key), user_id=actor, key=key)
+            )
+        story_ids = [
+            UUID(key.removeprefix("story:")) for key in payload.keys if key.startswith("story:")
+        ]
+        if story_ids:
+            store.mark_read(actor, story_ids)
+        return inbox(user)
+
+    return store.atomic(apply)
+
+
+@router.get("/auth/me/workspace")
+def my_workspace(user=Depends(current_user)):
+    actor = UUID(user["id"])
+    prefs = preferences(actor)
+    projects = store.get_user_projects(actor)
+    orgs = store.get_user_organizations(actor)
+    admin = any(actor in o.admin_ids for o in orgs)
+    leader = any(is_lead(p, user) for p in projects)
+    return {
+        "preferences": prefs,
+        "appearance": next(iter(store.workspace_records("ui_preferences", user_id=actor)), None),
+        "focus": sorted(
+            store.workspace_records("focus_blocks", user_id=actor), key=lambda b: b.starts_at
+        ),
+        "onboarding": [
+            {
+                "title": "Set your workday",
+                "complete": bool(store.workspace_records("work_preferences", user_id=actor)),
+                "view": "personal",
+            },
+            {"title": "Find your team", "complete": bool(projects), "view": "team"},
+            {
+                "title": "Plan your first sprint" if leader else "Join your first sprint",
+                "complete": any(store.get_project_sprints(p.id) for p in projects),
+                "view": "sprints",
+            },
+            {
+                "title": "Review roles & reporting" if admin else "Meet your manager",
+                "complete": bool(projects)
+                and all(
+                    p.access_policy == 2
+                    and (
+                        all(str(m) in p.reporting_lines or m in p.manager_ids for m in p.member_ids)
+                        if admin
+                        else (str(actor) in p.reporting_lines or actor in p.manager_ids)
+                    )
+                    for p in projects
+                ),
+                "view": "team",
+            },
+        ],
+        "organization_admin": admin,
+    }
+
+
+@router.put("/auth/me/workspace/preferences")
+def set_preferences(payload: WorkPreferences, user=Depends(current_user)):
+    actor = UUID(user["id"])
+    return store.save_workspace_record(
+        "work_preferences", payload.model_copy(update={"id": actor, "user_id": actor})
+    )
+
+
+@router.put("/auth/me/appearance")
+def set_appearance(payload: AppearanceChange, user=Depends(current_user)):
+    actor = UUID(user["id"])
+    return store.save_workspace_record(
+        "ui_preferences", AppearancePreferences(id=actor, user_id=actor, theme=payload.theme)
+    )
+
+
+@router.post("/auth/me/focus", status_code=201)
+def protect_focus(payload: FocusCreate, user=Depends(current_user)):
+    actor = UUID(user["id"])
+
+    def apply():
+        # Idempotent exact retry; UUID collisions never overwrite another person.
+        existing = store.workspace_records("focus_blocks", id=payload.id)
+        block = FocusBlock(user_id=actor, **payload.model_dump())
+        if existing and existing[0] != block:
+            raise HTTPException(409, "This focus ID has already been used")
+        return store.save_workspace_record("focus_blocks", block)
+
+    return store.atomic(apply)
+
+
+@router.delete("/auth/me/focus/{block_id}", status_code=204)
+def unprotect_focus(block_id: UUID, user=Depends(current_user)):
+    store.delete_where("focus_blocks", id=block_id, user_id=UUID(user["id"]))
+
+
+def impact_data(actor, month):
+    try:
+        start = date.fromisoformat(f"{month}-01")
+    except ValueError as error:
+        raise HTTPException(422, "Use YYYY-MM") from error
+    end = start.replace(day=calendar.monthrange(start.year, start.month)[1])
+    evidence = []
+    for project in store.get_user_projects(actor):
+        for issue in store.get_project_issues_by_id(project.id):
+            done = issue.completed_on
+            if issue.assignee_id == actor and issue.status == WorkStatus.DONE and done:
+                if start <= done <= end:
+                    evidence.append(
+                        dict(
+                            kind="shipped",
+                            title=issue.title,
+                            at=datetime.combine(done, time(), UTC),
+                            source=str(issue.id),
+                            project=project.name,
+                        )
+                    )
+        for item in store.get_project_recognitions(project.id):
+            if item.member_id == actor and start <= item.created_at.date() <= end:
+                evidence.append(
+                    dict(
+                        kind="appreciation",
+                        title=item.message,
+                        at=item.created_at,
+                        source=str(item.id),
+                        project=project.name,
+                    )
+                )
+        for item in store.get_saved_reviews(project.id, actor):
+            if item.published_at and start <= item.published_at.date() <= end:
+                evidence.append(
+                    dict(
+                        kind="feedback",
+                        title=item.lead_comment,
+                        at=item.published_at,
+                        source=str(item.id),
+                        project=project.name,
+                    )
+                )
+    draft = next(iter(store.workspace_records("impact_drafts", user_id=actor, month=month)), None)
+    return {
+        "month": month,
+        "evidence": sorted(evidence, key=lambda e: e["at"], reverse=True),
+        "draft": draft.text if draft else "",
+        "version": draft.version if draft else 0,
+    }
+
+
+@router.get("/auth/me/impact")
+def impact(month: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"), user=Depends(current_user)):
+    return impact_data(UUID(user["id"]), month)
+
+
+class ImpactInput(BaseModel):
+    text: str = Field(max_length=12000)
+    version: int = Field(ge=0)
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.put("/auth/me/impact/{month}")
+def save_impact(month: str, payload: ImpactInput, user=Depends(current_user)):
+    def apply():
+        actor = UUID(user["id"])
+        data = impact_data(actor, month)
+        if payload.version != data["version"]:
+            raise HTTPException(
+                409, "Your summary changed on another device. Reload before saving."
+            )
+        return store.save_workspace_record(
+            "impact_drafts",
+            ImpactDraft(
+                id=identity(actor, f"impact:{month}"),
+                user_id=actor,
+                month=month,
+                text=payload.text,
+                version=payload.version + 1,
+            ),
+        )
+
+    return store.atomic(apply)
+
+
+@router.get("/auth/me/impact/{month}/export")
+def export_impact(month: str, user=Depends(current_user)):
+    data = impact_data(UUID(user["id"]), month)
+    body = f"Arc Impact · {data['month']}\n\n{data['draft']}\n\nEvidence\n" + "\n".join(
+        f"- {e['kind']} · {e['project']} · {e['title']}" for e in data["evidence"]
+    )
+    return Response(
+        body,
+        media_type="text/plain",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="arc-impact-{data["month"]}.txt"',
+        },
+    )
+
+
+@router.get("/organizations/{org_id}/pulse")
+def pulse(org_id: UUID, user=Depends(current_user)):
+    org = organization_for(org_id, user, admin=True)
+    rows = []
+    for project in store.get_organization_projects(org.id):
+        today = project_today(project)
+        active = [
+            s
+            for s in store.get_project_sprints(project.id)
+            if not s.closed_at and s.start_date <= today <= s.end_date
+        ]
+        issues = [i for i in store.get_project_issues_by_id(project.id) if not i.split_into]
+        by_id = {i.id: i for i in issues}
+        blocked = [
+            i
+            for i in issues
+            if i.status != WorkStatus.DONE
+            and (
+                i.column == "blocked"
+                or any(by_id.get(b) and by_id[b].status != WorkStatus.DONE for b in i.blocked_by)
+            )
+        ]
+        capacity = deductions = 0.0
+        overloaded = 0
+        for sprint in active:
+            rate = hours_per_point(store.get_project_work_logs(project), issues)
+            for member in store.get_project_members(project):
+                holidays = store.get_project_holidays(project)
+                available = member_capacity(sprint, member, holidays)[2]
+                capacity += available
+                assigned = sum(
+                    i.story_points * rate
+                    for i in issues
+                    if i.sprint_id == sprint.id and i.assignee_id == member.id
+                )
+                overloaded += assigned > available + 0.01
+                deductions += sum(blocked_hours(sprint, member, holidays))
+        rows.append(
+            {
+                "id": project.id,
+                "name": project.name,
+                "active_sprints": len(active),
+                "open_stories": sum(i.status != WorkStatus.DONE for i in issues),
+                "blocked_stories": len(blocked),
+                "available_hours": round(capacity, 2),
+                "aging_work": sum(
+                    i.started_on is not None
+                    and (today - i.started_on).days >= 7
+                    and i.status != WorkStatus.DONE
+                    for i in issues
+                ),
+                "reserved_hours": round(deductions, 2),
+                "overloaded_assignments": overloaded,
+                "away_today": len(
+                    {
+                        m
+                        for m in project.member_ids
+                        if any(
+                            h.member_id in (m, None) and h.start_date <= today <= h.end_date
+                            for h in store.get_project_holidays(project)
+                        )
+                    }
+                ),
+                "missing_managers": sum(
+                    str(m) not in project.reporting_lines and m not in project.manager_ids
+                    for m in project.member_ids
+                ),
+            }
+        )
+    return {"projects": rows, "privacy": "Delivery signals only. No journals or feedback."}
+
+
+@router.get("/organizations/{org_id}/audit")
+def audit_log(org_id: UUID, user=Depends(current_user)):
+    organization_for(org_id, user, admin=True)
+    return store.recent_audit_events(org_id)
+
+
+class TimeSuggestionInput(BaseModel):
+    day: date
+    timezone: str
+    attendee_ids: list[UUID] = Field(min_length=1, max_length=100)
+    duration_minutes: int = Field(default=30, ge=15, le=120)
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.post("/organizations/{org_id}/available-times")
+def available_times(org_id: UUID, payload: TimeSuggestionInput, user=Depends(current_user)):
+    org = organization_for(org_id, user, admin=True)
+    if any(actor not in org.member_ids for actor in payload.attendee_ids):
+        raise HTTPException(400, "Choose people in this organization")
+    try:
+        zone = ZoneInfo(payload.timezone)
+    except (ValueError, KeyError) as error:
+        raise HTTPException(422, "Choose an IANA timezone") from error
+    slots = []
+    now = datetime.now(UTC)
+    if not now.date() - timedelta(days=1) <= payload.day <= now.date() + timedelta(days=90):
+        raise HTTPException(422, "Search the next 90 days")
+    start = datetime.combine(payload.day, time(9), zone).astimezone(UTC)
+    limit = start + timedelta(days=7)
+    attendees = set(payload.attendee_ids)
+    # Read each person's facts once, not for every half-hour slot. No private
+    # busy/leave contents are included in the response.
+    facts = {
+        actor: (preferences(actor), store.get_member(actor), busy_intervals(actor))
+        for actor in attendees
+    }
+    leave = {actor: [] for actor in attendees}
+    for project in store.get_organization_projects(org.id):
+        for holiday in store.get_project_holidays(project):
+            if holiday.source != "project":
+                continue
+            recipients = (
+                attendees.intersection(project.member_ids)
+                if holiday.member_id is None
+                else attendees.intersection([holiday.member_id])
+            )
+            for actor in recipients:
+                leave[actor].append((holiday, ZoneInfo(project.timezone)))
+    while start < limit and len(slots) < 5:
+        end = start + timedelta(minutes=payload.duration_minutes)
+        valid = start > now and start.astimezone(zone).weekday() < 5
+        valid = valid and end.astimezone(zone).time() <= time(17)
+        for actor, (prefs, member, intervals) in facts.items():
+            local = start.astimezone(ZoneInfo(prefs.timezone))
+            working_start = datetime.combine(
+                local.date(), time(prefs.workday_start), ZoneInfo(prefs.timezone)
+            ).astimezone(UTC)
+            valid = valid and member is not None and local.weekday() < 5
+            valid = (
+                valid
+                and start >= working_start
+                and end
+                <= working_start + timedelta(hours=member.capacity_hours_per_day if member else 0)
+            )
+            valid = valid and not any(a < end and b > start for a, b, _ in intervals)
+            valid = valid and not any(
+                holiday.start_date
+                <= (end - timedelta(microseconds=1)).astimezone(leave_zone).date()
+                and holiday.end_date >= start.astimezone(leave_zone).date()
+                for holiday, leave_zone in leave[actor]
+            )
+        if valid:
+            slots.append({"starts_at": start, "ends_at": end})
+        start += timedelta(minutes=30)
+    return {
+        "slots": slots,
+        "note": "Suggestions use Arc bookings, leave, focus and fresh "
+        "connected-calendar snapshots. Other calendar availability is unknown. "
+        "Booking checks again before saving.",
+    }

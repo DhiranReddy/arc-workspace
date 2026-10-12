@@ -11,6 +11,8 @@ FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
 class Settings(BaseSettings):
     app_name: str = "Arc"
+    database_url: str | None = None
+    database_auto_migrate: bool = True
     mongodb_url: str | None = None
     mongodb_database: str = "ai_auto_scrum"
     auth_secret: str = Field(min_length=32)
@@ -34,6 +36,9 @@ class Settings(BaseSettings):
     # for tests, and for every worker but one if you would rather not rely on
     # the sent-once record to keep them from doubling up.
     scheduler_enabled: bool = True
+    receipt_scan_required: bool = False
+    receipt_scan_host: str = ""
+    receipt_scan_port: int = Field(default=3310, ge=1, le=65535)
     # Sign in with Google or GitHub: an OAuth app's id and secret each, with
     # PUBLIC_URL/auth/oauth/<provider>/callback as its redirect address. A
     # provider shows on the sign-in page only when both are set.
@@ -41,6 +46,10 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     github_client_id: str = ""
     github_client_secret: str = ""
+    # A dedicated Fernet key: never expose refresh tokens or reuse AUTH_SECRET.
+    calendar_encryption_key: str = ""
+    microsoft_client_id: str = ""
+    microsoft_client_secret: str = ""
     # Where people download the desktop app -- a release page -- offered in the
     # sidebar. Empty: the sidebar offers installing from the browser instead.
     desktop_download_url: str = ""

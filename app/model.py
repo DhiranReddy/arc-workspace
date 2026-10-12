@@ -121,9 +121,7 @@ def _ask_local(system: str, prompt: str, max_tokens: int) -> str | None:
         from mlx_lm import generate, load
         from mlx_lm.sample_utils import make_sampler
     except ImportError:
-        logger.warning(
-            "MODEL_PROVIDER=local needs mlx-lm (pip install mlx-lm) on Apple silicon"
-        )
+        logger.warning("MODEL_PROVIDER=local needs mlx-lm (pip install mlx-lm) on Apple silicon")
         return None
     try:
         with _one_at_a_time:

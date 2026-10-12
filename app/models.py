@@ -288,6 +288,7 @@ class ProjectCreate(BaseModel):
     # Where the team works. "Today" -- for the standup, the burndown, reviews and
     # the day a story was finished -- is the date there, not in UTC.
     timezone: str = Field(default="UTC", max_length=64)
+    organization_id: UUID | None = None
 
     @model_validator(mode="after")
     def check_timezone(self) -> "ProjectCreate":
@@ -369,6 +370,11 @@ class Project(ProjectCreate):
     # People who manage the team alongside the owner: settings, invitations and
     # everyone's reviews. The owner is always a lead without being listed here.
     lead_ids: list[UUID] = Field(default_factory=list)
+    # v1 preserves legacy projects until their owner deliberately enables the
+    # scoped policy. New projects use v2: delivery lead is not people manager.
+    access_policy: Literal[1, 2] = 1
+    manager_ids: list[UUID] = Field(default_factory=list)
+    reporting_lines: dict[str, UUID] = Field(default_factory=dict)
     # When the standup is posted to Slack, and when people without a journal
     # entry that day are reminded. Local times in `timezone`; None is off.
     standup_post_time: str | None = None
@@ -442,6 +448,102 @@ class SlackConnect(BaseModel):
 
 class RoleChange(BaseModel):
     role: Literal["lead", "member"]
+
+
+class Organization(BaseModel):
+    id: UUID = Field(default_factory=uuid4)
+    name: str = Field(min_length=1, max_length=120)
+    owner_id: UUID
+    member_ids: list[UUID] = Field(default_factory=list)
+    admin_ids: list[UUID] = Field(default_factory=list)
+    finance_ids: list[UUID] = Field(default_factory=list)
+
+
+class AccessChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lead: bool
+    manager: bool
+    reports_to: UUID | None = None
+
+
+class OrganizationRoleChange(BaseModel):
+    admin: bool
+    finance: bool | None = None
+    model_config = ConfigDict(extra="forbid")
+
+
+class OrganizationAnnouncementCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # A client-generated ID makes an unconfirmed send safely retryable.
+    id: UUID = Field(default_factory=uuid4)
+    title: str = Field(min_length=1, max_length=140)
+    message: str = Field(min_length=1, max_length=5000)
+
+    @model_validator(mode="after")
+    def meaningful_text(self):
+        self.title, self.message = self.title.strip(), self.message.strip()
+        if not self.title or not self.message:
+            raise ValueError("Write a title and message")
+        return self
+
+
+class OrganizationAnnouncement(OrganizationAnnouncementCreate):
+    organization_id: UUID
+    author_id: UUID | None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class OrganizationEventCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID = Field(default_factory=uuid4)
+    title: str = Field(min_length=1, max_length=140)
+    description: str = Field(default="", max_length=3000)
+    location: str = Field(default="", max_length=500)
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    timezone: str = Field(default="UTC", max_length=64)
+    audience: Literal["organization", "selected"] = "organization"
+    attendee_ids: list[UUID] = Field(default_factory=list, max_length=1000)
+
+    @model_validator(mode="after")
+    def valid_event(self):
+        self.title = self.title.strip()
+        if not self.title:
+            raise ValueError("Write an event title")
+        _check_timezone(self.timezone)
+        self.starts_at, self.ends_at = self.starts_at.astimezone(UTC), self.ends_at.astimezone(UTC)
+        if not timedelta(0) < self.ends_at - self.starts_at <= timedelta(days=7):
+            raise ValueError("Event end must follow its start, within seven days")
+        if len(set(self.attendee_ids)) != len(self.attendee_ids):
+            raise ValueError("Choose each attendee once")
+        if (
+            self.audience == "selected"
+            and not self.attendee_ids
+            and not hasattr(self, "invited_ids")
+        ):
+            raise ValueError("Choose at least one attendee")
+        if self.audience == "organization" and self.attendee_ids:
+            raise ValueError("Organization events select their audience automatically")
+        return self
+
+
+class OrganizationEvent(OrganizationEventCreate):
+    organization_id: UUID
+    booked_by: UUID | None
+    # Freeze the audience at booking; joining the org does not silently invite someone.
+    invited_ids: list[UUID] = Field(default_factory=list)
+    responses: dict[str, Literal["accepted", "tentative", "declined"]] = Field(default_factory=dict)
+    cancelled_at: datetime | None = None
+    cancelled_by: UUID | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    revision: int = Field(default=0, ge=0)
+    updated_at: datetime | None = None
+
+
+class OrganizationEventResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    response: Literal["accepted", "tentative", "declined"]
+    expected_revision: int | None = Field(default=None, ge=0)
 
 
 class OwnershipTransfer(BaseModel):
@@ -613,6 +715,38 @@ class Holiday(HolidayCreate):
     id: UUID = Field(default_factory=uuid4)
     # A team-wide holiday has no member to reach its project through.
     project_id: UUID | None = None
+    source: Literal["project", "organization", "availability"] = "project"
+
+
+class LeaveRequestCreate(HolidayCreate):
+    id: UUID = Field(default_factory=uuid4)
+
+
+class LeaveRequest(LeaveRequestCreate):
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    status: Literal["pending", "approved", "declined", "cancelled"] = "pending"
+    decided_by: UUID | None = None
+    decided_at: datetime | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class LeaveDecision(BaseModel):
+    decision: Literal["approve", "decline"]
+
+
+class RecognitionCreate(BaseModel):
+    member_id: UUID
+    message: str = Field(min_length=1, max_length=600)
+    kind: Literal["impact", "craft", "collaboration"] = "impact"
+
+
+class Recognition(RecognitionCreate):
+    id: UUID = Field(default_factory=uuid4)
+    project_id: UUID
+    author_id: UUID
+    shared: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class WorkLogCreate(BaseModel):
@@ -700,6 +834,8 @@ class MemberSprintSummary(BaseModel):
     working_days: int
     holiday_days: float
     available_hours: float
+    meeting_hours: float = 0
+    focus_hours: float = 0
     hours_worked: float
     story_points_completed: int
     utilization_percent: float
@@ -1042,6 +1178,11 @@ class SavedReview(BaseModel):
     self_review: str = ""
     lead_comment: str = ""
     lead_comment_by: UUID | None = None
+    manager_draft: str = ""
+    manager_draft_by: UUID | None = None
+    feedback_version: int = 0
+    published_at: datetime | None = None
+    feedback_history: list[dict] = Field(default_factory=list)
     saved_by: UUID
     saved_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

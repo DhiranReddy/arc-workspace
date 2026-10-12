@@ -22,12 +22,17 @@ from .models import (
     Integrations,
     Invitation,
     Issue,
+    LeaveRequest,
     Member,
     Memory,
     MutationReceipt,
     Notification,
     OneOnOne,
+    Organization,
+    OrganizationAnnouncement,
+    OrganizationEvent,
     Project,
+    Recognition,
     SavedReview,
     Session,
     Sprint,
@@ -37,6 +42,7 @@ from .models import (
     WorkEntry,
     WorkLog,
 )
+from .workspace_models import WORKSPACE_COLLECTIONS
 
 _memory_transaction = ContextVar("arc_memory_transaction", default=None)
 _mongo_transaction = ContextVar("arc_mongo_transaction", default=None)
@@ -56,13 +62,20 @@ class MemoryStore:
         return value
 
     def __init__(self) -> None:
+        for collection in WORKSPACE_COLLECTIONS:
+            setattr(self, collection, {})
         self.members: dict[UUID, Member] = {}
         self.sprints: dict[UUID, Sprint] = {}
         self.holidays: dict[UUID, Holiday] = {}
+        self.leave_requests: dict[UUID, LeaveRequest] = {}
+        self.recognitions: dict[UUID, Recognition] = {}
         self.work_logs: dict[UUID, WorkLog] = {}
         self.issues: dict[UUID, Issue] = {}
         self.users: dict[UUID, dict[str, str]] = {}
         self.projects: dict[UUID, Project] = {}
+        self.organizations: dict[UUID, Organization] = {}
+        self.organization_announcements: dict[UUID, OrganizationAnnouncement] = {}
+        self.organization_events: dict[UUID, OrganizationEvent] = {}
         self.invitations: dict[UUID, Invitation] = {}
         self.memories: dict[UUID, Memory] = {}
         self.work_entries: dict[UUID, WorkEntry] = {}
@@ -91,6 +104,26 @@ class MemoryStore:
         with self._issue_lock:
             getattr(self, collection_name)[record.id] = record
         return record
+
+    def workspace_records(self, collection: str, **query):
+        if collection not in WORKSPACE_COLLECTIONS:
+            raise ValueError("Unknown workspace collection")
+        return [
+            item
+            for item in getattr(self, collection).values()
+            if all(getattr(item, key) == value for key, value in query.items())
+        ]
+
+    def save_workspace_record(self, collection: str, record):
+        model = WORKSPACE_COLLECTIONS[collection]
+        return self._put(collection, model.model_validate(record))
+
+    def recent_audit_events(self, organization_id: UUID, limit=100):
+        return sorted(
+            self.workspace_records("audit_events", organization_id=organization_id),
+            key=lambda event: event.at,
+            reverse=True,
+        )[:limit]
 
     def atomic(self, callback):
         """Stage isolated changes; publish all collections only after success."""
@@ -123,6 +156,26 @@ class MemoryStore:
 
     def add_holiday(self, holiday: Holiday) -> Holiday:
         return self._put("holidays", holiday)
+
+    def save_leave_request(self, request: LeaveRequest) -> LeaveRequest:
+        return self._put("leave_requests", request)
+
+    def get_leave_request(self, request_id: UUID) -> LeaveRequest | None:
+        return self.leave_requests.get(request_id)
+
+    def get_project_leave_requests(self, project_id: UUID) -> list[LeaveRequest]:
+        return [
+            request for request in self.leave_requests.values() if request.project_id == project_id
+        ]
+
+    def save_recognition(self, recognition: Recognition) -> Recognition:
+        return self._put("recognitions", recognition)
+
+    def get_recognition(self, recognition_id: UUID) -> Recognition | None:
+        return self.recognitions.get(recognition_id)
+
+    def get_project_recognitions(self, project_id: UUID) -> list[Recognition]:
+        return [item for item in self.recognitions.values() if item.project_id == project_id]
 
     def add_work_log(self, work_log: WorkLog) -> WorkLog:
         return self._put("work_logs", work_log)
@@ -185,12 +238,28 @@ class MemoryStore:
 
     def get_project_holidays(self, project: Project) -> list[Holiday]:
         """Everyone's own leave, and the holidays booked for this whole team."""
-        return [
+        local = [
             holiday
             for holiday in self.holidays.values()
-            if holiday.member_id in project.member_ids
-            or (holiday.member_id is None and holiday.project_id == project.id)
+            if (project.access_policy == 1 or holiday.project_id == project.id)
+            and (
+                holiday.member_id in project.member_ids
+                or (holiday.member_id is None and holiday.project_id == project.id)
+            )
         ]
+        from .time_off import inherited_holidays
+
+        inherited = inherited_holidays(
+            self, project, self.get_personal_holidays(project.member_ids)
+        )
+        # Legacy policy already includes global personal holidays; keep those
+        # records once while still adding organization-wide calendar dates.
+        if project.access_policy == 1:
+            inherited = [row for row in inherited if row.source == "organization"]
+        return local + inherited
+
+    def get_personal_holidays(self, member_ids):
+        return [row for row in self.holidays.values() if row.member_id in member_ids]
 
     def get_sprint_work_logs(self, sprint: Sprint) -> list[WorkLog]:
         return [log for log in self.work_logs.values() if log.sprint_id == sprint.id]
@@ -217,13 +286,15 @@ class MemoryStore:
         return [log for log in self.work_logs.values() if log.sprint_id in sprint_ids]
 
     def find_user_by_email(self, email: str) -> dict[str, str] | None:
-        return next((user for user in self.users.values() if user["email"] == email.lower()), None)
+        return deepcopy(
+            next((user for user in self.users.values() if user["email"] == email.lower()), None)
+        )
 
     def get_user(self, user_id: UUID) -> dict[str, str] | None:
-        return self.users.get(user_id)
+        return deepcopy(self.users.get(user_id))
 
     def add_user(self, user: dict[str, str]) -> dict[str, str]:
-        self.users[UUID(user["id"])] = user
+        self.users[UUID(user["id"])] = deepcopy(user)
         return user
 
     def add_project(self, project: Project) -> Project:
@@ -234,6 +305,50 @@ class MemoryStore:
 
     def get_project(self, project_id: UUID) -> Project | None:
         return self.projects.get(project_id)
+
+    def save_organization(self, organization: Organization) -> Organization:
+        return self._put("organizations", organization)
+
+    def get_organization(self, organization_id: UUID) -> Organization | None:
+        return self.organizations.get(organization_id)
+
+    def get_user_organizations(self, user_id: UUID) -> list[Organization]:
+        return [
+            organization
+            for organization in self.organizations.values()
+            if user_id in organization.member_ids
+        ]
+
+    def get_organization_projects(self, organization_id: UUID) -> list[Project]:
+        return [p for p in self.projects.values() if p.organization_id == organization_id]
+
+    def save_organization_announcement(self, item: OrganizationAnnouncement):
+        return self._put("organization_announcements", item)
+
+    def get_organization_announcement(self, item_id: UUID):
+        return self.organization_announcements.get(item_id)
+
+    def get_organization_announcements(self, organization_id: UUID, limit: int = 50):
+        return sorted(
+            (
+                i
+                for i in self.organization_announcements.values()
+                if i.organization_id == organization_id
+            ),
+            key=lambda i: i.created_at,
+            reverse=True,
+        )[:limit]
+
+    def save_organization_event(self, item: OrganizationEvent):
+        return self._put("organization_events", item)
+
+    def get_organization_event(self, item_id: UUID):
+        return self.organization_events.get(item_id)
+
+    def get_organization_events(self, organization_id: UUID):
+        return [
+            i for i in self.organization_events.values() if i.organization_id == organization_id
+        ]
 
     def get_member(self, member_id: UUID) -> Member | None:
         return self.members.get(member_id)
@@ -532,12 +647,18 @@ class MongoStore(MemoryStore):
     """
 
     collections = {
+        **WORKSPACE_COLLECTIONS,
         "members": Member,
         "sprints": Sprint,
         "holidays": Holiday,
+        "leave_requests": LeaveRequest,
+        "recognitions": Recognition,
         "work_logs": WorkLog,
         "issues": Issue,
         "projects": Project,
+        "organizations": Organization,
+        "organization_announcements": OrganizationAnnouncement,
+        "organization_events": OrganizationEvent,
         "invitations": Invitation,
         "memories": Memory,
         "work_entries": WorkEntry,
@@ -561,6 +682,11 @@ class MongoStore(MemoryStore):
     # of these, or Mongo falls back to a collection scan and we are back where
     # we started.
     indexes = {
+        **{name: ["user_id"] for name in WORKSPACE_COLLECTIONS if name != "audit_events"},
+        "audit_events": ["organization_id", "at"],
+        "organizations": ["member_ids", "admin_ids"],
+        "organization_announcements": ["organization_id", "created_at"],
+        "organization_events": ["organization_id", "starts_at", "invited_ids"],
         "sprints": ["project_id"],
         "issues": ["sprint_id", "assignee_id", "project_id"],
         "work_logs": ["sprint_id", "member_id"],
@@ -655,11 +781,45 @@ class MongoStore(MemoryStore):
 
     def _one(self, collection_name: str, model, **query):
         document = self.database[collection_name].find_one(query, **self._session_options())
-        return model.model_validate(document) if document else None
+        return (
+            model.model_validate({key: value for key, value in document.items() if key != "_id"})
+            if document
+            else None
+        )
+
+    def workspace_records(self, collection: str, **query):
+        return self._many(
+            collection,
+            WORKSPACE_COLLECTIONS[collection],
+            **{
+                key: str(value)
+                if isinstance(value, UUID)
+                else value.isoformat()
+                if isinstance(value, (date, datetime))
+                else value
+                for key, value in query.items()
+            },
+        )
 
     def _many(self, collection_name: str, model, **query) -> list:
         found = self.database[collection_name].find(query, **self._session_options())
-        return [model.model_validate(document) for document in found]
+        return [
+            model.model_validate({key: value for key, value in document.items() if key != "_id"})
+            for document in found
+        ]
+
+    def recent_audit_events(self, organization_id: UUID, limit=100):
+        rows = (
+            self.database["audit_events"]
+            .find({"organization_id": str(organization_id)}, **self._session_options())
+            .sort("at", -1)
+            .limit(limit)
+        )
+        model = WORKSPACE_COLLECTIONS["audit_events"]
+        return [
+            model.model_validate({key: value for key, value in row.items() if key != "_id"})
+            for row in rows
+        ]
 
     def get_issue(self, issue_id: UUID) -> Issue | None:
         return self._one("issues", Issue, id=str(issue_id))
@@ -673,11 +833,57 @@ class MongoStore(MemoryStore):
     def get_project(self, project_id: UUID) -> Project | None:
         return self._one("projects", Project, id=str(project_id))
 
+    def get_organization(self, organization_id: UUID) -> Organization | None:
+        return self._one("organizations", Organization, id=str(organization_id))
+
+    def get_user_organizations(self, user_id: UUID) -> list[Organization]:
+        return self._many("organizations", Organization, member_ids=str(user_id))
+
+    def get_organization_projects(self, organization_id: UUID) -> list[Project]:
+        return self._many("projects", Project, organization_id=str(organization_id))
+
+    def get_organization_announcement(self, item_id: UUID):
+        return self._one("organization_announcements", OrganizationAnnouncement, id=str(item_id))
+
+    def get_organization_announcements(self, organization_id: UUID, limit: int = 50):
+        rows = (
+            self.database["organization_announcements"]
+            .find({"organization_id": str(organization_id)})
+            .sort("created_at", -1)
+            .limit(limit)
+        )
+        return [
+            OrganizationAnnouncement.model_validate(
+                {key: value for key, value in row.items() if key != "_id"}
+            )
+            for row in rows
+        ]
+
+    def get_organization_event(self, item_id: UUID):
+        return self._one("organization_events", OrganizationEvent, id=str(item_id))
+
+    def get_organization_events(self, organization_id: UUID):
+        return self._many(
+            "organization_events", OrganizationEvent, organization_id=str(organization_id)
+        )
+
     def get_member(self, member_id: UUID) -> Member | None:
         return self._one("members", Member, id=str(member_id))
 
     def get_holiday(self, holiday_id: UUID) -> Holiday | None:
         return self._one("holidays", Holiday, id=str(holiday_id))
+
+    def get_leave_request(self, request_id: UUID) -> LeaveRequest | None:
+        return self._one("leave_requests", LeaveRequest, id=str(request_id))
+
+    def get_project_leave_requests(self, project_id: UUID) -> list[LeaveRequest]:
+        return self._many("leave_requests", LeaveRequest, project_id=str(project_id))
+
+    def get_recognition(self, recognition_id: UUID) -> Recognition | None:
+        return self._one("recognitions", Recognition, id=str(recognition_id))
+
+    def get_project_recognitions(self, project_id: UUID) -> list[Recognition]:
+        return self._many("recognitions", Recognition, project_id=str(project_id))
 
     def get_invitation(self, invitation_id: UUID) -> Invitation | None:
         return self._one("invitations", Invitation, id=str(invitation_id))
@@ -885,15 +1091,29 @@ class MongoStore(MemoryStore):
 
     def get_project_holidays(self, project: Project) -> list[Holiday]:
         member_ids = [str(member_id) for member_id in project.member_ids]
-        return self._many(
+        local = self._many(
             "holidays",
             Holiday,
+            **({"project_id": str(project.id)} if project.access_policy == 2 else {}),
             **{
                 "$or": [
                     {"member_id": {"$in": member_ids}},
                     {"member_id": None, "project_id": str(project.id)},
                 ]
             },
+        )
+        from .time_off import inherited_holidays
+
+        inherited = inherited_holidays(
+            self, project, self.get_personal_holidays(project.member_ids)
+        )
+        if project.access_policy == 1:
+            inherited = [row for row in inherited if row.source == "organization"]
+        return local + inherited
+
+    def get_personal_holidays(self, member_ids):
+        return self._many(
+            "holidays", Holiday, member_id={"$in": [str(actor) for actor in member_ids]}
         )
 
     def get_project_members(self, project: Project) -> list[Member]:
@@ -955,6 +1175,7 @@ class MongoStore(MemoryStore):
             {"_id": user["id"]},
             {"_id": user["id"], **user},
             upsert=True,
+            **self._session_options(),
         )
         return user
 
@@ -982,7 +1203,7 @@ class MongoStore(MemoryStore):
         self.database[collection_name].delete_many(query, **self._session_options())
 
     def delete_user(self, user_id: UUID) -> None:
-        self.database["users"].delete_one({"id": str(user_id)})
+        self.database["users"].delete_one({"id": str(user_id)}, **self._session_options())
 
     def delete_memory(self, memory_id: UUID) -> None:
         self._delete("memories", memory_id)
@@ -1021,6 +1242,10 @@ def build_store() -> MemoryStore:
     A configured MONGODB_URL that cannot be reached is fatal on purpose: falling
     back to memory would accept writes and lose them on the next restart.
     """
+    if settings.database_url:
+        from .postgres_store import PostgresStore
+
+        return PostgresStore(settings.database_url, migrate=settings.database_auto_migrate)
     if not settings.mongodb_url:
         return MemoryStore()
     return MongoStore()

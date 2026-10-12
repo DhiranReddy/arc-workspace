@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from .. import ratelimit
 from ..dependencies import (
     current_user,
-    is_lead,
+    is_manager_of,
     project_today,
     require_project_lead,
     require_project_member,
@@ -118,9 +118,7 @@ def extract_memories(
 # so only that person and the project lead can see them. Teammates cannot.
 
 
-@router.post(
-    "/projects/{project_id}/work-entries", response_model=list[WorkEntry], status_code=201
-)
+@router.post("/projects/{project_id}/work-entries", response_model=list[WorkEntry], status_code=201)
 def log_work(
     project_id: UUID, payload: list[WorkEntryCreate], user: dict[str, str] = Depends(current_user)
 ) -> list[WorkEntry]:
@@ -193,9 +191,10 @@ def _person(project_id: UUID, member_id: UUID, user: dict[str, str]) -> tuple[Pr
     member = store.get_member(member_id) if member_id in project.member_ids else None
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
-    if UUID(user["id"]) != member_id and not is_lead(project, user):
+    if UUID(user["id"]) != member_id and not is_manager_of(project, user, member_id):
         raise HTTPException(
-            status_code=403, detail=f"Only {member.name} and project leads can see this review"
+            status_code=403,
+            detail=f"Only {member.name} and their assigned manager can see this review",
         )
     return project, member
 
@@ -258,19 +257,20 @@ def drop_goal(
     store.delete_goal(goal_id)
 
 
-@router.get(
-    "/projects/{project_id}/members/{member_id}/reviews", response_model=list[SavedReview]
-)
+@router.get("/projects/{project_id}/members/{member_id}/reviews", response_model=list[SavedReview])
 def list_saved_reviews(
     project_id: UUID, member_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> list[SavedReview]:
     """Reviews kept for past one-to-ones, newest first."""
     _person(project_id, member_id, user)
-    return sorted(
-        store.get_saved_reviews(project_id, member_id),
-        key=lambda saved: saved.saved_at,
-        reverse=True,
-    )
+    return [
+        review_for(saved, user)
+        for saved in sorted(
+            store.get_saved_reviews(project_id, member_id),
+            key=lambda saved: saved.saved_at,
+            reverse=True,
+        )
+    ]
 
 
 @router.post(
@@ -288,21 +288,31 @@ def save_review(
     project, member = _person(project_id, member_id, user)
     _limit(user)
     review = _review(project, member, period)
-    existing = _saved(project_id, member_id, period)
-    if existing:
-        existing.review = review
-        existing.saved_by = UUID(user["id"])
-        existing.saved_at = datetime.now(UTC)
-        return store.save_review(existing)
-    return store.save_review(
-        SavedReview(
-            project_id=project_id,
-            member_id=member_id,
-            period=period,
-            review=review,
-            saved_by=UUID(user["id"]),
+
+    def keep():
+        # Read the latest notes inside the write transaction, after synthesis.
+        # A refreshed snapshot must not overwrite a concurrently saved draft.
+        _person(project_id, member_id, user)
+        existing = _saved(project_id, member_id, period)
+        if existing:
+            existing.review = review
+            existing.saved_by = UUID(user["id"])
+            existing.saved_at = datetime.now(UTC)
+            return review_for(store.save_review(existing), user)
+        return review_for(
+            store.save_review(
+                SavedReview(
+                    project_id=project_id,
+                    member_id=member_id,
+                    period=period,
+                    review=review,
+                    saved_by=UUID(user["id"]),
+                )
+            ),
+            user,
         )
-    )
+
+    return store.atomic(keep)
 
 
 @router.patch(
@@ -315,6 +325,10 @@ def write_review_notes(
     payload: ReviewNotes,
     user: dict[str, str] = Depends(current_user),
 ) -> SavedReview:
+    return store.atomic(lambda: _write_review_notes(project_id, member_id, period, payload, user))
+
+
+def _write_review_notes(project_id, member_id, period, payload, user):
     """The person writes their self-review; a lead writes the lead's comment.
 
     Each only their own part: a lead cannot put words in the self-review, and
@@ -330,13 +344,66 @@ def write_review_notes(
             raise HTTPException(status_code=403, detail="Only they can write their self-review")
         saved.self_review = payload.self_review.strip()
     if payload.lead_comment is not None:
-        if me == member_id or not is_lead(project, user):
+        if me == member_id or not is_manager_of(project, user, member_id):
             raise HTTPException(
-                status_code=403, detail="Only another project lead can write the lead's comment"
+                status_code=403, detail="Only the assigned manager can write manager feedback"
             )
-        saved.lead_comment = payload.lead_comment.strip()
-        saved.lead_comment_by = me
-    return store.save_review(saved)
+        if project.access_policy == 2:
+            saved.manager_draft = payload.lead_comment.strip()
+            saved.manager_draft_by = me
+        else:
+            saved.lead_comment = payload.lead_comment.strip()
+            saved.lead_comment_by = me
+    return review_for(store.save_review(saved), user)
+
+
+def review_for(saved: SavedReview, user: dict[str, str]) -> SavedReview:
+    visible = saved.model_copy(deep=True)
+    if str(saved.manager_draft_by) != user["id"]:
+        visible.manager_draft = ""
+        visible.manager_draft_by = None
+    return visible
+
+
+@router.post(
+    "/projects/{project_id}/members/{member_id}/reviews/{period}/publish",
+    response_model=SavedReview,
+)
+def publish_feedback(
+    project_id: UUID, member_id: UUID, period: str, user: dict[str, str] = Depends(current_user)
+):
+    def apply():
+        project, _ = _person(project_id, member_id, user)
+        if not is_manager_of(project, user, member_id):
+            raise HTTPException(
+                status_code=403, detail="Only the assigned manager can publish feedback"
+            )
+        saved = _saved(project_id, member_id, period)
+        if (
+            not saved
+            or saved.manager_draft_by != UUID(user["id"])
+            or not saved.manager_draft.strip()
+        ):
+            raise HTTPException(
+                status_code=409, detail="Save your manager feedback draft before publishing"
+            )
+        saved.lead_comment = saved.manager_draft
+        saved.lead_comment_by = UUID(user["id"])
+        saved.published_at = datetime.now(UTC)
+        saved.feedback_version += 1
+        saved.feedback_history.append(
+            {
+                "version": saved.feedback_version,
+                "text": saved.lead_comment,
+                "by": user["id"],
+                "at": saved.published_at.isoformat(),
+            }
+        )
+        saved.manager_draft = ""
+        saved.manager_draft_by = None
+        return review_for(store.save_review(saved), user)
+
+    return store.atomic(apply)
 
 
 def _saved(project_id: UUID, member_id: UUID, period: str) -> SavedReview | None:
@@ -355,15 +422,29 @@ def review_team(
 
     It reads every journal in the project, which is why nobody else can open it.
     """
-    project = require_project_lead(project_id, user, "see the team review")
+    project = require_project_member(project_id, user)
+    if project.access_policy == 1:
+        require_project_lead(project_id, user, "see the team review")
+    members = store.get_project_members(project)
+    if project.access_policy == 2:
+        members = [member for member in members if is_manager_of(project, user, member.id)]
+        if not members:
+            raise HTTPException(
+                status_code=403, detail="Only managers can review their assigned reports"
+            )
+    visible = {member.id for member in members}
     _limit(user)
     start, end = parse_period(period)
     return build_team_review(
         period,
-        store.get_project_members(project),
-        store.get_project_work_entries(project_id, start, end),
-        store.get_project_issues(project),
-        store.get_project_work_logs(project),
+        members,
+        [
+            entry
+            for entry in store.get_project_work_entries(project_id, start, end)
+            if entry.member_id in visible
+        ],
+        [issue for issue in store.get_project_issues(project) if issue.assignee_id in visible],
+        [log for log in store.get_project_work_logs(project) if log.member_id in visible],
         store.get_project_holidays(project),
         store.get_project_sprints(project_id),
         project_today(project),

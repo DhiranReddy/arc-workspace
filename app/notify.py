@@ -151,22 +151,29 @@ def tell_comment(project: Project, issue: Issue, comment: Comment) -> None:
     author = author_member.name if author_member else "A former member"
     story = _story(project, issue)
     excerpt = comment.text if len(comment.text) <= 200 else comment.text[:200].rstrip() + "…"
-    store.add_notifications([
-        Notification(
-            user_id=member_id,
-            project_id=project.id,
-            issue_id=issue.id,
-            kind=kind,
-            title=f"{author} {reason} on {story}",
-            excerpt=excerpt,
-        )
-        for member_id, (kind, reason) in why.items()
-    ])
+    store.add_notifications(
+        [
+            Notification(
+                user_id=member_id,
+                project_id=project.id,
+                issue_id=issue.id,
+                kind=kind,
+                title=f"{author} {reason} on {story}",
+                excerpt=excerpt,
+            )
+            for member_id, (kind, reason) in why.items()
+        ]
+    )
     for member_id, (_, reason) in why.items():
         member = store.get_member(member_id)
         if member and wants_email(member_id):
             emailer.send_comment(
-                member.email, member.name, author, story, comment.text, reason,
+                member.email,
+                member.name,
+                author,
+                story,
+                comment.text,
+                reason,
                 f"/stories/{issue.id}",
             )
 
@@ -179,21 +186,26 @@ def tell_assigned(
     for member_id, issues in issues_by_member.items():
         if not issues or member_id == actor_id:
             continue
-        store.add_notifications([
-            Notification(
-                user_id=member_id,
-                project_id=project.id,
-                issue_id=issue.id,
-                kind=NotificationKind.ASSIGNED,
-                title=f"{actor.name if actor else 'Someone'} put {_story(project, issue)} "
-                f"on your name in {sprint_name}",
-            )
-            for issue in issues
-        ])
+        store.add_notifications(
+            [
+                Notification(
+                    user_id=member_id,
+                    project_id=project.id,
+                    issue_id=issue.id,
+                    kind=NotificationKind.ASSIGNED,
+                    title=f"{actor.name if actor else 'Someone'} put {_story(project, issue)} "
+                    f"on your name in {sprint_name}",
+                )
+                for issue in issues
+            ]
+        )
         member = store.get_member(member_id)
         if member and wants_email(member_id):
             emailer.send_assignment(
-                member.email, member.name, project.name, sprint_name,
+                member.email,
+                member.name,
+                project.name,
+                sprint_name,
                 [issue.title for issue in issues],
             )
 
@@ -218,6 +230,9 @@ def run_due(now: datetime) -> list[str]:
         if project.journal_reminder_time and clock >= project.journal_reminder_time:
             sent.extend(_remind(project, today))
     sent.extend(_digests(now))
+    from .action_delivery import run_action_reminders
+
+    sent.extend(run_action_reminders(now))
     return sent
 
 
@@ -276,9 +291,7 @@ def _digests(now: datetime) -> list[str]:
                 emailer.send_digest(
                     user["email"],
                     user["name"],
-                    "Your week in Arc"
-                    if how == "weekly"
-                    else "What changed since yesterday",
+                    "Your week in Arc" if how == "weekly" else "What changed since yesterday",
                     sections,
                 )
                 sent.append(key)

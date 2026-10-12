@@ -63,14 +63,26 @@ TAGS = {
 }
 
 JOURNAL = {
-    0: ["Reviewed the refund webhook PR", "Planned the sprint with the team",
-        "Unblocked Sofia on payment intents"],
-    1: ["Wrote the billing migration plan", "Fixed a double charge on partial refunds",
-        "Paired with Marcus on checkout errors"],
-    2: ["Audited checkout with a screen reader", "Rebuilt the address form",
-        "Documented the colour tokens"],
-    3: ["Spiked Apple Pay on the new API", "Fixed the flaky login UI test",
-        "Onboarded to the billing codebase"],
+    0: [
+        "Reviewed the refund webhook PR",
+        "Planned the sprint with the team",
+        "Unblocked Sofia on payment intents",
+    ],
+    1: [
+        "Wrote the billing migration plan",
+        "Fixed a double charge on partial refunds",
+        "Paired with Marcus on checkout errors",
+    ],
+    2: [
+        "Audited checkout with a screen reader",
+        "Rebuilt the address form",
+        "Documented the colour tokens",
+    ],
+    3: [
+        "Spiked Apple Pay on the new API",
+        "Fixed the flaky login UI test",
+        "Onboarded to the billing codebase",
+    ],
 }
 
 # (number, goal, points delivered) for the sprints already closed.
@@ -80,8 +92,11 @@ KNOWLEDGE = [
     (MemoryKind.DECISION, "No production releases on Fridays after the August outage.", None),
     (MemoryKind.FACT, "Only Priya can rotate the payment provider's API keys.", 1),
     (MemoryKind.PREFERENCE, "Wants to move towards web accessibility work.", 2),
-    (MemoryKind.EVENT, "The billing migration slipped a sprint when the provider changed "
-     "its auth scheme.", None),
+    (
+        MemoryKind.EVENT,
+        "The billing migration slipped a sprint when the provider changed its auth scheme.",
+        None,
+    ),
 ]
 
 
@@ -120,10 +135,23 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
         sprint.closed_at = datetime.combine(sprint.end_date, datetime.min.time(), tzinfo=UTC)
         store.save_sprint(sprint)
         for points, who in ((delivered // 2, 1), (delivered - delivered // 2, 2)):
-            _issue(project, sprint, f"{sprint.goal} work", points, WorkStatus.DONE, team[who],
-                   sprint.end_date - timedelta(days=1))
-            store.add_work_log(WorkLog(sprint_id=sprint.id, member_id=team[who],
-                                       title=f"{sprint.goal} work", hours_worked=points * 5))
+            _issue(
+                project,
+                sprint,
+                f"{sprint.goal} work",
+                points,
+                WorkStatus.DONE,
+                team[who],
+                sprint.end_date - timedelta(days=1),
+            )
+            store.add_work_log(
+                WorkLog(
+                    sprint_id=sprint.id,
+                    member_id=team[who],
+                    title=f"{sprint.goal} work",
+                    hours_worked=points * 5,
+                )
+            )
 
     epics = {
         name: store.save_epic(Epic(project_id=project.id, name=name))
@@ -131,9 +159,15 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
     }
     for title, points, status, whose, days_ago in CURRENT:
         when = today - timedelta(days=days_ago) if days_ago is not None else None
-        story = _issue(project, current, title, points, status,
-                       team[whose] if whose is not None else None,
-                       when if status is WorkStatus.DONE else None)
+        story = _issue(
+            project,
+            current,
+            title,
+            points,
+            status,
+            team[whose] if whose is not None else None,
+            when if status is WorkStatus.DONE else None,
+        )
         if status is WorkStatus.IN_PROGRESS:
             story.started_on = when
         epic, story.labels = TAGS[title]
@@ -141,40 +175,76 @@ def create_demo(owner: dict[str, str], today: date) -> Project:
         story.priority = PRIORITIES.get(title, Priority.MEDIUM)
         story.epic_id = epics[epic].id if epic else None
         store.save_issue(story)
-    store.add_work_log(WorkLog(sprint_id=current.id, member_id=team[1],
-                               title="Refund webhooks", hours_worked=22))
+    store.add_work_log(
+        WorkLog(sprint_id=current.id, member_id=team[1], title="Refund webhooks", hours_worked=22)
+    )
 
-    store.add_holiday(Holiday(project_id=project.id, member_id=team[2],
-                              start_date=today + timedelta(days=2),
-                              end_date=today + timedelta(days=4), reason="Family visit"))
+    store.add_holiday(
+        Holiday(
+            project_id=project.id,
+            member_id=team[2],
+            start_date=today + timedelta(days=2),
+            end_date=today + timedelta(days=4),
+            reason="Family visit",
+        )
+    )
 
     day, written = today - timedelta(days=1), 0
     while written < 12:
         if day.weekday() < 5:
             for index, member_id in enumerate(team):
                 lines = JOURNAL[index]
-                store.add_work_entries([WorkEntry(project_id=project.id, member_id=member_id,
-                                                  day=day,
-                                                  text=lines[(written + index) % len(lines)])])
+                store.add_work_entries(
+                    [
+                        WorkEntry(
+                            project_id=project.id,
+                            member_id=member_id,
+                            day=day,
+                            text=lines[(written + index) % len(lines)],
+                        )
+                    ]
+                )
             written += 1
         day -= timedelta(days=1)
 
-    store.add_memories([
-        Memory(project_id=project.id, kind=kind, summary=summary,
-               member_id=team[about] if about is not None else None)
-        for kind, summary, about in KNOWLEDGE
-    ])
+    store.add_memories(
+        [
+            Memory(
+                project_id=project.id,
+                kind=kind,
+                summary=summary,
+                member_id=team[about] if about is not None else None,
+            )
+            for kind, summary, about in KNOWLEDGE
+        ]
+    )
     store.record(project.id, owner, f"{owner['name']} opened a demo workspace", "success")
     return project
 
 
 def _sprint(project: Project, name: str, start: date, goal: str, points: int) -> Sprint:
-    return store.add_sprint(Sprint(project_id=project.id, name=name, goal=goal, start_date=start,
-                                   end_date=start + timedelta(days=11),
-                                   committed_story_points=points))
+    return store.add_sprint(
+        Sprint(
+            project_id=project.id,
+            name=name,
+            goal=goal,
+            start_date=start,
+            end_date=start + timedelta(days=11),
+            committed_story_points=points,
+        )
+    )
 
 
 def _issue(project, sprint, title, points, status, owner, done_on) -> Issue:
-    return store.add_issue(Issue(project_id=project.id, sprint_id=sprint.id, title=title,
-                                 story_points=points, status=status, assignee_id=owner,
-                                 issue_type=IssueType.STORY, completed_on=done_on))
+    return store.add_issue(
+        Issue(
+            project_id=project.id,
+            sprint_id=sprint.id,
+            title=title,
+            story_points=points,
+            status=status,
+            assignee_id=owner,
+            issue_type=IssueType.STORY,
+            completed_on=done_on,
+        )
+    )

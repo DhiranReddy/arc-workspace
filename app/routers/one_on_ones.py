@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import current_user, is_lead, require_project_member
+from ..dependencies import current_user, is_manager_of, require_project_member
 from ..models import OneOnOne, OneOnOneCreate
 from ..store import store
 
@@ -26,13 +26,16 @@ def list_one_on_ones(
 ) -> list[OneOnOne]:
     """Upcoming one-to-ones, soonest first: everyone's for a lead, else your own."""
     project = require_project_member(project_id, user)
-    lead = is_lead(project, user)
     since = datetime.now(UTC) - RUNNING
     return sorted(
         (
             meeting
             for meeting in store.get_project_one_on_ones(project_id)
-            if meeting.at >= since and (lead or str(meeting.member_id) == user["id"])
+            if meeting.at >= since
+            and (
+                is_manager_of(project, user, meeting.member_id)
+                or str(meeting.member_id) == user["id"]
+            )
         ),
         key=lambda meeting: meeting.at,
     )
@@ -49,21 +52,35 @@ def book_one_on_one(
     payload: OneOnOneCreate,
     user: dict[str, str] = Depends(current_user),
 ) -> OneOnOne:
-    project = require_project_member(project_id, user)
-    if member_id not in project.member_ids:
-        raise HTTPException(status_code=404, detail="Member not found")
-    if str(member_id) != user["id"] and not is_lead(project, user):
-        raise HTTPException(status_code=403, detail="Only a lead books someone else's one-to-one")
-    if payload.at < datetime.now(UTC) - RUNNING:
-        raise HTTPException(status_code=400, detail="That time has already passed")
-    return store.save_one_on_one(
-        OneOnOne(
-            project_id=project_id,
-            member_id=member_id,
-            booked_by=UUID(user["id"]),
-            **payload.model_dump(),
+    def apply():
+        project = require_project_member(project_id, user)
+        if member_id not in project.member_ids:
+            raise HTTPException(status_code=404, detail="Member not found")
+        if str(member_id) != user["id"] and not is_manager_of(project, user, member_id):
+            raise HTTPException(status_code=403, detail="Only your manager books this one-to-one")
+        if payload.at < datetime.now(UTC) - RUNNING:
+            raise HTTPException(status_code=400, detail="That time has already passed")
+        if project.access_policy == 2 and project.organization_id:
+            from .organization import conflicts
+
+            organization = store.get_organization(project.organization_id)
+            if organization and conflicts(
+                organization,
+                [member_id, UUID(user["id"])],
+                payload.at,
+                payload.at + timedelta(minutes=30),
+            ):
+                raise HTTPException(409, "Someone is already booked, away or protecting focus then")
+        return store.save_one_on_one(
+            OneOnOne(
+                project_id=project_id,
+                member_id=member_id,
+                booked_by=UUID(user["id"]),
+                **payload.model_dump(),
+            )
         )
-    )
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/one-on-ones/{meeting_id}", status_code=204)
@@ -74,6 +91,6 @@ def cancel_one_on_one(
     meeting = store.get_one_on_one(meeting_id)
     if not meeting or meeting.project_id != project_id:
         raise HTTPException(status_code=404, detail="One-to-one not found")
-    if str(meeting.member_id) != user["id"] and not is_lead(project, user):
+    if str(meeting.member_id) != user["id"] and not is_manager_of(project, user, meeting.member_id):
         raise HTTPException(status_code=403, detail="Only a lead cancels someone else's one-to-one")
     store.delete_one_on_one(meeting_id)

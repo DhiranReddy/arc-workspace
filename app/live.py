@@ -34,6 +34,9 @@ _loop: asyncio.AbstractEventLoop | None = None
 
 # Requests that change a project, found by the project in their path.
 CHANGES = re.compile(r"^/(?:projects|integrations/(?:github|sentry|slack))/([0-9a-f-]{36})(/.*)?$")
+ORGANIZATION_CHANGES = re.compile(
+    r"^/organizations/([0-9a-f-]{36})/(?:events|time-off|announcements)(?:/.*)?$"
+)
 # Requests under a project that only ask the model something, or only store a
 # pasted image: announcing them would refresh everyone's screen for nothing.
 ASKING = re.compile(
@@ -154,7 +157,8 @@ class AnnounceChanges:
         if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
             return await self.app(scope, receive, send)
         found = CHANGES.match(scope["path"])
-        if not found or ASKING.search(scope["path"]):
+        organization = ORGANIZATION_CHANGES.match(scope["path"])
+        if (not found and not organization) or ASKING.search(scope["path"]):
             return await self.app(scope, receive, send)
         status = 500
 
@@ -166,4 +170,25 @@ class AnnounceChanges:
 
         await self.app(scope, receive, noting_status)
         if status < 400:
-            publish(UUID(found.group(1)))
+            if found:
+                publish(UUID(found.group(1)))
+            # Organization calendars and same-org personal leave affect every
+            # team's capacity. Relay only an invalidation, after the commit.
+            if organization or (
+                found and re.search(r"/(?:holidays|leave-requests)(?:/|$)", scope["path"])
+            ):
+
+                def affected():
+                    from .store import store
+
+                    org_id = UUID(organization.group(1)) if organization else None
+                    if not org_id:
+                        project = store.get_project(UUID(found.group(1)))
+                        org_id = project.organization_id if project else None
+                    return store.get_organization_projects(org_id) if org_id else []
+
+                try:
+                    for project in await asyncio.to_thread(affected):
+                        publish(project.id)
+                except Exception:
+                    logger.warning("Calendar saved, but live refresh could not be relayed")
