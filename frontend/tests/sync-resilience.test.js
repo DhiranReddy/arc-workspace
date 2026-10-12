@@ -102,6 +102,16 @@ test('revoked project access clears its data and selects an accessible project',
   expect(state.plan).toBeNull();
 });
 
+test('initial project discovery preserves an account-level company page', async () => {
+  state.view = 'company';
+  state.project = null;
+  state.summary = { secret: 'stale project' };
+  await syncProjectsFromApi();
+  expect(state.project.id).toBe('p1');
+  expect(state.view).toBe('company');
+  expect(state.summary).toBeNull();
+});
+
 test('a pre-action timer read cannot overwrite the newer confirmed run', async () => {
   let release;
   fetch.mockImplementation(async (path) => {

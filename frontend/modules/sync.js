@@ -165,6 +165,9 @@ export const syncProjectFromApi = async () => {
       timer,
       triage,
       oneOnOnes,
+      access,
+      leaveRequests,
+      recognitions,
     ] = await Promise.all([
       get('/members'),
       // Every teammate can see connection status; only leads can configure it.
@@ -188,19 +191,34 @@ export const syncProjectFromApi = async () => {
       get('/timer'),
       get('/triage'),
       get('/one-on-ones'),
+      state.project?.access_policy === 2 ? get('/access') : null,
+      state.project?.access_policy === 2 ? get('/leave-requests') : null,
+      state.project?.access_policy === 2 ? get('/recognitions') : null,
     ]);
     if (!stillHere()) return;
     if (lostAccess()) return;
+    if (access !== undefined) state.access = access;
+    if (leaveRequests !== undefined) state.leaveRequests = leaveRequests || [];
+    if (recognitions !== undefined) state.recognitions = recognitions || [];
     if (members) {
       state.members = members.map((member, index) => ({
         id: member.id,
         name: member.name,
         role:
-          member.id === state.project?.owner_id
-            ? 'Owner'
-            : state.project?.lead_ids?.includes(member.id)
-              ? 'Lead'
-              : 'Member',
+          state.project?.access_policy === 2
+            ? [
+                member.id === state.project.owner_id || state.project.lead_ids?.includes(member.id)
+                  ? 'Team lead'
+                  : '',
+                state.project.manager_ids?.includes(member.id) ? 'Manager' : '',
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Member'
+            : member.id === state.project?.owner_id
+              ? 'Owner'
+              : state.project?.lead_ids?.includes(member.id)
+                ? 'Lead'
+                : 'Member',
         skills: member.skills || '',
         title: member.title || '',
         avatar: member.avatar || '',
@@ -375,7 +393,20 @@ export const syncProjectsFromApi = async () => {
       // reads verify access; a project disappearing from a known list revokes it here.
       const changed = previouslyListed || projects.length > 0;
       if (changed) {
+        const companyView = [
+          'company',
+          'operations',
+          'organization',
+          'actions',
+          'impact',
+          'personal',
+        ].includes(state.view)
+          ? state.view
+          : null;
         resetWorkspace();
+        // These pages are account/organization scoped, not project scoped.
+        // Project discovery or revocation must not interrupt a company invitation.
+        if (companyView) state.view = companyView;
         state.project = projects[0] || null;
         announce();
         syncProjectFromApi();

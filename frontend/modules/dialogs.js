@@ -15,6 +15,7 @@ export const confirmAction = ({
   if (active) return Promise.resolve(false);
   const doc = document;
   const opener = doc.activeElement;
+  const openerId = opener?.id;
   const previousOverflow = doc.body.style.overflow;
   const backdrop = doc.createElement('div');
   backdrop.className = 'modal-backdrop confirmation-backdrop';
@@ -50,7 +51,12 @@ export const confirmAction = ({
       doc.body.style.overflow = previousOverflow;
       backdrop.remove();
       active = null;
-      if (opener?.isConnected) opener.focus();
+      const restoredOpener = opener?.isConnected
+        ? opener
+        : openerId
+          ? doc.getElementById(openerId)
+          : null;
+      restoredOpener?.focus();
       resolve(approved);
     };
     const keepFocus = (event) => {

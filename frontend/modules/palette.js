@@ -19,6 +19,11 @@ const VIEWS = [
   ['sprints', 'Sprint history'],
   ['calendar', 'Team calendar'],
   ['team', 'Members & capacity'],
+  ['actions', 'Action inbox'],
+  ['operations', 'Company time & expenses'],
+  ['company', 'Company hub & approval centre'],
+  ['impact', 'Arc Impact'],
+  ['personal', 'Your rhythm & calendar connections'],
   ['settings', 'Settings & integrations'],
 ];
 

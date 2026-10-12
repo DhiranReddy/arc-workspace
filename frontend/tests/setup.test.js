@@ -84,3 +84,12 @@ test('a solo lead can hide it without finishing it', () => {
   state.setupDismissed = true;
   expect(setupPending()).toBe(false);
 });
+
+test('a scoped member gets personal next steps, never invite or planning actions', () => {
+  state.project = { id: 'p1', access_policy: 2, owner_id: 'lead', lead_ids: [] };
+  const steps = setupSteps();
+  expect(steps.map((step) => step.action)).toEqual(['go-team', 'go-personal', 'go-work']);
+  expect(steps.map((step) => step.id)).not.toContain('plan');
+  state.workspaceData = { workspace: { onboarding: [{ complete: true }] } };
+  expect(done('rhythm')).toBe(true);
+});

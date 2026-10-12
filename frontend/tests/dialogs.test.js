@@ -61,3 +61,14 @@ test('copy is escaped, and a second request cannot approve the first action', as
   document.querySelector('#confirmation-accept').click();
   expect(await pending).toBe(true);
 });
+
+test('dismissal restores the opener after a background repaint replaces its node', async () => {
+  const pending = confirmAction(options);
+  const replacement = document.createElement('button');
+  replacement.id = 'opener';
+  replacement.textContent = 'Open';
+  document.querySelector('#opener').replaceWith(replacement);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(await pending).toBe(false);
+  expect(document.activeElement).toBe(replacement);
+});

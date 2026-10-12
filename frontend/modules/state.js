@@ -17,6 +17,39 @@ export const state = {
   user: storage('user', null),
   token: rawStorage('token'),
   project: storage('project', null),
+  access: null,
+  leaveRequests: [],
+  recognitions: [],
+  // Organization data is session-only, never written to browser storage.
+  organizations: null,
+  organizationId: '',
+  organizationData: null,
+  organizationFeed: [],
+  organizationError: '',
+  organizationLoading: false,
+  organizationSends: {},
+  businessOrg: '',
+  businessWeek: '',
+  businessData: null,
+  businessError: '',
+  businessLoading: false,
+  businessDrafts: {},
+  businessPending: {},
+  businessPreview: null,
+  companyOrg: '',
+  companyData: null,
+  companyInvitations: [],
+  companyError: '',
+  companyLoading: false,
+  companyDrafts: {},
+  companyPending: {},
+  workspaceData: null,
+  workspaceError: '',
+  activityFilter: '',
+  impactMonth: '',
+  impactEdits: {},
+  focusSend: null,
+  timeSuggestions: null,
   projects: storage('projects', []),
   members: storage('members', []),
   sprints: storage('sprints', []),
@@ -247,6 +280,8 @@ export const resetWorkspace = () => {
     'activities',
     'epics',
     'oneOnOnes',
+    'leaveRequests',
+    'recognitions',
     'triage',
     'reviewDrafts',
     'goals',
@@ -279,6 +314,7 @@ export const resetWorkspace = () => {
     'threadSummary',
     'digest',
     'review',
+    'access',
     'integrations',
     'githubSetup',
     'importPreview',
@@ -333,6 +369,38 @@ export const resetWorkspace = () => {
   state.view = 'overview';
 };
 export const clearSession = (notice = '') => {
+  state.workspaceData = null;
+  document.body.classList.remove('workspace-syncing');
+  state.workspaceError = '';
+  state.activityFilter = '';
+  state.impactMonth = '';
+  state.impactEdits = {};
+  state.focusSend = null;
+  state.timeSuggestions = null;
+  state.organizations = null;
+  state.organizationId = '';
+  state.organizationData = null;
+  state.organizationFeed = [];
+  state.organizationError = '';
+  state.organizationLoading = false;
+  document.body.classList.remove('organization-syncing');
+  state.organizationSends = {};
+  state.businessData = null;
+  state.businessOrg = '';
+  state.businessWeek = '';
+  state.businessError = '';
+  state.businessLoading = false;
+  state.businessDrafts = {};
+  state.businessPending = {};
+  document.body.classList.remove('business-syncing');
+  state.businessPreview = null;
+  state.companyOrg = '';
+  state.companyData = null;
+  state.companyInvitations = [];
+  state.companyError = '';
+  state.companyLoading = false;
+  state.companyDrafts = {};
+  state.companyPending = {};
   clearAccountDrafts(state.user?.id);
   clearAccountReviewDrafts(state.user?.id);
   clearAccountCommentDrafts(state.user?.id);
@@ -356,6 +424,19 @@ export const isOwner = () => Boolean(state.user && state.project?.owner_id === s
 /** A lead manages the team: settings, invitations, and anyone's review. */
 export const isLead = () =>
   isOwner() || Boolean(state.user && state.project?.lead_ids?.includes(state.user.id));
+export const isManager = () =>
+  state.project?.access_policy === 2
+    ? Boolean(state.project.manager_ids?.includes(state.user?.id))
+    : isLead();
+export const isOrgAdmin = () =>
+  state.project?.access_policy === 2
+    ? state.access?.project_id === state.project.id && state.access.roles?.includes('org_admin')
+    : isOwner();
+export const canReview = (memberId) =>
+  memberId === state.user?.id ||
+  (state.project?.access_policy === 2
+    ? isManager() && state.project.reporting_lines?.[memberId] === state.user?.id
+    : isLead());
 /**
  * Invitations still worth chasing.
  *
@@ -441,6 +522,8 @@ export const memberStats = (member) => {
     points: row?.story_points_completed ?? 0,
     hours: row?.hours_worked ?? 0,
     available: row?.available_hours ?? 0,
+    meetings: row?.meeting_hours ?? 0,
+    focus: row?.focus_hours ?? 0,
     utilization: Math.round(row?.utilization_percent ?? 0),
   };
 };

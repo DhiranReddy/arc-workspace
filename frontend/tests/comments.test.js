@@ -106,6 +106,9 @@ test('the workspace sync never reads comments; opening a story does', async () =
   );
   // A line break in a comment stays one.
   expect(said).toEqual(['<p>Which provider version?<br>v1 or v2</p>', '<p>v2.</p>']);
+  const drawer = document.querySelector('#issue-drawer');
+  document.dispatchEvent(new Event('aas:synced'));
+  expect(document.querySelector('#issue-drawer')).toBe(drawer);
 });
 
 test('posting sends the words, shows them, and clears the box', async () => {

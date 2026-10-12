@@ -88,6 +88,17 @@ test('cards sit in the team’s columns, and a lead adds one', async () => {
   expect(inColumn('todo')).toEqual(['D']);
   expect(document.querySelector('[data-column="review"]').classList).toContain('over-limit');
 
+  // Background organization/project reads must not detach a native drag source.
+  const source = document.querySelector('[data-issue="D"]');
+  const drag = new Event('dragstart', { bubbles: true });
+  drag.dataTransfer = { setData: () => {} };
+  source.dispatchEvent(drag);
+  document.dispatchEvent(new Event('aas:synced'));
+  expect(source.isConnected).toBe(true);
+  expect(document.querySelector('[data-issue="D"]')).toBe(source);
+  source.dispatchEvent(new Event('dragend', { bubbles: true }));
+  expect(source.isConnected).toBe(false);
+
   const drop = new Event('drop');
   drop.dataTransfer = { getData: () => 'C' };
   document.querySelector('[data-drop="review"]').dispatchEvent(drop);

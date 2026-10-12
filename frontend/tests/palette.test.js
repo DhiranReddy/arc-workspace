@@ -53,7 +53,10 @@ test('an unassigned story says so rather than showing nothing', () => {
 test('matching looks at the label, the group and the hint', () => {
   const all = commands(actions);
 
-  expect(filterCommands(all, 'calend').map((c) => c.label)).toEqual(['Team calendar']);
+  expect(filterCommands(all, 'calend').map((c) => c.label)).toEqual([
+    'Team calendar',
+    'Your rhythm & calendar connections',
+  ]);
   expect(filterCommands(all, 'rate limit').map((c) => c.label)).toEqual([
     'Rate limit the public API',
   ]);

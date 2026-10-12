@@ -7,11 +7,41 @@
  * cannot claim progress that is not there, and the whole thing disappears for
  * good once the workspace is running.
  */
-import { pendingInvites, state } from './state.js';
+import { isLead, pendingInvites, state } from './state.js';
 
 export const setupSteps = () => {
   const me = state.members.find((member) => member.id === state.user?.id);
   const assigned = state.issues.filter((issue) => issue.assignee).length;
+  if (state.project?.access_policy === 2 && !isLead()) {
+    return [
+      {
+        id: 'profile',
+        label: 'Introduce your strengths',
+        hint: 'Your hours and skills help the team plan fairly.',
+        done: Boolean(me?.skills),
+        action: 'go-team',
+        cta: 'Set profile',
+      },
+      {
+        id: 'rhythm',
+        label: 'Shape your workday',
+        hint: 'Timezone, quiet hours and protected focus.',
+        done: Boolean(state.workspaceData?.workspace?.onboarding?.[0]?.complete),
+        action: 'go-personal',
+        cta: 'Your rhythm',
+      },
+      {
+        id: 'work',
+        label: 'Find your next step',
+        hint: 'Start with the work assigned to you.',
+        done: state.issues.some(
+          (issue) => issue.assignee === state.user?.id && issue.status !== 'todo',
+        ),
+        action: 'go-work',
+        cta: 'Open sprint',
+      },
+    ];
+  }
   return [
     {
       id: 'project',

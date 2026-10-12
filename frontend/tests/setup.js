@@ -1,3 +1,5 @@
+import { afterEach, beforeEach, vi } from 'vitest';
+
 /**
  * Node 26 defines a globalThis.localStorage that is disabled without
  * --localstorage-file, and under vitest it shadows jsdom's, leaving
@@ -36,3 +38,31 @@ const storage = new MemoryStorage();
 for (const target of [globalThis, window]) {
   Object.defineProperty(target, 'localStorage', { value: storage, configurable: true });
 }
+
+// resetModules reimports the app, but does not undo its document/window listeners
+// or polling intervals. Isolate each mount: otherwise previous app instances
+// respond to later sync events and minute polls, repainting the same test DOM.
+const listeners = [];
+const intervals = [];
+const interval = globalThis.setInterval;
+const clearInterval = globalThis.clearInterval;
+beforeEach(() => {
+  for (const target of [document, window]) {
+    const add = target.addEventListener;
+    vi.spyOn(target, 'addEventListener').mockImplementation(function (...args) {
+      listeners.push([target, ...args]);
+      return Reflect.apply(add, this, args);
+    });
+  }
+  vi.spyOn(globalThis, 'setInterval').mockImplementation((...args) => {
+    const id = interval(...args);
+    intervals.push(id);
+    return id;
+  });
+});
+afterEach(() => {
+  for (const [target, type, listener, options] of listeners.splice(0)) {
+    target.removeEventListener(type, listener, options);
+  }
+  for (const id of intervals.splice(0)) clearInterval(id);
+});

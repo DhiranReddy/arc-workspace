@@ -4,6 +4,9 @@ import {
   allStories,
   historyFor,
   isLead,
+  isManager,
+  isOrgAdmin,
+  canReview,
   isOwner,
   memberStats,
   pendingInvites,
@@ -15,8 +18,18 @@ import {
 import { html, initials, localDay, markdown, plainText } from './format.js';
 import { setupPending, setupSteps } from './setup.js';
 import { reviewPlan } from './planning.js';
-import { SYMBOLS, TOPS } from './symbols.js';
+import { SYMBOLS } from './symbols.js';
 import { emailProfile, entryShell } from './entry.js';
+import { actionDashboard, impactDashboard, personalDashboard } from './workspace.js';
+import { businessDashboard } from './business.js';
+import { companyDashboard } from './company.js';
+import {
+  adminOrganizations,
+  organizationDashboard,
+  organizationFeed,
+  organizationCalendar,
+  organizationEventsOn,
+} from './organization.js';
 
 // Every export here returns an HTML string and touches nothing else.
 
@@ -172,6 +185,7 @@ const ALIASES = {
   calendar: 'calendar_month',
   team: 'groups',
   settings: 'tune',
+  organization: 'groups',
   plus: 'add',
   arrow: 'arrow_forward',
   external: 'north_east',
@@ -187,7 +201,7 @@ export const spark = (size = 13) =>
   `<svg class="spark" viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true"><path d="M10 1.5l2.1 5.6 5.6 2.1-5.6 2.1L10 17l-2.1-5.7-5.6-2.1 5.6-2.1z" fill="currentColor"/></svg>`;
 
 export const icon = (name, size = 18) =>
-  `<svg class="icon" viewBox="0 ${TOPS[ALIASES[name] || name] ?? -960} 960 960" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${SYMBOLS[ALIASES[name] || name] || ''}"/></svg>`;
+  `<svg class="icon" viewBox="0 -960 960 960" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${SYMBOLS[ALIASES[name] || name] || ''}"/></svg>`;
 
 /** A lighter outline glyph so the theme control matches the top-bar icons. */
 export const themeIcon = (dark) =>
@@ -305,10 +319,12 @@ export const assistantPanel = () => {
 
 /** The bell in the top bar, and its panel when open. */
 const bell = () => {
-  const { unread, items } = state.inbox;
+  const { items, unread: storyUnread } = state.inbox;
+  const unread = state.workspaceData?.actions?.unread ?? state.inbox.unread;
   const panel = state.inboxOpen
     ? `<section class="inbox-panel" id="inbox-panel" aria-label="Notifications">
-      <div class="inbox-head"><strong>Notifications</strong>${unread ? '<button type="button" class="link-quiet" id="inbox-read-all">Mark all read</button>' : ''}</div>
+      <div class="inbox-head"><strong>Story notifications</strong>${storyUnread ? '<button type="button" class="link-quiet" id="inbox-read-all">Mark stories read</button>' : ''}</div>
+      <button class="button wide" data-view="actions">Open action inbox${state.workspaceData?.actions?.unread ? ` · ${state.workspaceData.actions.unread} new` : ''}</button>
       ${
         items.length
           ? `<ul class="inbox-list">${items
@@ -369,6 +385,7 @@ const verifyBanner = () =>
  * entry here: [key, label, view, tab].
  */
 const NAV = [
+  ['Organization', [['organization', 'Organization Admin', 'organization']]],
   [
     'Menu',
     [
@@ -396,10 +413,49 @@ const NAV = [
       ['team', 'Members & Capacity', 'team'],
     ],
   ],
+  [
+    'Personal',
+    [
+      ['bell', 'Action inbox', 'actions'],
+      ['calendar', 'Time & expenses', 'operations'],
+      ['organization', 'Company hub', 'company'],
+      ['analytics', 'Arc Impact', 'impact'],
+      ['calendar', 'Your rhythm', 'personal'],
+    ],
+  ],
   ['General', [['settings', 'Settings', 'settings']]],
 ];
 
+const organizationMode = () => state.view === 'organization' && adminOrganizations().length;
+const navigation = () =>
+  organizationMode()
+    ? [
+        [
+          'Organization',
+          [
+            ['organization', 'Admin overview', 'organization'],
+            ['calendar', 'Time & expenses', 'operations'],
+            ['organization', 'Company hub', 'company'],
+          ],
+        ],
+        [
+          'Workspace',
+          [
+            ['overview', 'Work dashboard', 'overview'],
+            ['bell', 'Action inbox', 'actions'],
+            ['calendar', 'Your rhythm', 'personal'],
+          ],
+        ],
+        ['General', [['settings', 'Account settings', 'settings']]],
+      ]
+    : NAV;
+
+const orgShortcut = (target, name, symbol) =>
+  `<a class="side-link" href="#${target}">${icon(symbol, 20)}<span class="side-label">${name}</span></a>`;
+
 const navLink = ([key, label, view, tab]) => {
+  if (view === 'organization' && !adminOrganizations().length) return '';
+  if (state.project?.access_policy === 2 && key === 'plan' && !isLead()) return '';
   const here = state.view === view && (!tab || (state.memoryTab || 'journal') === tab);
   return `<button class="side-link${here ? ' active' : ''}" data-view="${view}"${tab ? ` data-memory-tab="${tab}"` : ''}${here ? ' aria-current="page"' : ''}>${icon(key, 20)}<span class="side-label">${label}</span>${
     key === 'journal' && unwrittenDays().length
@@ -409,11 +465,14 @@ const navLink = ([key, label, view, tab]) => {
 };
 
 const mobileNavLink = ([key, label, view, tab]) => {
+  if (view === 'organization' && !adminOrganizations().length) return '';
   const here = state.view === view && (!tab || (state.memoryTab || 'journal') === tab);
   return `<button class="mobile-nav-link${here ? ' active' : ''}" data-view="${view}"${tab ? ` data-memory-tab="${tab}"` : ''}${here ? ' aria-current="page"' : ''}>${icon(key, 20)}<span>${label}</span>${key === 'journal' && unwrittenDays().length ? '<i class="nav-dot" aria-label="Journal update needed"></i>' : ''}</button>`;
 };
 
 const mobileNavigation = (sprint) => {
+  if (organizationMode())
+    return `<nav class="mobile-tabbar" aria-label="Organization navigation">${mobileNavLink(['organization', 'Admin', 'organization'])}<a class="mobile-nav-link" href="#org-directory">${icon('team', 20)}<span>People</span></a><a class="mobile-nav-link" href="#org-events">${icon('calendar', 20)}<span>Events</span></a>${mobileNavLink(['overview', 'Work', 'overview'])}${mobileNavLink(['settings', 'Account', 'settings'])}</nav>`;
   const primary = [
     ['overview', 'Home', 'overview'],
     ['work', 'Sprint', 'work'],
@@ -435,6 +494,7 @@ const mobileNavigation = (sprint) => {
     ),
   );
   return `<nav class="mobile-tabbar" aria-label="Primary navigation">${primary.map(mobileNavLink).join('')}<details class="mobile-more"><summary class="mobile-nav-link${moreActive ? ' active' : ''}">${icon('more_horiz', 20)}<span>More</span></summary><div class="mobile-more-sheet"><div class="mobile-more-head"><div><b>${html(state.project?.name || 'Set up project')}</b><small>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No active sprint'}</small></div><span>All pages</span></div>${more
+    .filter(([section]) => section !== 'Organization' || adminOrganizations().length)
     .map(
       ([section, links]) =>
         `<section><p>${section}</p><div>${links.map(mobileNavLink).join('')}</div></section>`,
@@ -467,25 +527,32 @@ const shortAccountName = () => state.user?.name?.trim().split(/\s+/)[0] || 'Acco
 
 /** Your role on this project, as the top bar shows it under your name. */
 const roleName = () =>
-  state.project?.owner_id === state.user?.id
-    ? 'Project owner'
-    : state.members.find((member) => member.id === state.user?.id)?.role === 'Lead'
-      ? 'Lead'
-      : 'Team member';
+  state.project?.access_policy === 2
+    ? [isOrgAdmin() ? 'Org admin' : '', isManager() ? 'Manager' : '', isLead() ? 'Team lead' : '']
+        .filter(Boolean)
+        .join(' · ') || 'Team member'
+    : state.project?.owner_id === state.user?.id
+      ? 'Project owner'
+      : state.members.find((member) => member.id === state.user?.id)?.role === 'Lead'
+        ? 'Lead'
+        : 'Team member';
 
 export const appTemplate = () => {
   const sprint = state.sprints.length ? activeSprint() : null;
   const dark = document.documentElement.dataset.theme === 'dark';
-  return `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><div class="offline-banner" role="status">${icon('bolt', 16)}<span><b>You’re offline.</b> Your workspace is still here; changes will need a connection.</span></div><aside class="sidebar"><a class="brand" href="#">${logo()}<span class="brand-name">Arc<small>Work intelligence</small></span></a><button class="project-select" id="project-switch" aria-label="Switch project"><i class="project-glyph">${projectMark(20)}</i><span class="project-name"><b>${html(state.project?.name || 'Set up project')}</b><small><i class="dot"></i>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No sprint yet'}</small></span>${icon('unfold_more', 20)}</button><nav class="side-nav" aria-label="Pages">${NAV.map(
-    ([section, links]) =>
-      `<p class="side-section">${section}</p>${links.map(navLink).join('')}${
-        section === 'General'
-          ? `<button class="side-link" id="side-logout">${icon('logout', 20)}<span class="side-label">Sign out</span></button>`
-          : ''
-      }`,
-  ).join(
-    '',
-  )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" aria-label="Account menu for ${html(state.user.name)}" title="${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
+  return `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><div class="offline-banner" role="status">${icon('bolt', 16)}<span><b>You’re offline.</b> Your workspace is still here; changes will need a connection.</span></div><aside class="sidebar"><a class="brand" href="#">${logo()}<span class="brand-name">Arc<small>Work intelligence</small></span></a><button class="project-select" id="project-switch" aria-label="Switch project"><i class="project-glyph">${projectMark(20)}</i><span class="project-name"><b>${html(state.project?.name || 'Set up project')}</b><small><i class="dot"></i>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No sprint yet'}</small></span>${icon('unfold_more', 20)}</button><nav class="side-nav" aria-label="Pages">${navigation()
+    .filter(([section]) => section !== 'Organization' || adminOrganizations().length)
+    .map(
+      ([section, links]) =>
+        `<p class="side-section">${section}</p>${links.map(navLink).join('')}${organizationMode() && section === 'Organization' ? orgShortcut('org-directory', 'People directory', 'team') + orgShortcut('org-updates', 'Announcements', 'standup') + orgShortcut('org-events', 'Events & invitations', 'calendar') : ''}${
+          section === 'General'
+            ? `<button class="side-link" id="side-logout">${icon('logout', 20)}<span class="side-label">Sign out</span></button>`
+            : ''
+        }`,
+    )
+    .join(
+      '',
+    )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" aria-label="Account menu for ${html(state.user.name)}" title="${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
 };
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
@@ -645,7 +712,7 @@ const statCards = (sprint) => {
           title: 'Sprint health',
           value: chance.probability,
           unit: '%',
-          note: `<em class="verified" title="${html(chanceWhy)}">${icon('verified', 16)}Monte Carlo: likely on time</em>`,
+          note: `<em class="verified" title="${html(chanceWhy)}">${icon('science', 16)}Monte Carlo: on-time chance</em>`,
           view: 'analytics',
         })
       : statCard({
@@ -836,13 +903,60 @@ const personalFocusCard = () => {
   return `<section class="card personal-focus"><div class="card-head"><div><h2>My work today</h2><p>Your active story, next step, and anything needing attention</p></div><span class="tag mint">${mine.length} open</span></div><div class="focus-stories">${row(active, 'In progress')}${row(next, 'Up next')}${!active && !next ? '<p class="focus-clear">Nothing assigned right now. Check the backlog or ask your lead what is next.</p>' : ''}</div><div class="focus-signals"><button type="button" data-view="work"><b>${blocked.length}</b><span>blocked</span></button><button type="button" data-view="memory" data-memory-tab="journal"><b>${missing.length}</b><span>journal gaps</span></button><button type="button" data-view="work"><b>${mine.reduce((sum, issue) => sum + Number(issue.points || 0), 0)}</b><span>points open</span></button></div></section>`;
 };
 
+/** A rules-based focus brief: real work, not invented AI productivity scores. */
+const sprintFocus = (sprint) => {
+  const stories = state.issues.filter(
+    (issue) => issue.sprintId === sprint.id && !issue.splitInto?.length,
+  );
+  const unfinished = stories.filter((issue) => issue.status !== 'done');
+  const blocked = (issue) =>
+    (issue.blockedBy || []).some(
+      (id) => allStories().find((other) => other.id === id)?.status !== 'done',
+    );
+  const attention = unfinished.filter((issue) => issue.risk || blocked(issue));
+  const mine = unfinished.filter((issue) => issue.assignee === state.user?.id);
+  const focus = sprint.closed_at
+    ? null
+    : mine.find((issue) => issue.status === 'in_progress' && !blocked(issue)) ||
+      mine.find((issue) => !blocked(issue)) ||
+      mine[0];
+  const day = new Date(`${projectDay()}T12:00:00`).toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+  const headline = sprint.closed_at
+    ? 'A chapter, completed.'
+    : attention.length
+      ? 'A little clarity. More momentum.'
+      : 'Make room for your best work.';
+  const description = sprint.closed_at
+    ? 'Take the lessons forward. Your delivered work and its history stay right here.'
+    : attention.length
+      ? `${attention.length} ${attention.length === 1 ? 'story needs' : 'stories need'} a closer look. Unblock the next step, then keep moving.`
+      : unfinished.length
+        ? `${unfinished.length} ${unfinished.length === 1 ? 'story is' : 'stories are'} still in play. One clear next step makes all the difference.`
+        : 'A clear board. Shape the next piece of work with your team.';
+  return `<section class="sprint-focus" aria-label="Sprint focus">
+    <div class="focus-editorial"><p class="focus-date"><span class="focus-status-dot" aria-hidden="true"></span>${html(day)}<span>${state.syncError || !state.hydrated ? 'Saved snapshot' : 'Workspace brief'}</span></p><h2>${headline}</h2><p class="focus-description">${description}</p>
+    <button class="focus-board-link" type="button" ${sprint.closed_at ? 'data-view="sprints"' : 'data-focus-board'}>${sprint.closed_at ? 'Review this sprint' : 'Open the sprint'}${icon('arrow_forward', 18)}</button></div>
+    <div class="focus-next"><div class="focus-next-head"><span>${icon('adjust', 16)}${focus ? 'Your next move' : 'In perspective'}</span><span>${sprint.closed_at ? 'Closed' : 'This sprint'}</span></div>
+      ${focus ? `<button class="focus-next-story" data-focus-story="${html(focus.id)}"><span>${html(state.project?.key || 'ARC')}${focus.number ? `–${focus.number}` : ''} · ${blocked(focus) ? 'Blocked' : focus.status === 'in_progress' ? 'In progress' : 'Ready to start'}</span><b>${html(focus.title)}</b><small>Open story${icon('north_east', 16)}</small></button>` : `<div class="focus-next-empty"><b>${sprint.closed_at ? 'Carry the learning forward.' : 'Good work starts with a clear plan.'}</b><p>${sprint.closed_at ? 'The sprint is closed; its record is preserved.' : 'Open the sprint to see the team’s work, or plan what comes next.'}</p></div>`}
+      <div class="focus-next-foot"><span><b>${unfinished.length}</b> remaining</span><span><b>${attention.length}</b> need attention</span></div>
+    </div><svg class="focus-orbits" viewBox="0 0 300 300" fill="none" aria-hidden="true"><circle cx="150" cy="150" r="130"/><circle cx="150" cy="150" r="100"/><circle cx="150" cy="150" r="70"/><path d="M20 150a130 130 0 0 1 130-130"/><circle class="orbit-dot" cx="150" cy="20" r="6"/></svg>
+  </section>`;
+};
+
 export const overview = () => {
   const sprint = activeSprint();
-  const action = sprint.closed_at
-    ? `<button class="button dark" id="new-sprint">${icon('add', 18)}Create next sprint</button>`
-    : state.sprints.length
-      ? `<button class="button" id="new-issue">${icon('add', 18)}Add story</button><button class="button dark" data-view="plan">${icon('auto_awesome', 18)}Plan sprint</button>`
-      : `<button class="button dark" id="new-sprint">${icon('add', 18)}Create first sprint</button>`;
+  const action =
+    state.project?.access_policy === 2 && !isLead()
+      ? ''
+      : sprint.closed_at
+        ? `<button class="button dark" id="new-sprint">${icon('add', 18)}Create next sprint</button>`
+        : state.sprints.length
+          ? `<button class="button" id="new-issue">${icon('add', 18)}Add story</button><button class="button dark" data-view="plan">${icon('auto_awesome', 18)}Plan sprint</button>`
+          : `<button class="button dark" id="new-sprint">${icon('add', 18)}Create first sprint</button>`;
   const running = sprint.start && !sprint.closed_at;
   if (!state.sprints.length)
     return `${head(
@@ -851,7 +965,7 @@ export const overview = () => {
       'Bring in the team, shape the backlog, and start with a plan everyone can trust.',
       action,
       { eyebrow: 'Getting started' },
-    )}${updatePanel()}${digestPanel()}${onboarding()}<section class="card launch-card"><i class="tile mint">${icon('rocket_launch', 24)}</i><div><h2>Start with the sprint goal</h2><p>Create a sprint, add the work that supports its goal, then let capacity and leave shape the plan.</p></div><ol><li><b>1</b><span><strong>Create the sprint</strong><small>Set the dates, goal, and commitment.</small></span></li><li><b>2</b><span><strong>Add stories</strong><small>Capture the work before assigning it.</small></span></li><li><b>3</b><span><strong>Plan with capacity</strong><small>Balance work against the team’s real availability.</small></span></li></ol></section>`;
+    )}${organizationFeed()}${updatePanel()}${digestPanel()}${onboarding()}<section class="card launch-card"><i class="tile mint">${icon('rocket_launch', 24)}</i><div><h2>Start with the sprint goal</h2><p>Create a sprint, add the work that supports its goal, then let capacity and leave shape the plan.</p></div><ol><li><b>1</b><span><strong>Create the sprint</strong><small>Set the dates, goal, and commitment.</small></span></li><li><b>2</b><span><strong>Add stories</strong><small>Capture the work before assigning it.</small></span></li><li><b>3</b><span><strong>Plan with capacity</strong><small>Balance work against the team’s real availability.</small></span></li></ol></section>`;
   // The sprint's figures and the dashboard first, as the day starts.
   return `${head(
     sprint.start ? `${html(sprint.name)} Overview` : 'Dashboard',
@@ -861,7 +975,7 @@ export const overview = () => {
       : sprintRange(sprint),
     action,
     { tag: running ? 'Active run' : '' },
-  )}${updatePanel()}${digestPanel()}${onboarding()}${statCards(sprint)}<div class="dash-grid">
+  )}${organizationFeed()}${updatePanel()}${digestPanel()}${onboarding()}${sprintFocus(sprint)}${statCards(sprint)}<div class="dash-grid">
     <div class="stack">
       <section class="card days-card"><div class="card-head"><div><h2>Sprint velocity &amp; daily burn</h2><p>Points finished each day against the pace needed</p></div><p class="legend"><span><i class="done"></i>Burned (${sprintPoints('done')} pts)</span><span><i class="todo"></i>Remaining (${sprintPoints('todo') + sprintPoints('in_progress')} pts)</span></p></div>${sprintDays(sprint)}</section>
       ${epicCard()}
@@ -875,37 +989,6 @@ export const overview = () => {
     </div>
   </div>`;
 };
-export const activityPanel = () =>
-  `<section class="activity-section"><div class="section-title"><h2>Recent activity</h2><span class="subhead">Last 30 workspace events</span></div><div class="activity-list">${
-    state.activities
-      .slice(0, 6)
-      .map(
-        (activity) =>
-          `<div class="activity-item"><i class="activity-dot ${activity.tone}"></i><span>${html(activity.message)}</span><time>${
-            localDay(new Date(activity.at)) === localDay()
-              ? new Date(activity.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-              : new Date(activity.at).toLocaleDateString([], { day: 'numeric', month: 'short' })
-          }</time></div>`,
-      )
-      .join('') || '<p class="subhead">Your team activity will appear here.</p>'
-  }</div></section>`;
-export const teamPanel = () =>
-  `<section><div class="section-title"><h2>Team capacity</h2><a href="#" data-view="team">View team →</a></div><div class="members">${state.members
-    .map((member) => {
-      const m = memberStats(member);
-      // Hours and utilisation beside the bar: a bar alone says "some" and
-      // leaves the reader to guess what it is a share of.
-      return `<div class="member"><div class="person"><i class="avatar">${initials(m.name)}</i>${html(m.name)}</div><small>${html(m.focus)}</small><div class="meter${m.utilization > 100 ? ' over' : ''}"><i style="width:${Math.min(100, m.utilization)}%"></i></div><span class="member-load">${Math.round(m.hours)}h<small> of ${Math.round(m.available)}h</small></span><span>${m.points} pts</span></div>`;
-    })
-    .join('')}</div></section>`;
-export const sprintPanel = () =>
-  `<section style="margin-top:38px"><div class="section-title"><h2>Recent sprints</h2><a href="#" data-view="sprints">See all →</a></div><div class="sprint-list">${state.sprints
-    .slice(0, 2)
-    .map(
-      (sprint) =>
-        `<div class="sprint-row"><strong>${html(sprint.name)}${sprint.goal ? ` · ${html(sprint.goal)}` : ''}</strong><span>${sprint.start.slice(5)} — ${sprint.end.slice(5)}</span><span>${historyFor(sprint.id).delivered_points} / ${sprint.commitment} pts</span><b class="pill">${sprint.status}</b></div>`,
-    )
-    .join('')}</div></section>`;
 /** Committed against delivered, per sprint, as paired capsules: the chart a lead is asked about. */
 const velocityChart = (rows) => {
   if (rows.length < 1) {
@@ -1242,7 +1325,8 @@ const calendarApps = () => {
   </section>`;
 };
 
-export const calendar = () => {
+export const calendar = () => workCalendar() + organizationCalendar();
+const workCalendar = () => {
   const cursor = new Date(`${state.month}-01T12:00:00`);
   const year = cursor.getFullYear();
   const monthIndex = cursor.getMonth();
@@ -1273,6 +1357,7 @@ export const calendar = () => {
     const weekend = weekday === 0 || weekday === 6;
     const inSprint = sprint.start && date >= sprint.start && date <= sprint.end;
     const away = leaveOn(date);
+    const orgEvents = organizationEventsOn(date);
     const chips = away
       .slice(0, 2)
       .map((leave) => {
@@ -1299,7 +1384,15 @@ export const calendar = () => {
       .join(' ');
     return `<button class="${classes}" data-book-leave="${date}" aria-label="Book leave on ${date}">
         <span class="cal-top"><span class="cal-day">${day}</span>${marks}${date === today ? '<i class="dot mint"></i>' : ''}</span>
-        <span class="cal-chips">${chips}${away.length > 2 ? `<span class="cal-away more">+${away.length - 2}</span>` : ''}</span>
+        <span class="cal-chips">${chips}${away.length > 2 ? `<span class="cal-away more">+${away.length - 2}</span>` : ''}${orgEvents
+          .slice(0, 2)
+          .map(
+            (event) =>
+              `<span class="cal-away team" title="${html(event.title)}"><b>${html(event.title)}</b></span>`,
+          )
+          .join(
+            '',
+          )}${orgEvents.length > 2 ? `<span class="cal-away more">+${orgEvents.length - 2} events</span>` : ''}</span>
       </button>`;
   };
   // Whole weeks, Monday to Sunday, around the range.
@@ -1354,7 +1447,7 @@ export const calendar = () => {
       const inThisSprint =
         sprint.start && leave.start_date <= sprint.end && leave.end_date >= sprint.start;
       return `<div class="leave-row">
-        <div class="leave-who">${leave.member_id ? face(byMember.get(leave.member_id), '', name) : '<i class="avatar">All</i>'}<div><b>${html(name)}</b><small>${html(span)}</small></div><button class="icon-button" data-remove-leave="${leave.id}" aria-label="Remove this leave">${icon('close', 18)}</button></div>
+        <div class="leave-who">${leave.member_id ? face(byMember.get(leave.member_id), '', name) : '<i class="avatar">All</i>'}<div><b>${html(name)}</b><small>${html(span)}</small></div>${(leave.source || 'project') === 'project' && (state.project?.access_policy === 2 ? isOrgAdmin() : isLead()) ? `<button class="icon-button" data-remove-leave="${leave.id}" aria-label="Remove this leave">${icon('close', 18)}</button>` : `<small>${leave.source === 'organization' ? 'Managed by organization' : leave.source === 'availability' ? 'Managed in another workspace' : 'Managed by your lead'}</small>`}</div>
         <p class="leave-foot"><span class="tag ${inThisSprint ? 'watch' : 'mint'}"><i class="dot"></i>${inThisSprint ? `In ${html(sprint.name)}: planner counts it` : 'Booked'}</span><span class="reason">${html(leave.reason || 'Leave')}</span></p>
       </div>`;
     })
@@ -1384,7 +1477,13 @@ export const calendar = () => {
       }
     }
   }
-  const netHours = Math.round(fullHours - lostHours);
+  const netHours = state.summary
+    ? Math.round(
+        state.summary.members
+          .filter((m) => !m.former)
+          .reduce((sum, m) => sum + m.available_hours, 0),
+      )
+    : Math.round(fullHours - lostHours);
   const netShare = fullHours ? Math.round((netHours / fullHours) * 100) : 0;
   const soon = localDay(new Date(Date.now() + 14 * 86400000));
   const soonDays = upcomingLeave
@@ -1499,6 +1598,59 @@ export const calendar = () => {
   </div>`;
 };
 
+const accessEditor = (member) => {
+  if (!isOrgAdmin() || state.project?.access_policy !== 2) return '';
+  const project = state.project;
+  return `<details class="team-edit" id="access-details-${html(member.id)}"><summary>${icon('lock', 16)}Roles &amp; reporting</summary><form class="team-fields" data-member-access="${html(member.id)}">
+    <label class="check"><input id="access-lead-${html(member.id)}" name="lead" type="checkbox" ${member.id === project.owner_id || project.lead_ids?.includes(member.id) ? 'checked' : ''} ${member.id === project.owner_id ? 'disabled' : ''} />Team lead · delivery and planning</label>
+    <label class="check"><input id="access-manager-${html(member.id)}" name="manager" type="checkbox" ${project.manager_ids?.includes(member.id) ? 'checked' : ''} />Manager · assigned direct reports</label>
+    <label class="field wide"><span>Reports to</span><select id="access-reports-${html(member.id)}" name="reports_to"><option value="">No manager assigned</option>${state.members
+      .filter((person) => person.id !== member.id && project.manager_ids?.includes(person.id))
+      .map(
+        (person) =>
+          `<option value="${html(person.id)}" ${project.reporting_lines?.[member.id] === person.id ? 'selected' : ''}>${html(person.name)}</option>`,
+      )
+      .join('')}</select></label>
+    <p class="muted-note">Every teammate remains a member. Delivery leadership does not grant access to private people reviews.</p><button class="button dark small" type="submit">Save access</button></form>
+    ${project.organization_id ? `<label class="check"><input type="checkbox" data-org-admin="${html(member.id)}" ${state.access?.org_admin_ids?.includes(member.id) ? 'checked' : ''} ${member.id === project.owner_id ? 'disabled' : ''} />Organization admin · access and holiday policies</label>` : ''}</details>`;
+};
+
+const peopleInbox = () => {
+  if (state.project?.access_policy !== 2) return '';
+  const requests = state.leaveRequests.filter((request) => request.status === 'pending');
+  const settled = state.leaveRequests
+    .filter((request) => request.status !== 'pending')
+    .slice(-5)
+    .reverse()
+    .map(
+      (request) =>
+        `<p class="muted-note">${html(state.members.find((member) => member.id === request.member_id)?.name || 'Teammate')} · ${html(request.start_date)} · ${html(request.status)} ${request.status === 'approved' && request.member_id === state.user?.id ? `<button class="link-quiet" data-cancel-leave="${html(request.id)}">Cancel approved leave</button>` : ''}</p>`,
+    )
+    .join('');
+  return `<section class="card people-inbox"><div class="card-head"><div><h2>People &amp; follow-through</h2><p>Private requests and recognition, with clear ownership.</p></div></div>
+    <div class="people-inbox-grid"><div><h3>Leave requests</h3>${requests.length ? requests.map((request) => `<div class="people-inbox-row"><div><b>${html(state.members.find((member) => member.id === request.member_id)?.name || 'Teammate')}</b><p>${html(request.start_date)}–${html(request.end_date)}${request.half_day ? ' · Half day' : ''}</p><small>${html(request.reason)}</small></div><div class="people-inbox-actions">${request.member_id === state.user?.id ? `<span class="tag">Awaiting manager</span><button class="button small" data-cancel-leave="${html(request.id)}">Cancel request</button>` : `<button class="button dark small" data-leave-decision="approve" data-request="${html(request.id)}">Approve</button><button class="button small" data-leave-decision="decline" data-request="${html(request.id)}">Decline</button>`}</div></div>`).join('') : '<p class="muted-note">No pending requests.</p>'}</div>
+    <div><h3>Recognition</h3>${
+      state.recognitions.length
+        ? state.recognitions
+            .slice(0, 8)
+            .map(
+              (item) =>
+                `<div class="people-inbox-row"><div><b>${html(state.members.find((member) => member.id === item.member_id)?.name || 'Teammate')} · ${html(item.kind)}</b><p>${html(item.message)}</p><small>From ${html(state.members.find((member) => member.id === item.author_id)?.name || 'A team lead')} · ${item.shared ? 'Shared with the team' : 'Private to sender and recipient'}</small></div>${!item.shared && item.member_id === state.user?.id ? `<button class="button small" data-share-recognition="${html(item.id)}">Share with team</button>` : ''}</div>`,
+            )
+            .join('')
+        : '<p class="muted-note">Meaningful appreciation appears here. Recipients choose whether to share it.</p>'
+    }</div></div>${settled}${
+      isOrgAdmin() && state.access?.organization_owner_id === state.user?.id
+        ? `<details class="team-edit" id="organization-transfer"><summary>Organization ownership</summary><label>Hand the organization to<select id="organization-transfer-to">${state.members
+            .filter((member) => member.id !== state.user.id)
+            .map((member) => `<option value="${html(member.id)}">${html(member.name)}</option>`)
+            .join(
+              '',
+            )}</select></label><p class="muted-note">Separate from project ownership. You remain an admin; people-management relationships do not change.</p><button class="button" id="transfer-organization" ${state.members.length < 2 ? 'disabled' : ''}>Transfer organization</button></details>`
+        : ''
+    }</section>`;
+};
+
 export const team = () => {
   const today = projectDay();
   const sprint = activeSprint();
@@ -1543,7 +1695,7 @@ export const team = () => {
             : ['', 'Healthy'];
       return `<article class="card team-row" data-member="${member.id}">
         <div class="standup-who">${face(member, 'large')}<div><p><strong>${html(member.name)}</strong>${
-          isOwner() && member.id !== state.project.owner_id
+          state.project?.access_policy !== 2 && isOwner() && member.id !== state.project.owner_id
             ? `<select class="role-select" data-role-member="${member.id}" aria-label="Role for ${html(member.name)}"><option value="member"${member.role === 'Lead' ? '' : ' selected'}>Member</option><option value="lead"${member.role === 'Lead' ? ' selected' : ''}>Lead</option></select>`
             : `<span class="tag mint">${html(member.role)}</span>`
         }</p><small>${[member.title, member.skills].filter(Boolean).map(html).join(' • ') || 'No title or skills yet'}</small></div><p class="points-cap"><b>${mine}</b><small>points committed</small></p></div>
@@ -1553,11 +1705,14 @@ export const team = () => {
             : `<p>${icon('check_circle', 16)}<b>Nothing in hand</b><span class="tag">Free for work</span></p>`
         }</div>
         <div class="capacity-load"><p><span>Capacity load</span><b class="${tone}">${use}% (${word})</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span></div>
+        ${m.meetings || m.focus ? `<p class="muted-note">${m.meetings}h meetings · ${m.focus}h protected focus · deducted after leave, without overlap</p>` : ''}
         <div class="team-foot"><span>${icon('calendar_today', 16)}${Math.round(m.hours)}h of ${Math.round(m.available)}h · ${html(away(member))}</span>${
           isOwner() && member.id !== state.project.owner_id
             ? `<button class="link-danger" data-remove-member="${member.id}">Remove</button>`
             : ''
         }</div>
+        ${accessEditor(member)}
+        ${isLead() && member.id !== state.user?.id && state.project?.access_policy === 2 ? `<button class="button small" type="button" data-appreciate="${html(member.id)}">${icon('handshake', 16)}Appreciate</button>` : ''}
         <details class="team-edit"><summary>${icon('tune', 16)}Hours, skills and GitHub</summary>
           <div class="team-fields">
             <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
@@ -1630,6 +1785,8 @@ export const team = () => {
       eyebrow: `${state.sprints.length ? `${html(sprint.name)} cadence · ` : ''}${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}`,
     },
   )}
+    ${peopleInbox()}
+    ${isOrgAdmin() && state.project?.access_policy !== 2 ? '<section class="card"><h2>Separate delivery from people management</h2><p>Enable scoped roles, then explicitly assign managers and reporting relationships. Existing leads will no longer have automatic access to private reviews.</p><button class="button dark" id="enable-scoped-access">Enable scoped access</button></section>' : ''}
     <div class="stat-cards">${[
       statCard({
         title: 'Team capacity utilization',
@@ -1669,7 +1826,7 @@ export const team = () => {
     ${invited}
     <section class="card">
       <div class="card-head"><div><h2>Upcoming leave &amp; availability matrix</h2><p>The next two working weeks, with leave taken out</p></div><p class="legend"><span><i class="done"></i>Working</span><span><i class="risk"></i>Leave</span><span><i class="todo"></i>Team day off</span></p></div>
-      <div class="table-scroll"><table class="matrix">
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Team availability by day"><table class="matrix">
         <thead><tr><th scope="col">Person</th>${sprintCols ? `<th colspan="${sprintCols}" class="now">${html(sprint.name)} (current)</th>` : ''}${days.length - sprintCols ? `<th colspan="${days.length - sprintCols}" class="next">Lookahead</th>` : ''}</tr><tr><th></th>${days.map((date) => `<th class="${sprint.start && date <= sprint.end ? 'now' : 'next'}">${new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' })}<small>${Number(date.slice(8))}</small></th>`).join('')}</tr></thead>
         <tbody>${matrix}</tbody>
       </table></div>
@@ -1953,15 +2110,6 @@ export const filtered = (issue) =>
 const epicChip = (epic) =>
   `<span class="epic-chip" style="--hue:${(state.epics.indexOf(epic) * 67) % 360}">${html(epic.name)}</span>`;
 
-const tags = (issue) => {
-  const epic = state.epics.find((item) => item.id === issue.epicId);
-  const chips = [
-    epic ? epicChip(epic) : '',
-    ...(issue.labels || []).map((label) => `<span class="label-chip">${html(label)}</span>`),
-  ].join('');
-  return chips ? `<div class="issue-tags">${chips}</div>` : '';
-};
-
 const storyClosed = (issue) =>
   Boolean(
     issue.splitInto?.length ||
@@ -2143,6 +2291,7 @@ export const work = () => {
       </div>
     </div>
     <div class="board-tools">
+      <div class="board-lens" role="group" aria-label="Work scope"><button type="button" id="board-lens-all" data-board-lens="all" aria-pressed="${state.issueAssignee === 'all'}">Team work</button><button type="button" id="board-lens-me" data-board-lens="me" aria-pressed="${state.issueAssignee === state.user?.id}">${icon('person', 16)}My work</button></div>
       <label class="search-pill">${icon('search', 18)}<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Find work by title or description…" aria-label="Find work" /></label>
       ${
         labels.length
@@ -2154,7 +2303,8 @@ export const work = () => {
               .join('')}</select></label>`
           : ''
       }
-      <span class="tools-count">${visible.length} of ${inSprint.length} issues</span>
+      ${state.issueQuery || state.issueEpic !== 'all' || state.issueLabel !== 'all' || state.issueAssignee !== 'all' ? '<button class="board-reset" type="button" data-clear-filters>Reset filters</button>' : ''}
+      <span class="tools-count" role="status">${visible.length} of ${inSprint.length} issues</span>
       ${isLead() && !state.columnsDraft ? `<button type="button" class="button small" id="edit-columns">${icon('view_kanban', 16)}Edit columns</button>` : ''}
     </div>
     ${columnEditor()}
@@ -2496,6 +2646,12 @@ export const viewTemplate = () =>
       calendar,
       team,
       settings,
+      organization: organizationDashboard,
+      operations: businessDashboard,
+      company: companyDashboard,
+      actions: actionDashboard,
+      impact: impactDashboard,
+      personal: personalDashboard,
     })[state.view] || overview
   )();
 
@@ -2684,6 +2840,8 @@ export const insightPanel = () => {
  * they show the capacity each person actually has once their leave is removed.
  */
 export const plan = () => {
+  if (state.project?.access_policy === 2 && !isLead())
+    return `${head('Plan Sprint', 'Sprint planning', 'Your team lead manages sprint planning and assignments.')}<section class="card"><h2>Focus on your work</h2><button class="button" data-view="work">Open the sprint board</button></section>`;
   const sprint = planningSprint();
   const proposal = state.plan?.sprint_id === sprint.id ? reviewPlan(state.plan) : null;
   if (proposal && !proposal.revision)
@@ -3781,19 +3939,29 @@ const teamReview = (review) => {
  * A lead can open anyone's; everyone else only their own.
  */
 const reviews = (tabs) => {
-  const lead = isLead();
+  const lead = isManager();
+  const scoped = state.project?.access_policy === 2;
   const groups = periodOptions();
   // The quarter so far, not the next one listed above it.
   const period = state.reviewPeriod || groups[0][1][1][0];
-  const member = state.reviewMember || state.user?.id;
+  const selected = state.reviewMember || state.user?.id;
+  const member = (selected === 'team' && lead) || canReview(selected) ? selected : state.user?.id;
   const review = state.review;
+  if (
+    review &&
+    (review.member_id
+      ? !canReview(review.member_id)
+      : !lead || review.people?.some((person) => !canReview(person.member_id)))
+  )
+    return `${tabs}<section class="card"><h2>This review is no longer available</h2><p>Your role or reporting relationship changed. Choose your own review or an assigned direct report.</p></section>`;
   const controls = `${
     lead
-      ? `<div class="segmented small" role="group" aria-label="Whose review"><button type="button" data-review-mode="team" class="${member === 'team' ? 'active' : ''}">Team review (lead view)</button><button type="button" data-review-mode="person" class="${member === 'team' ? '' : 'active'}">Individual 1-on-1</button></div>`
+      ? `<div class="segmented small" role="group" aria-label="Whose review"><button type="button" data-review-mode="team" class="${member === 'team' ? 'active' : ''}">${scoped ? 'My direct reports' : 'Team review (lead view)'}</button><button type="button" data-review-mode="person" class="${member === 'team' ? '' : 'active'}">Individual 1-on-1</button></div>`
       : ''
   }${
     lead
       ? `<label class="filter-pill">${icon('person_search', 18)}<span class="sr-only">Person</span><select id="review-member" aria-label="Person"><option value="team"${member === 'team' ? ' selected' : ''}>Whole team</option>${state.members
+          .filter((person) => canReview(person.id))
           .map(
             (person) =>
               `<option value="${person.id}"${person.id === member ? ' selected' : ''}>${html(person.name)}</option>`,
@@ -3819,7 +3987,7 @@ const reviews = (tabs) => {
     'Reviews',
     lead
       ? 'A quarter, half or year of anyone’s work, for a one-to-one: written from their journal, the stories they finished, their hours and their leave.'
-      : 'A quarter, half or year of your work, for your one-to-one. Only you and the project lead can open it.',
+      : 'A quarter, half or year of your work, for your one-to-one. Only you and your assigned manager can open it.',
     controls,
     { eyebrow: 'Engineering leadership · Work journal synthesis', className: 'reviews-head' },
   );
@@ -3876,23 +4044,23 @@ const reviews = (tabs) => {
   }
   if (review.people) return `${intro}${tabs}${teamReview(review)}`;
   const saved = state.savedReviews.find((item) => item.period === review.period);
-  const leadWrites = isLead() && !me;
+  const leadWrites = isManager() && canReview(review.member_id) && !me;
   const notes = saved
     ? `<section class="card review-notes">
-      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('lock', 20)}</i><div><h2>Private lead &amp; member notes</h2><p>Saved ${html(new Date(saved.saved_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))} for the one-to-one</p></div></div></div>
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('lock', 20)}</i><div><h2>Manager feedback &amp; self-review</h2><p>Saved ${html(new Date(saved.saved_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))} for the one-to-one</p></div></div></div>
       <div class="note-fields">
         <div><h3>Self-review</h3>${
           me
             ? `<textarea id="self-review" rows="4" maxlength="4000" placeholder="How the period went for you, in your words.">${html(saved.self_review)}</textarea>`
             : `<p>${html(saved.self_review) || '<span class="muted-note">Not written yet.</span>'}</p>`
         }</div>
-        <div><h3>Lead’s comment</h3>${
+        <div><h3>${scoped && leadWrites ? 'Private manager draft' : 'Manager feedback'}</h3>${
           leadWrites
-            ? `<textarea id="lead-comment" rows="4" maxlength="4000" placeholder="What you want to say about this period.">${html(saved.lead_comment)}</textarea>`
+            ? `<textarea id="lead-comment" rows="4" maxlength="4000" placeholder="${scoped ? 'Only you can see this draft until you publish it.' : 'What you want to say about this period.'}">${html(scoped ? saved.manager_draft || '' : saved.lead_comment)}</textarea>${scoped && saved.lead_comment ? `<p>Published feedback: ${html(saved.lead_comment)}</p>` : ''}`
             : `<p>${html(saved.lead_comment) || '<span class="muted-note">Not written yet.</span>'}</p>`
         }</div>
       </div>
-      ${me || leadWrites ? `<div class="brief-actions"><button class="button dark" id="save-review-notes">${icon('save', 16)}Save notes</button></div>` : ''}
+      ${me || leadWrites ? `<div class="brief-actions"><button class="button dark" id="save-review-notes">${icon('save', 16)}${scoped && leadWrites ? 'Save private draft' : 'Save notes'}</button>${scoped && leadWrites && saved.manager_draft ? '<button class="button" id="publish-feedback">Publish to member</button>' : ''}</div>` : ''}
     </section>`
     : '';
 
