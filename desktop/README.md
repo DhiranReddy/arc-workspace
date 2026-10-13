@@ -1,13 +1,92 @@
 # The desktop app
 
-A native window onto your team's AI Auto Scrum server, for macOS and Windows.
-It holds no data and runs no server of its own: it asks once for the address
-your team uses in a browser, remembers it, and opens the workspace there. A
+A native window onto your team's Arc server, for macOS and Windows.
+It holds no data and runs no server of its own. First-time setup starts with
+email and checks a configured, saved or local Arc workspace. It remembers
+the verified address and opens that workspace on later launches. A
 team tool kept on one computer would cut its owner off from the team.
+
+The browser and the macOS/Windows desktop apps use the same workspace pages
+and design system from that server. The `.dmg` and `.exe` are platform-specific
+shells, not separate copies of the product UI; design updates reach them when
+the team server is updated.
+
+The welcome screen and web sign-in share `frontend/modules/entry.js` and
+`frontend/entry.css`. Native builds synchronize that layout, the tokens from
+`frontend/portal.css`, the Arc mark and the font as a single set. Run
+`npm run check:design` here to detect stale bundled assets. The app verifies the Arc manifest
+before saving or opening a workspace address; an unrelated website is rejected.
+Saved-workspace errors offer retry or a change of address, and a stalled check
+can be left immediately. Sign-in's Change button returns to workspace setup.
+
+### Email-first workspace discovery
+
+Personal addresses (Gmail, Outlook and others) use a saved or default workspace,
+or detect a verified local Arc server on port 8001 (then 8000 for older installations). Company addresses first use
+an exact domain mapping in `desktop/workspaces.json`, when configured:
+
+```json
+{
+  "default": "https://arc.example.com",
+  "domains": { "company.com": "https://work.company.com" }
+}
+```
+
+These are public deployment addresses, not secrets. Configure them before
+building installers for your team. Unmapped company domains can also use a
+saved, default or local workspace. If none is available, setup offers an
+advanced workspace-link field and explains how to start a local server.
+Email domains never grant project access, and Arc never guesses an address
+like `arc.company.com` or contacts Gmail to look up a workspace. A configured
+company mapping does not fall back to another team when it is offline.
+
+Web sign-in already knows its server, so it asks for email, then password.
+Desktop passes the email once in a URL fragment (not sent to the server) and
+the sign-in page immediately removes it, without asking you to retype it.
+
+### When UI changes appear
+
+Workspace and web sign-in changes are served by the backend; reload connected
+clients to see them. The native welcome screen is bundled into the installer:
+after changing it, rebuild and replace the installed app. The build automatically
+synchronizes every shared entry asset. An already installed binary cannot change
+its bundled files merely because the repository changed. Connecting to a different
+server also means seeing that server's UI, not this checkout's.
 
 What it adds over a browser tab: its own icon and window, notifications from
 the system for the bell's news, and opening at login. The Server menu changes
 the server, reloads, and turns opening at login on or off.
+
+### Installing the Arc replacement on macOS
+
+Use the newly built `Arc_0.1.2_aarch64.dmg` on Apple silicon. Quit the old Arc app
+before dragging **Arc.app** onto **Applications**, and choose Replace. Open
+**Applications → Arc**, then eject the installer volume; launching from a mounted
+old DMG opens that DMG's old copy, not the newly installed one. The DMG is an
+installer container, not a second installed app.
+
+The bundle name, display name, executable, menu/window and login entry use **Arc**.
+Its identifier remains `com.dhiranreddy.arc`, preserving existing Arc preferences.
+Repeated launches of this version focus the existing window. Updater URLs keep
+the existing repository for compatibility, but retired installer filenames are
+rejected. Signed update verification remains enabled.
+
+Build preparation verifies the identity/version, synchronizes shared design assets
+and moves previous generated macOS artifacts into `src-tauri/target/retired-bundles`
+instead of deleting them. Retired app folders use `.app.retired` to avoid remaining
+launchable duplicate apps. Installed applications, login settings and account data
+are never removed by this build step. After building, bundle metadata, its sole Arc
+executable, icon and code signature are checked automatically.
+
+Packaging follows the [Tauri DMG workflow](https://v2.tauri.app/distribute/dmg/);
+duplicate-launch handling uses its [single-instance plugin](https://v2.tauri.app/plugin/single-instance/),
+registered before the other plugins. An already running older binary does not
+gain this behavior until it is quit and replaced.
+
+For this checkout's current company features, connect to `http://localhost:8001`.
+Explicitly saved addresses are preserved: use **Server → Change Server…** and the
+workspace-link option if a previous install remembers the older port-8000 server.
+There is no automatic migration or deletion of that legacy server's work.
 
 The server's pages may use exactly one thing from the app -- notifications --
 granted at run time to the one address you connected to. Any other page that
@@ -19,15 +98,18 @@ Needs Node and Rust (`rustup`). From this folder:
 
 ```bash
 npm install
-export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/ai-auto-scrum.key)"
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/ai-auto-scrum.key.password)"
-npm run build            # the .app and .dmg on a Mac; .exe and .msi on Windows
+npm run build:mac        # macOS: Arc.app and a .dmg
+npm run build:windows    # Windows: .exe and .msi
 ```
 
-The key signs the update files built beside the installers; without it the
-build stops. A machine without the key can build with
-`npm run build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'`,
-for an app that updates itself only once reinstalled from a release.
+Local builds do not require signing keys. They produce unsigned installers for
+testing; the first launch shows the operating system's normal warning.
+On macOS, `npm run build:mac` also applies an ad-hoc signature so the complete
+app bundle can be verified locally without a Developer ID certificate.
+
+The release workflow turns on updater artifacts automatically when
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` exist in
+the repository secrets. Those update files are signed beside the installers.
 
 On a Mac whose Command Line Tools SDK is incomplete -- the notification library
 fails on a missing CoreData header -- build against Xcode's instead:
@@ -62,7 +144,7 @@ unsigned when they are not. The secrets' names are at the top of
 
 ## Updates
 
-The app checks for a new version at launch and from Server → Check for
+Release builds with updater signing configured check for a new version at launch and from Server → Check for
 Updates…, reading `latest.json` from the latest release, and installs it when
 the person says yes. Updates are signed with the key in `~/.tauri` -- its
 public half is in `src-tauri/tauri.conf.json` -- and an update signed with

@@ -1,4 +1,4 @@
-//! The desktop app: a native window onto a team's AI Auto Scrum server.
+//! The desktop app: a native window onto a team's Arc server.
 //!
 //! It holds no data and runs no server of its own. A team tool kept on one
 //! PC would cut its owner off from the team, so the app asks once for the
@@ -10,14 +10,15 @@
 // No console window beside the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, Url};
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+#[cfg(target_os = "macos")]
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -49,27 +50,152 @@ fn parse_server(address: &str) -> Result<Url, String> {
     } else {
         format!("https://{address}")
     };
-    let url = Url::parse(&with_scheme).map_err(|_| "That is not a web address.".to_string())?;
+    let mut url = Url::parse(&with_scheme).map_err(|_| "That is not a web address.".to_string())?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err("Use an address starting https:// (or http:// for this machine).".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(
+            "Enter the workspace web address, not your email or password. You will sign in next."
+                .into(),
+        );
+    }
+    if !address.contains("://")
+        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    {
+        let _ = url.set_scheme("http");
     }
     Url::parse(&format!("{}/", url.origin().ascii_serialization())).map_err(|e| e.to_string())
 }
 
-/// Whether anything answers at the server's address. A connection is enough:
-/// a request from this page to a server of another origin could not read the
-/// answer anyway, and plain http would be refused from a secure page.
-fn reachable(url: &Url) -> bool {
-    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
-        return false;
-    };
-    (host, port)
-        .to_socket_addrs()
-        .map(|mut addresses| {
-            addresses
-                .any(|address| TcpStream::connect_timeout(&address, Duration::from_secs(4)).is_ok())
+/// Check the workspace manifest before navigating or remembering an address.
+/// A live TCP port used to accept any website, including unrelated login pages.
+async fn verify_workspace(url: &Url) -> Result<(), String> {
+    verify_workspace_with_timeout(url, Duration::from_secs(7)).await
+}
+
+async fn verify_workspace_with_timeout(url: &Url, timeout: Duration) -> Result<(), String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let wrong_site =
+        "This address is not an Arc workspace. Use the link your team opens in a browser.";
+    let offline =
+        "We couldn't reach this workspace. Check the address and your connection, then try again.";
+    let mut builder = reqwest::Client::builder()
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none());
+    if matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")) {
+        builder = builder.no_proxy();
+    }
+    let client = builder.build().map_err(|_| offline.to_string())?;
+    let mut response = client
+        .get(
+            url.join("static/manifest.webmanifest")
+                .map_err(|_| wrong_site.to_string())?,
+        )
+        .send()
+        .await
+        .map_err(|_| offline.to_string())?;
+    if !response.status().is_success() {
+        return Err(wrong_site.into());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| offline.to_string())? {
+        if body.len() + chunk.len() > 16384 {
+            return Err(wrong_site.into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|_| wrong_site.to_string())?;
+    if matches!(manifest["name"].as_str(), Some("Arc" | "AI Auto Scrum"))
+        && manifest["start_url"] == "/"
+        && manifest["icons"].is_array()
+    {
+        Ok(())
+    } else {
+        Err(wrong_site.into())
+    }
+}
+
+/// Only known, explicitly configured origins are candidates. A company email
+/// is NOT proof of membership, and its domain is NOT a server address.
+fn workspace_candidates(
+    email: &str,
+    saved: Option<Url>,
+    directory: &serde_json::Value,
+) -> Result<Vec<Url>, String> {
+    let email = email.trim().to_ascii_lowercase();
+    let parts: Vec<_> = email.split('@').collect();
+    if email.len() > 254
+        || parts.len() != 2
+        || parts[0].is_empty()
+        || email.chars().any(char::is_whitespace)
+        || !parts[1].contains('.')
+        || parts[1].split('.').any(|label| {
+            label.is_empty()
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         })
-        .unwrap_or(false)
+    {
+        return Err("Enter a valid email address to continue.".into());
+    }
+    let domain = parts[1];
+    let personal = matches!(
+        domain,
+        "gmail.com"
+            | "googlemail.com"
+            | "outlook.com"
+            | "hotmail.com"
+            | "live.com"
+            | "yahoo.com"
+            | "icloud.com"
+            | "me.com"
+            | "aol.com"
+            | "proton.me"
+            | "protonmail.com"
+    );
+    let mut candidates = Vec::new();
+    if !personal {
+        if let Some(address) = directory["domains"][domain].as_str() {
+            let url = parse_server(address)?;
+            if url.scheme() != "https" {
+                return Err("Your team's workspace needs a secure HTTPS address.".into());
+            }
+            candidates.push(url);
+            // An explicit mapping must not silently open a different team.
+            return Ok(candidates);
+        }
+    }
+    if let Some(url) = saved {
+        candidates.push(url);
+    }
+    if let Some(address) = directory["default"].as_str() {
+        candidates.push(parse_server(address)?);
+    }
+    // The current PostgreSQL-backed local app runs here. Preserve explicitly
+    // saved/configured workspaces, but prefer it over a legacy memory server.
+    candidates.push(parse_server("http://127.0.0.1:8001")?);
+    candidates.push(parse_server("http://localhost:8001")?);
+    candidates.push(parse_server("http://127.0.0.1:8000")?);
+    candidates.push(parse_server("http://localhost:8000")?);
+    candidates.dedup();
+    Ok(candidates)
+}
+
+#[tauri::command]
+async fn discover_workspace(app: AppHandle, email: String) -> Result<Option<String>, String> {
+    let directory: serde_json::Value = serde_json::from_str(include_str!("../../workspaces.json"))
+        .map_err(|_| "The workspace configuration could not be read.".to_string())?;
+    for candidate in workspace_candidates(&email, read_saved(&app), &directory)? {
+        if verify_workspace_with_timeout(&candidate, Duration::from_secs(2))
+            .await
+            .is_ok()
+        {
+            return Ok(Some(candidate.to_string()));
+        }
+    }
+    Ok(None)
 }
 
 /// Let the server's own pages show system notifications -- that one origin,
@@ -107,22 +233,16 @@ async fn saved_server(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-async fn reachable_server(address: String) -> bool {
-    parse_server(&address)
-        .map(|url| reachable(&url))
-        .unwrap_or(false)
+async fn reachable_server(address: String) -> Result<bool, String> {
+    verify_workspace(&parse_server(&address)?).await?;
+    Ok(true)
 }
 
 /// Check, remember and allow a server. Returns the address to open.
 #[tauri::command]
 async fn connect(app: AppHandle, address: String) -> Result<String, String> {
     let url = parse_server(&address)?;
-    if !reachable(&url) {
-        return Err(format!(
-            "Nothing answers at {}. Check the address, and that you are online.",
-            url.host_str().unwrap_or_default()
-        ));
-    }
+    verify_workspace(&url).await?;
     let path = saved_path(&app).ok_or("There is nowhere to remember the server.")?;
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
@@ -146,7 +266,7 @@ async fn offer_update(app: AppHandle, say_if_none: bool) {
             if say_if_none {
                 app.dialog()
                     .message("You have the latest version.")
-                    .title("AI Auto Scrum")
+                    .title("Arc")
                     .show(|_| {});
             }
             return;
@@ -155,17 +275,26 @@ async fn offer_update(app: AppHandle, say_if_none: bool) {
             if say_if_none {
                 app.dialog()
                     .message("Could not check for updates. Check that you are online.")
-                    .title("AI Auto Scrum")
+                    .title("Arc")
                     .show(|_| {});
             }
             return;
         }
     };
+    if !is_arc_update(&update.download_url) {
+        if say_if_none {
+            app.dialog()
+                .message("This update uses a retired installer name. Install the current Arc installer instead.")
+                .title("Arc update unavailable")
+                .show(|_| {});
+        }
+        return;
+    }
     let asking = app.clone();
     asking
         .dialog()
         .message(format!(
-            "AI Auto Scrum {} is ready. Install it now? The app restarts to finish.",
+            "Arc {} is ready. Install it now? The app restarts to finish.",
             update.version
         ))
         .title("An update is ready")
@@ -183,12 +312,22 @@ async fn offer_update(app: AppHandle, say_if_none: bool) {
                     Err(_) => {
                         app.dialog()
                             .message("The update could not be installed. It will be offered again.")
-                            .title("AI Auto Scrum")
+                            .title("Arc")
                             .show(|_| {});
                     }
                 }
             });
         });
+}
+
+/// The repository URL is retained for compatibility, not its retired artifacts.
+/// Signed updates still need to be packaged under Arc's distribution identity.
+fn is_arc_update(url: &Url) -> bool {
+    let name = url
+        .path_segments()
+        .and_then(|mut parts| parts.next_back())
+        .unwrap_or("");
+    name == "Arc.app.tar.gz" || name.starts_with("Arc_")
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -225,17 +364,26 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn main() {
+    let autostart = tauri_plugin_autostart::Builder::new().app_name("Arc");
+    #[cfg(target_os = "macos")]
+    let autostart = autostart.macos_launcher(MacosLauncher::LaunchAgent);
     tauri::Builder::default()
+        // Register first: reopening Arc brings forward its existing window.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window(WINDOW) {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(
-            MacosLauncher::LaunchAgent,
-            None,
-        ))
+        .plugin(autostart.build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             saved_server,
             reachable_server,
+            discover_workspace,
             connect
         ])
         .setup(|app| {
@@ -278,5 +426,147 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("AI Auto Scrum could not start");
+        .expect("Arc could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn addresses_are_normalized_without_accepting_credentials() {
+        assert_eq!(
+            parse_server("arc.example.com/signin").unwrap().as_str(),
+            "https://arc.example.com/"
+        );
+        assert_eq!(
+            parse_server("localhost:8000").unwrap().as_str(),
+            "http://localhost:8000/"
+        );
+        assert_eq!(
+            parse_server("http://127.0.0.1:8000/").unwrap().as_str(),
+            "http://127.0.0.1:8000/"
+        );
+        assert!(parse_server("someone@gmail.com").is_err());
+        assert!(parse_server("file:///etc/hosts").is_err());
+        assert!(parse_server("").is_err());
+    }
+
+    #[test]
+    fn email_discovery_uses_known_origins_not_guessed_domains() {
+        let directory = serde_json::json!({"domains": {"company.com": "https://work.company.com", "gmail.com": "https://wrong.example.com"}});
+        let candidates = workspace_candidates(" Person@COMPANY.com ", None, &directory).unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].as_str(), "https://work.company.com/");
+        let candidates = workspace_candidates("person@gmail.com", None, &directory).unwrap();
+        assert_eq!(candidates.len(), 4);
+        assert_eq!(candidates[0].as_str(), "http://127.0.0.1:8001/");
+        let candidates = workspace_candidates("person@unmapped.com", None, &directory).unwrap();
+        assert!(candidates
+            .iter()
+            .all(|url| url.host_str() != Some("unmapped.com")));
+    }
+
+    #[test]
+    fn updates_cannot_restore_retired_installer_names() {
+        for name in [
+            "Arc.app.tar.gz",
+            "Arc_0.1.2_aarch64.app.tar.gz",
+            "Arc_0.1.2_x64-setup.exe",
+        ] {
+            assert!(is_arc_update(
+                &Url::parse(&format!("https://example.com/{name}")).unwrap()
+            ));
+        }
+        for name in [
+            "AI%20Auto%20Scrum.app.tar.gz",
+            "AI-Auto-Scrum_0.2.0.exe",
+            "Other.app.tar.gz",
+            "",
+        ] {
+            assert!(!is_arc_update(
+                &Url::parse(&format!("https://example.com/{name}")).unwrap()
+            ));
+        }
+    }
+
+    #[test]
+    fn saved_and_default_workspaces_and_invalid_emails() {
+        let directory = serde_json::json!({"default": "https://arc.example.com", "domains": {}});
+        let saved = parse_server("https://saved.example.com").unwrap();
+        let candidates = workspace_candidates("person@gmail.com", Some(saved), &directory).unwrap();
+        assert_eq!(candidates[0].host_str(), Some("saved.example.com"));
+        assert_eq!(candidates[1].host_str(), Some("arc.example.com"));
+        for email in [
+            "",
+            "gmail.com",
+            "@gmail.com",
+            "person@@gmail.com",
+            "a@../",
+            "a@-bad.com",
+            "a b@gmail.com",
+        ] {
+            assert!(workspace_candidates(email, None, &directory).is_err());
+        }
+        assert!(workspace_candidates(
+            "person@company.com",
+            None,
+            &serde_json::json!({"domains": {"company.com": "http://company.com"}})
+        )
+        .is_err());
+        assert!(
+            serde_json::from_str::<serde_json::Value>(include_str!("../../workspaces.json"))
+                .is_ok()
+        );
+    }
+
+    // Exercise the actual native HTTP check without contacting a team server.
+    fn check_response(status: &str, body: &str) -> Result<(), String> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/", listener.local_addr().unwrap());
+        let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = [0; 4096];
+            let count = socket.read(&mut request).unwrap();
+            assert!(String::from_utf8_lossy(&request[..count])
+                .starts_with("GET /static/manifest.webmanifest "));
+            socket.write_all(response.as_bytes()).unwrap();
+        });
+        let result =
+            tauri::async_runtime::block_on(verify_workspace(&Url::parse(&address).unwrap()));
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn opens_an_arc_workspace() {
+        assert!(check_response(
+            "200 OK",
+            include_str!("../../../frontend/manifest.webmanifest")
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn rejects_unrelated_sites_and_login_redirects() {
+        for (status, body) in [
+            ("200 OK", "<html>Sign in to another service</html>"),
+            (
+                "200 OK",
+                r#"{"name":"Another app","start_url":"/","icons":[]}"#,
+            ),
+            ("302 Found", ""),
+            ("404 Not Found", "{}"),
+        ] {
+            assert!(check_response(status, body)
+                .unwrap_err()
+                .contains("not an Arc workspace"));
+        }
+    }
 }

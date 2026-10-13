@@ -1,9 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AI Auto Scrum",
-  "version": "0.1.0",
-  "identifier": "app.aiautoscrum.desktop",
+  "productName": "Arc",
+  "mainBinaryName": "Arc",
+  "version": "0.1.2",
+  "identifier": "com.dhiranreddy.arc",
   "build": {
+    "beforeBuildCommand": "node scripts/prepare-build.mjs",
+    "beforeDevCommand": "node scripts/sync-entry.mjs",
     "frontendDist": "../connect"
   },
   "app": {
@@ -11,12 +14,13 @@
     "windows": [
       {
         "label": "main",
-        "title": "AI Auto Scrum",
+        "title": "Arc",
         "url": "index.html",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
-        "minHeight": 600
+        "minHeight": 600,
+        "center": true
       }
     ],
     "security": {
@@ -26,8 +30,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Arc",
     "category": "Productivity",
     "shortDescription": "Sprints planned against who is actually available",
+    "longDescription": "Arc is a focused desktop window onto your team's work intelligence workspace, with native notifications, launch-at-login and secure updates.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -36,9 +42,40 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "11.0",
+      "dmg": {
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 170
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 170
+        }
+      }
     },
-    "createUpdaterArtifacts": true
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installMode": "currentUser",
+        "compression": "lzma"
+      },
+      "wix": {
+        "upgradeCode": "f72b3989-4935-4e16-b16d-402b8fd7e3b2",
+        "language": "en-US"
+      }
+    },
+    "createUpdaterArtifacts": false
   },
   "plugins": {
     "updater": {

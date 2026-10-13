@@ -1,10 +1,14 @@
 {
-  "name": "ai-auto-scrum-desktop",
+  "name": "arc-desktop",
   "private": true,
-  "description": "The desktop app: a window onto your team's AI Auto Scrum server.",
+  "description": "The desktop app: a window onto your team's Arc server.",
   "scripts": {
+    "sync:design": "node scripts/sync-entry.mjs",
+    "check:design": "node scripts/sync-entry.mjs --check",
     "tauri": "tauri",
     "build": "tauri build",
+    "build:mac": "tauri build --bundles app,dmg --config '{\"bundle\":{\"macOS\":{\"signingIdentity\":\"-\"}}}' && node scripts/verify-mac.mjs",
+    "build:windows": "tauri build --bundles nsis,msi",
     "icons": "tauri icon icon.png"
   },
   "devDependencies": {
