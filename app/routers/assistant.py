@@ -152,8 +152,9 @@ def since_you_looked(
 def review_the_backlog(
     project_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> BacklogReview:
-    """What in the backlog needs attention: likely duplicates, stories that are
-    only a title, and ones without an estimate. Computed; no model is asked."""
+    """What in the backlog needs attention: duplication, unclear scope,
+    estimates, acceptance, size, dependencies and skill coverage. Computed;
+    no model is asked."""
     return review_backlog(require_project_member(project_id, user))
 
 

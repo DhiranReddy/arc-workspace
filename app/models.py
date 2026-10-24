@@ -41,6 +41,15 @@ class Priority(StrEnum):
     LOW = "low"
 
 
+class DeliveryRiskReason(StrEnum):
+    UNDERESTIMATED = "underestimated"
+    BLOCKED = "blocked"
+    SCOPE_CHANGED = "scope_changed"
+    OWNER_UNAVAILABLE = "owner_unavailable"
+    EXTERNAL_DEPENDENCY = "external_dependency"
+    REVIEW_TESTING_DELAY = "review_testing_delay"
+
+
 def _labels(value: list[str]) -> list[str]:
     """Trimmed, lower-cased and each once, so "iOS" and "ios " filter as one."""
     return list(dict.fromkeys(label.strip().lower() for label in value if label.strip()))
@@ -97,6 +106,9 @@ class IssueCreate(BaseModel):
     epic_id: UUID | None = None
     labels: Labels = Field(default_factory=list)
     checklist: Checklist = Field(default_factory=list)
+    # A structured explanation for work at risk or carried over. It describes
+    # delivery conditions, never a person's performance.
+    delivery_risk_reason: DeliveryRiskReason | None = None
 
 
 class Issue(IssueCreate):
@@ -151,6 +163,7 @@ class IssueUpdate(BaseModel):
     labels: Labels | None = None
     # The whole list, as it should now stand.
     checklist: Checklist | None = None
+    delivery_risk_reason: DeliveryRiskReason | None = None
     rank: float | None = None
     # A board column by id. Sets the status to that column's state.
     column: str | None = None
@@ -880,6 +893,10 @@ class PlannedAssignment(BaseModel):
     assignee_id: UUID
     assignee_name: str
     reason: str
+    # The model must expose why it made a people decision. These are advisory,
+    # never authorization to assign: the lead still reviews and accepts.
+    confidence: Literal["high", "medium", "low"] = "low"
+    match_evidence: list[str] = Field(default_factory=list, max_length=3)
     expected_version: int | None = None
 
 
@@ -936,11 +953,21 @@ class PlanApply(BaseModel):
     expected_version: int | None = Field(default=None, ge=1)
 
 
+class PlanSuggestion(BaseModel):
+    """The recommendation a lead reviewed, retained only as decision evidence."""
+
+    issue_id: UUID
+    story_points: int = Field(ge=0)
+    assignee_id: UUID
+    confidence: Literal["high", "medium", "low"] = "low"
+
+
 class PlanApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     revision: str = Field(min_length=64, max_length=64)
     assignments: list[PlanApply] = Field(min_length=1, max_length=500)
+    suggestions: list[PlanSuggestion] = Field(default_factory=list, max_length=500)
     allow_over_capacity: bool = False
     operation_id: UUID | None = None
 
@@ -1053,12 +1080,50 @@ class MemoryCreate(BaseModel):
         return self
 
 
+class PlanFeedbackItem(BaseModel):
+    issue_id: UUID
+    suggested_owner_id: UUID
+    suggested_points: int = Field(ge=0)
+    applied_owner_id: UUID | None = None
+    applied_points: int | None = Field(default=None, ge=0)
+
+
+class PlanFeedbackCounts(BaseModel):
+    """What a lead changed while reviewing one planner proposal.
+
+    These are decision counts, not a quality score: an accepted suggestion can
+    still turn out poorly once the sprint is under way.
+    """
+
+    sprint_name: str = Field(min_length=1, max_length=120)
+    sprint_id: UUID | None = None
+    accepted_unchanged: int = Field(ge=0)
+    owner_changes: int = Field(ge=0)
+    estimate_changes: int = Field(ge=0)
+    rejected: int = Field(ge=0)
+    items: list[PlanFeedbackItem] = Field(default_factory=list, max_length=500)
+
+
+class PlanOutcomeCounts(BaseModel):
+    sprint_name: str = Field(min_length=1, max_length=120)
+    sprint_id: UUID
+    reviewed_suggestions: int = Field(ge=0)
+    completed: int = Field(ge=0)
+    carried_over: int = Field(ge=0)
+    reassigned_after_review: int = Field(ge=0)
+    estimate_changed_after_review: int = Field(ge=0)
+
+
 class Memory(MemoryCreate):
     id: UUID = Field(default_factory=uuid4)
     project_id: UUID
     # None when the product recorded it itself, from a sprint closing or a plan.
     author_id: UUID | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    # Only product-recorded planner events set this. Keeping it off
+    # MemoryCreate prevents a person from forging planner telemetry.
+    plan_feedback: PlanFeedbackCounts | None = None
+    plan_outcome: PlanOutcomeCounts | None = None
 
 
 class MemoryTurn(BaseModel):
@@ -1439,12 +1504,25 @@ class StoryIdea(BaseModel):
     idea: str = Field(min_length=1, max_length=500)
 
 
+class OwnerCandidate(BaseModel):
+    member_id: UUID
+    member_name: str
+    confidence: Literal["high", "medium", "low"] = "low"
+    reason: str
+    evidence: list[str] = Field(default_factory=list, max_length=3)
+
+
 class StoryDraft(BaseModel):
     title: str
     description: str = ""
     acceptance: list[str] = Field(default_factory=list)
     story_points: int = 0
     issue_type: IssueType = IssueType.STORY
+    required_skills: list[str] = Field(default_factory=list, max_length=6)
+    risks: list[str] = Field(default_factory=list, max_length=5)
+    estimate_evidence: list[str] = Field(default_factory=list, max_length=4)
+    owner_candidates: list[OwnerCandidate] = Field(default_factory=list, max_length=3)
+    skill_gap: str = ""
     generated_by: str = "rules"
 
 
@@ -1465,6 +1543,10 @@ class BacklogReview(BaseModel):
     # Nothing but a title: no description, no checklist.
     unclear: list[StoryRef]
     unestimated: list[StoryRef]
+    missing_acceptance: list[StoryRef] = Field(default_factory=list)
+    oversized: list[StoryRef] = Field(default_factory=list)
+    dependency_gaps: list[StoryRef] = Field(default_factory=list)
+    skill_gaps: list[StoryRef] = Field(default_factory=list)
     checked: int  # how many stories were looked at
 
 

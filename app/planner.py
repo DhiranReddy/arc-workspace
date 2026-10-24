@@ -67,6 +67,10 @@ For every story, return:
 - points: from 1, 2, 3, 5, 8, 13. Judge the work described, not the wording.
 - assignee_id: exactly one id from the team list, or null if nobody suits it.
 - reason: one short clause naming why that person, no more than 12 words.
+- confidence: high only with direct skill or prior-work evidence, medium with a
+  related match, otherwise low.
+- evidence: one to three short facts from that person's supplied skills, notes,
+  recent work or current availability. Never invent evidence.
 
 Rules you must follow:
 - Match skills, notes and recent work to the work first, then prefer whoever has
@@ -76,7 +80,8 @@ Rules you must follow:
 - Split nothing. One story, one assignee, one estimate.
 
 Return only JSON: {"assignments": [{"issue_id": "...", "points": N,
-"assignee_id": "..." or null, "reason": "..."}]}"""
+"assignee_id": "..." or null, "reason": "...", "confidence": "high|medium|low",
+"evidence": ["..."]}]}"""
 
 
 def hours_per_point(work_logs: list[WorkLog], issues: list[Issue] = ()) -> float:
@@ -312,6 +317,17 @@ def _propose(
                 # A hallucinated id is dropped rather than trusted.
                 "assignee_id": assignee if assignee in valid_ids else None,
                 "reason": str(entry.get("reason", ""))[:140],
+                "confidence": (
+                    str(entry.get("confidence", "low")).lower()
+                    if str(entry.get("confidence", "low")).lower()
+                    in {"high", "medium", "low"}
+                    else "low"
+                ),
+                "evidence": [
+                    str(item).strip()[:120]
+                    for item in (entry.get("evidence") or [])
+                    if str(item).strip()
+                ][:3],
             }
         except (AttributeError, KeyError, TypeError, ValueError):
             continue
@@ -379,6 +395,8 @@ def _allocate(
         points = proposal.get("points") or issue.story_points or _nearest_point(3)
         cost = points * rate
         reason = proposal.get("reason", "")
+        confidence = proposal.get("confidence", "low")
+        evidence = proposal.get("evidence", [])
 
         chosen = proposal.get("assignee_id")
         chosen = type(issue.id)(chosen) if chosen else None
@@ -403,6 +421,8 @@ def _allocate(
                     # No model answer at all, so there was no judgement to report.
                     reason = f"{name} has the most room."
                 chosen = fallback
+                confidence = "low"
+                evidence = ["Capacity-based fallback; no verified capability match."]
             else:
                 unplanned.append(
                     UnplannedIssue(
@@ -433,6 +453,8 @@ def _allocate(
                 assignee_id=chosen,
                 assignee_name=row["member"].name,
                 reason=reason or f"Fits {row['member'].name}'s remaining capacity.",
+                confidence=confidence,
+                match_evidence=evidence,
             )
         )
     return assignments, unplanned

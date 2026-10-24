@@ -38,6 +38,9 @@ from ..models import (
     MutationReceipt,
     PlanApply,
     PlanApproval,
+    PlanFeedbackCounts,
+    PlanFeedbackItem,
+    PlanOutcomeCounts,
     Project,
     ProjectHistory,
     Sprint,
@@ -789,11 +792,13 @@ def _apply_project_sprint_plan(
                 ),
             )
         rows = payload.assignments
+        suggestions = {suggestion.issue_id: suggestion for suggestion in payload.suggestions}
         allow_over_capacity = payload.allow_over_capacity
     else:
         # Existing API clients may submit the original list shape. They still
         # receive validation and capacity checks, but should adopt revisions.
         rows = payload
+        suggestions = {}
         allow_over_capacity = False
     if not rows or len({row.issue_id for row in rows}) != len(rows):
         raise HTTPException(status_code=400, detail="Include each story exactly once in a plan")
@@ -877,6 +882,55 @@ def _apply_project_sprint_plan(
                         else ""
                     )
                     + ".",
+                )
+            ]
+        )
+    if suggestions:
+        accepted = owner_changed = estimate_changed = rejected = 0
+        for row in rows:
+            suggestion = suggestions.get(row.issue_id)
+            if not suggestion:
+                continue
+            if row.assignee_id is None:
+                rejected += 1
+                continue
+            same_owner = row.assignee_id == suggestion.assignee_id
+            same_points = row.story_points in (None, suggestion.story_points)
+            if same_owner and same_points:
+                accepted += 1
+            else:
+                owner_changed += int(not same_owner)
+                estimate_changed += int(not same_points)
+        store.add_memories(
+            [
+                event(
+                    project_id,
+                    f"Planner review for {sprint.name}: {accepted} accepted unchanged, "
+                    f"{owner_changed} owner changes, {estimate_changed} estimate changes, "
+                    f"and {rejected} rejected suggestions.",
+                    plan_feedback=PlanFeedbackCounts(
+                        sprint_name=sprint.name,
+                        sprint_id=sprint.id,
+                        accepted_unchanged=accepted,
+                        owner_changes=owner_changed,
+                        estimate_changes=estimate_changed,
+                        rejected=rejected,
+                        items=[
+                            PlanFeedbackItem(
+                                issue_id=row.issue_id,
+                                suggested_owner_id=suggestions[row.issue_id].assignee_id,
+                                suggested_points=suggestions[row.issue_id].story_points,
+                                applied_owner_id=row.assignee_id,
+                                applied_points=(
+                                    row.story_points
+                                    if row.story_points is not None
+                                    else issues[row.issue_id].story_points
+                                ),
+                            )
+                            for row in rows
+                            if row.issue_id in suggestions
+                        ],
+                    ),
                 )
             ]
         )
@@ -982,6 +1036,21 @@ def close_project_sprint(
         carried_titles=[issue.title for issue in unfinished],
         carried_to=target.name if target else "the backlog",
     )
+    latest_feedback = {}
+    for memory in sorted(store.get_project_memories(project_id), key=lambda row: row.created_at):
+        if not memory.plan_feedback or memory.plan_feedback.sprint_id != sprint.id:
+            continue
+        for item in memory.plan_feedback.items:
+            # A later reviewed plan supersedes an earlier recommendation for
+            # the same story. Rejected suggestions have no applied outcome.
+            if item.applied_owner_id is not None:
+                latest_feedback[item.issue_id] = item
+    issue_by_id = {issue.id: issue for issue in issues}
+    tracked = [item for item in latest_feedback.values() if item.issue_id in issue_by_id]
+    tracked_completed = sum(
+        issue_by_id[item.issue_id].status is WorkStatus.DONE for item in tracked
+    )
+    tracked_carried = len(tracked) - tracked_completed
     # So "how did the launch sprint go?" has an answer months later.
     carried = len(unfinished)
     store.add_memories(
@@ -1000,6 +1069,34 @@ def close_project_sprint(
                 ),
             )
         ]
+        + (
+            [
+                event(
+                    project_id,
+                    f"Planner outcome for {sprint.name}: "
+                    f"{tracked_completed} "
+                    f"of {len(tracked)} reviewed suggestions completed; "
+                    f"{tracked_carried} carried over.",
+                    plan_outcome=PlanOutcomeCounts(
+                        sprint_name=sprint.name,
+                        sprint_id=sprint.id,
+                        reviewed_suggestions=len(tracked),
+                        completed=tracked_completed,
+                        carried_over=tracked_carried,
+                        reassigned_after_review=sum(
+                            issue_by_id[item.issue_id].assignee_id != item.applied_owner_id
+                            for item in tracked
+                        ),
+                        estimate_changed_after_review=sum(
+                            issue_by_id[item.issue_id].story_points != item.applied_points
+                            for item in tracked
+                        ),
+                    ),
+                )
+            ]
+            if tracked
+            else []
+        )
     )
     return report
 

@@ -17,7 +17,16 @@ import re
 from uuid import UUID
 
 from . import model
-from .models import Member, Memory, MemoryAnswer, MemoryCreate, MemoryKind, MemoryTurn
+from .models import (
+    Member,
+    Memory,
+    MemoryAnswer,
+    MemoryCreate,
+    MemoryKind,
+    MemoryTurn,
+    PlanFeedbackCounts,
+    PlanOutcomeCounts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -250,11 +259,23 @@ def _read_extraction(raw: str, team: dict[str, Member]) -> list[MemoryCreate] | 
     return found
 
 
-def event(project_id: UUID, summary: str) -> Memory:
+def event(
+    project_id: UUID,
+    summary: str,
+    *,
+    plan_feedback: PlanFeedbackCounts | None = None,
+    plan_outcome: PlanOutcomeCounts | None = None,
+) -> Memory:
     """Something the product itself saw happen, cut to fit."""
     if len(summary) > SUMMARY_LIMIT:
         summary = summary[: SUMMARY_LIMIT - 1].rstrip() + "…"
-    return Memory(project_id=project_id, kind=MemoryKind.EVENT, summary=summary)
+    return Memory(
+        project_id=project_id,
+        kind=MemoryKind.EVENT,
+        summary=summary,
+        plan_feedback=plan_feedback,
+        plan_outcome=plan_outcome,
+    )
 
 
 @model.cached(maxsize=256)

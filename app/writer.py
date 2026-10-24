@@ -7,6 +7,7 @@ only writes, what it writes is checked, and without one the facts still come.
 """
 
 import json
+import re
 from datetime import datetime, timedelta
 
 from . import model
@@ -20,6 +21,7 @@ from .models import (
     Issue,
     IssueType,
     LikelyDuplicate,
+    OwnerCandidate,
     Project,
     Retrospective,
     Sprint,
@@ -42,9 +44,12 @@ DRAFT_SYSTEM = f"""You write stories for a software team's backlog. From a one-l
 - acceptance: three to six acceptance criteria, each one testable line
 - points: an estimate on 1, 2, 3, 5, 8 or 13, judged against the team's recent stories
 - type: one of story, bug, task, feature
+- required_skills: up to six short technical or domain skills genuinely needed
+- risks: up to five concrete scope, dependency or delivery risks
 {DATA}
 Reply with JSON only:
-{{"title": "...", "description": "...", "acceptance": ["..."], "points": 3, "type": "story"}}"""
+{{"title": "...", "description": "...", "acceptance": ["..."], "points": 3,
+"type": "story", "required_skills": ["..."], "risks": ["..."]}}"""
 
 SPLIT_SYSTEM = f"""You split a story that is too big into two to five smaller stories. Each must
 deliver something usable on its own and fit in one sprint, at most 8 points. Cover what
@@ -123,14 +128,105 @@ def draft_story(project: Project, idea: str) -> StoryDraft:
         issue_type = IssueType(str(data.get("type", "story")).lower())
     except ValueError:
         issue_type = IssueType.STORY
+    required = _lines(data.get("required_skills"), 6, 60)
+    candidates, gap = _owner_candidates(project, idea, required)
+    estimate_evidence = _estimate_evidence(project, idea)
     return StoryDraft(
         title=(str(data.get("title", "")).strip() or idea)[:200],
         description=str(data.get("description", "")).strip()[:3000],
         acceptance=_lines(data.get("acceptance"), 8),
         story_points=_points(data.get("points")),
         issue_type=issue_type,
+        required_skills=required,
+        risks=_lines(data.get("risks"), 5, 160),
+        estimate_evidence=estimate_evidence,
+        owner_candidates=candidates,
+        skill_gap=gap,
         generated_by=model.name(),
     )
+
+
+def _terms(text: str) -> set[str]:
+    return {
+        term
+        for term in re.findall(r"[a-z0-9+#.-]{2,}", text.lower())
+        if term not in {"the", "and", "for", "with", "from", "into", "story", "work"}
+    }
+
+
+def _owner_candidates(
+    project: Project, idea: str, required_skills: list[str]
+) -> tuple[list[OwnerCandidate], str]:
+    """Rank locally: employee profiles and history never go to the model."""
+    wanted = _terms(" ".join([idea, *required_skills]))
+    finished = [
+        issue
+        for issue in store.get_project_issues(project)
+        if issue.status is WorkStatus.DONE and issue.assignee_id
+    ]
+    ranked = []
+    for member in store.get_project_members(project):
+        skills = _terms(member.skills or "")
+        previous = [issue.title for issue in finished if issue.assignee_id == member.id]
+        past_matches = [title for title in previous if wanted & _terms(title)]
+        skill_matches = sorted(wanted & skills)
+        score = len(skill_matches) * 3 + min(len(past_matches), 3) * 2
+        if not score:
+            continue
+        evidence = [f"Matching skill: {skill}" for skill in skill_matches[:2]]
+        evidence.extend(f"Completed similar work: {title}" for title in past_matches[-1:])
+        confidence = "high" if score >= 6 else "medium" if score >= 3 else "low"
+        ranked.append(
+            (
+                score,
+                OwnerCandidate(
+                    member_id=member.id,
+                    member_name=member.name,
+                    confidence=confidence,
+                    reason="Strongest local match from skills and completed work.",
+                    evidence=evidence[:3],
+                ),
+            )
+        )
+    ranked.sort(key=lambda item: (-item[0], item[1].member_name.lower()))
+    candidates = [candidate for _, candidate in ranked[:3]]
+    gap = (
+        ""
+        if candidates
+        else "No teammate has recorded skills or completed work matching this story."
+    )
+    return candidates, gap
+
+
+def _estimate_evidence(project: Project, idea: str) -> list[str]:
+    """Explain an estimate from local delivery history, never invented precision."""
+    wanted = _terms(idea)
+    completed = [
+        issue
+        for issue in store.get_project_issues(project)
+        if issue.status is WorkStatus.DONE and issue.story_points
+    ]
+    similar = sorted(
+        completed,
+        key=lambda issue: len(wanted & _terms(f"{issue.title} {issue.description}")),
+        reverse=True,
+    )
+    similar = [issue for issue in similar if wanted & _terms(f"{issue.title} {issue.description}")][
+        :3
+    ]
+    evidence = [
+        f'Similar completed story: "{issue.title}" ({issue.story_points} points)'
+        for issue in similar
+    ]
+    logs = store.get_project_work_logs(project)
+    measured = hours_per_point(logs, completed)
+    if logs and completed:
+        evidence.append(f"Measured team delivery rate: {measured} hours per point")
+    if not evidence:
+        evidence.append(
+            "Insufficient comparable delivery history; treat this estimate as low confidence"
+        )
+    return evidence[:4]
 
 
 def split_story(project: Project, issue: Issue) -> StorySplit:
@@ -379,6 +475,10 @@ def review_backlog(project: Project) -> BacklogReview:
                         shared=sorted(shared),
                     )
                 )
+    dependency_words = {"after", "depends", "dependency", "blocked", "requires", "waiting"}
+    covered_skills = set().union(
+        *(_terms(member.skills or "") for member in store.get_project_members(project))
+    )
     return BacklogReview(
         duplicates=duplicates[:20],
         unclear=[
@@ -387,6 +487,23 @@ def review_backlog(project: Project) -> BacklogReview:
             if not issue.description.strip() and not issue.checklist
         ][:50],
         unestimated=[_ref(project, issue) for issue in backlog if not issue.story_points][:50],
+        missing_acceptance=[
+            _ref(project, issue)
+            for issue in backlog
+            if issue.description.strip() and not issue.checklist
+        ][:50],
+        oversized=[_ref(project, issue) for issue in backlog if issue.story_points >= 13][:50],
+        dependency_gaps=[
+            _ref(project, issue)
+            for issue in backlog
+            if dependency_words & _terms(f"{issue.title} {issue.description}")
+            and not issue.blocked_by
+        ][:50],
+        skill_gaps=[
+            _ref(project, issue)
+            for issue in backlog
+            if issue.labels and not (_terms(" ".join(issue.labels)) & covered_skills)
+        ][:50],
         checked=len(backlog),
     )
 
