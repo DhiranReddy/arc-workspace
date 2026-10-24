@@ -73,6 +73,36 @@ const mockApi = () => {
       if (url.endsWith('/backlog')) {
         return [{ id: 'b1', title: 'Later', issue_type: 'story', story_points: 3, status: 'todo' }];
       }
+      if (url.endsWith('/memories')) {
+        return [
+          {
+            id: 'memory-1',
+            kind: 'event',
+            summary: 'Planner review for S5.',
+            plan_feedback: {
+              sprint_name: 'S5',
+              accepted_unchanged: 4,
+              owner_changes: 2,
+              estimate_changes: 1,
+              rejected: 1,
+            },
+          },
+          {
+            id: 'memory-2',
+            kind: 'event',
+            summary: 'Planner outcome for S4.',
+            plan_outcome: {
+              sprint_name: 'S4',
+              sprint_id: 's4',
+              reviewed_suggestions: 5,
+              completed: 4,
+              carried_over: 1,
+              reassigned_after_review: 1,
+              estimate_changed_after_review: 2,
+            },
+          },
+        ];
+      }
       if (url.includes('/narrative')) {
         return {
           headline: 'Needs attention',
@@ -114,7 +144,7 @@ test('planning from the backlog asks for a plan even with an old one on screen',
   document.querySelector('#plan-from-backlog').click();
   await settle();
 
-  expect(planRequests()).toEqual(['?include_backlog=true']);
+  expect(planRequests()).toEqual(['?headroom=0.15&include_backlog=true']);
   expect(document.querySelector('.page-head h1').textContent).toMatch(/^Plan /);
 });
 
@@ -122,7 +152,7 @@ test('re-planning keeps the backlog stories in', async () => {
   document.querySelector('#make-plan').click();
   await settle();
 
-  expect(planRequests().at(-1)).toBe('?include_backlog=true');
+  expect(planRequests().at(-1)).toBe('?headroom=0.15&include_backlog=true');
 });
 
 test('an over-assigned signal leads straight to a rebalance', async () => {
@@ -131,8 +161,39 @@ test('an over-assigned signal leads straight to a rebalance', async () => {
   document.querySelector('[data-rebalance]').click();
   await settle();
 
-  expect(planRequests().at(-1)).toBe('?rebalance=true');
+  expect(planRequests().at(-1)).toBe('?headroom=0.15&rebalance=true');
   expect(document.querySelector('.plan-summary').textContent).toContain('Rebalanced');
+});
+
+test('what-if disruption changes the projection without applying the plan', async () => {
+  document.querySelector('[data-view="plan"]')?.click();
+  await settle();
+  const before = planRequests().length;
+  const urgent = document.querySelector('[data-simulation="urgentPoints"]');
+  urgent.value = '20';
+  urgent.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+
+  expect(document.querySelector('.simulation-result').textContent).toMatch(
+    /beyond current spare capacity|spare after this scenario/,
+  );
+  expect(planRequests()).toHaveLength(before);
+});
+
+test('planner review history shows decision counts without claiming accuracy', async () => {
+  document.querySelector('[data-view="plan"]')?.click();
+  await settle();
+
+  const scorecard = document.querySelector('.planning-scorecard');
+  expect(scorecard.textContent).toContain('4accepted unchanged');
+  expect(scorecard.textContent).toContain('2owner changes');
+  expect(scorecard.textContent).toContain('not an AI accuracy score');
+  expect(scorecard.textContent).toContain('4 of 5 reviewed suggestions completed');
+  expect(scorecard.textContent).toContain('2 resized later');
+  expect(scorecard.textContent).toContain('40% were resized after planning');
+  scorecard.querySelector('[data-use-scenario="safe"]').click();
+  await settle();
+  expect(planRequests().at(-1)).toBe('?headroom=0.25&include_backlog=true');
 });
 
 test('accepting a rebalance takes what did not fit off its owner', async () => {

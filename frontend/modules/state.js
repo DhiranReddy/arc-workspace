@@ -106,6 +106,14 @@ export const state = {
   plan: storage('plan', null),
   planningSprintId: storage('planningSprintId', ''),
   planningIncludeBacklog: storage('planningIncludeBacklog', false),
+  planningScenario: storage('planningScenario', 'balanced'),
+  sprintSimulation: {
+    memberId: '',
+    unavailableDays: 0,
+    urgentPoints: 0,
+    growthPoints: 0,
+    blockedPoints: 0,
+  },
   applyingPlan: false,
   memories: storage('memories', []),
   journal: storage('journal', []),
@@ -251,6 +259,7 @@ export const persist = () => {
     'timerRequest',
     'planningSprintId',
     'planningIncludeBacklog',
+    'planningScenario',
     'memories',
     'journal',
     'epics',
@@ -356,6 +365,14 @@ export const resetWorkspace = () => {
   ])
     state[key] = false;
   state.ai = undefined;
+  state.planningScenario = 'balanced';
+  state.sprintSimulation = {
+    memberId: '',
+    unavailableDays: 0,
+    urgentPoints: 0,
+    growthPoints: 0,
+    blockedPoints: 0,
+  };
   state.slackPreview = undefined;
   state.journalShared = true;
   state.standupDay = null;

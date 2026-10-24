@@ -34,6 +34,7 @@ export const toIssue = (issue) => ({
   // Why it is running long, when it is. Worked out on the server from the
   // team's own pace.
   risk: issue.risk || null,
+  deliveryRiskReason: issue.delivery_risk_reason || '',
   epicId: issue.epic_id || null,
   labels: issue.labels || [],
   // Where it sits in the backlog: its rank once dragged there, else its number.

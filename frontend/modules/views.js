@@ -1757,6 +1757,42 @@ export const team = () => {
     })
     .join('');
   const sprintCols = days.filter((date) => sprint.start && date <= sprint.end).length;
+  const completed = allStories().filter((issue) => issue.status === 'done');
+  const skillMap = new Map();
+  for (const member of state.members) {
+    for (const raw of (member.skills || '').split(/[,;/]/)) {
+      const skill = raw.trim();
+      if (!skill) continue;
+      const key = skill.toLowerCase();
+      const evidence = completed.filter(
+        (issue) =>
+          issue.assignee === member.id &&
+          `${issue.title} ${issue.description || ''}`.toLowerCase().includes(key),
+      );
+      if (!skillMap.has(key)) skillMap.set(key, { skill, owners: [] });
+      skillMap.get(key).owners.push({ member, evidence });
+    }
+  }
+  const skillRows = [...skillMap.values()]
+    .sort((a, b) => a.skill.localeCompare(b.skill))
+    .map(
+      ({ skill, owners }) => `<div class="skill-row">
+        <p><b>${html(skill)}</b>${owners.length === 1 ? '<span class="tag watch">Single-owner risk</span>' : `<span class="tag mint">${owners.length} people</span>`}</p>
+        <div>${owners
+          .map(
+            ({ member, evidence }) =>
+              `<span class="skill-owner">${face(member)}<span><b>${html(member.name)}</b><small>${evidence.length ? `${evidence.length} visible completed ${evidence.length === 1 ? 'story' : 'stories'} with matching evidence` : 'Declared skill · no matching completed story currently visible'}</small></span></span>`,
+          )
+          .join('')}</div>
+      </div>`,
+    )
+    .join('');
+  const missingProfiles = state.members.filter((member) => !(member.skills || '').trim());
+  const skillMatrix = `<section class="card skill-matrix">
+    <div class="card-head"><div><h2>Team skill matrix</h2><p>Declared capability kept separate from evidence in completed work. Evidence is descriptive, not a performance score.</p></div><span class="tag">${skillMap.size} recorded ${skillMap.size === 1 ? 'skill' : 'skills'}</span></div>
+    ${missingProfiles.length ? `<p class="owner-gap"><b>Missing profiles:</b> ${missingProfiles.map((member) => html(member.name)).join(', ')}. Add skills before relying on automated owner matching.</p>` : ''}
+    ${skillRows || '<p class="chart-empty">No skills recorded yet. Add each teammate’s skills from their profile below.</p>'}
+  </section>`;
 
   const waiting = pendingInvites();
   // Leads only, because only a lead can read or cancel them -- and only when
@@ -1822,6 +1858,7 @@ export const team = () => {
       <p class="segment-key">${state.members.map((member, index) => `<span><i style="background:${SHADES[index % SHADES.length]}"></i>${html(member.name)} (${committedBy(member)} pts)</span>`).join('')}${sprint.commitment > committed ? `<span class="quiet"><i></i>Room left (${sprint.commitment - committed} pts)</span>` : ''}</p>
     </section>
     <div class="section-head"><h2>Active squad roster</h2><span class="tag mint">${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</span><p>${html(sprint.name || '')} individual point load</p></div>
+    ${skillMatrix}
     ${rows ? `<div class="team-list">${rows}</div>` : '<div class="chart-empty">Invite teammates to plan against their capacity.</div>'}
     ${invited}
     <section class="card">
@@ -2317,7 +2354,7 @@ export const work = () => {
 const boardBanner = () => {
   const narrative = state.narrative;
   if (!narrative || state.bannerClosed) return '';
-  return `<section class="intel-banner"><i class="tile">${icon('psychology', 24)}</i><div><p class="intel-title"><b>Sprint intelligence</b><span class="tag">${html(narrative.headline)}</span></p><p>${html(narrative.narrative)}</p></div><button type="button" class="button" data-view="overview">Review recommendations</button><button type="button" class="intel-close" id="banner-close" aria-label="Close">${icon('close', 20)}</button></section>`;
+  return `<section class="intel-banner"><i class="tile">${icon('psychology', 24)}</i><div><p class="intel-title"><b>Scrum Master brief</b><span class="tag">${html(narrative.headline)}</span></p><p>${html(narrative.narrative)}</p></div><button type="button" class="button" data-view="overview">Review recommendations</button><button type="button" class="intel-close" id="banner-close" aria-label="Close">${icon('close', 20)}</button></section>`;
 };
 
 /** The open story, as a side panel. Nothing else on the board moves. */
@@ -2604,6 +2641,21 @@ export const issuePanel = () => {
         .join('')}</select></label>
       <label>Labels<input id="issue-labels" value="${html((issue.labels || []).join(', '))}" placeholder="ios, payments" /></label>
     </div>
+    <label>Delivery risk reason<select id="issue-delivery-risk"><option value="">No structured risk recorded</option>${[
+      ['underestimated', 'Underestimated'],
+      ['blocked', 'Blocked by another story'],
+      ['scope_changed', 'Scope changed'],
+      ['owner_unavailable', 'Owner unavailable'],
+      ['external_dependency', 'External dependency'],
+      ['review_testing_delay', 'Review or testing delay'],
+    ]
+      .map(
+        ([value, label]) =>
+          `<option value="${value}"${issue.deliveryRiskReason === value ? ' selected' : ''}>${label}</option>`,
+      )
+      .join(
+        '',
+      )}</select><small class="muted-note">Used to improve planning patterns; it does not score the assignee.</small></label>
     <div class="blockers">
       <span class="field-label">Waiting on</span>
       ${blocking ? `<ul class="blocker-list">${blocking}</ul>` : '<p class="muted-note">Nothing. This can start whenever.</p>'}
@@ -2792,7 +2844,7 @@ const digestPanel = () => {
 export const insightPanel = () => {
   const narrative = state.narrative;
   const top = (tag) =>
-    `<div class="card-head"><div class="card-title"><i class="tile mint">${icon('psychology', 18)}</i><h2>AI planner signals</h2></div>${tag}</div>`;
+    `<div class="card-head"><div class="card-title"><i class="tile mint">${icon('psychology', 18)}</i><div><h2>Daily Scrum Master brief</h2><p>Risks, blockers and the next useful intervention</p></div></div>${tag}</div>`;
   const update = state.sprints.length
     ? `<button type="button" class="pill-button" id="write-update">${spark(12)}Stakeholder update</button>`
     : '';
@@ -2823,9 +2875,34 @@ export const insightPanel = () => {
       ? `</ul><details class="signals-more"><summary>${all.length - 3} more ${all.length === 4 ? 'signal' : 'signals'}</summary><ul class="signals">${signalRows(all.slice(3))}`
       : '');
   const byModel = narrative.generated_by !== 'rules';
+  const vague = state.backlog.filter(
+    (story) => !story.description?.trim() && !(story.checklist || []).length,
+  ).length;
+  const oversized = state.backlog.filter((story) => Number(story.points) >= 13).length;
+  const unestimated = state.backlog.filter((story) => !Number(story.points)).length;
+  const missingSkills = state.members.filter((member) => !(member.skills || '').trim()).length;
+  const actionItems = [
+    vague
+      ? `<button type="button" data-view="backlog">${icon('edit_note', 18)}Clarify ${vague} vague ${vague === 1 ? 'story' : 'stories'}</button>`
+      : '',
+    oversized
+      ? `<button type="button" data-view="backlog">${icon('edit_note', 18)}Review ${oversized} oversized ${oversized === 1 ? 'story' : 'stories'}</button>`
+      : '',
+    unestimated
+      ? `<button type="button" data-view="backlog">${icon('speed', 18)}Estimate ${unestimated} ${unestimated === 1 ? 'story' : 'stories'}</button>`
+      : '',
+    missingSkills
+      ? `<button type="button" data-view="team">${icon('groups', 18)}Complete ${missingSkills} skill ${missingSkills === 1 ? 'profile' : 'profiles'}</button>`
+      : '',
+    all.some((signal) => signal.code === 'over_assigned')
+      ? `<button type="button" data-rebalance>${icon('balance', 18)}Preview a rebalance</button>`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('');
   return `<section class="card panel insight${byModel ? ' ai' : ''}">${top(update || '<span class="tag">Realtime</span>')}<div class="insight-box"><p class="insight-by">${spark(14)}${byModel ? `${html(narrative.generated_by)} synthesis` : 'From your data'}</p><b class="insight-headline">${html(narrative.headline)}</b><p>${html(narrative.narrative)}</p></div>${
     signals ? `<ul class="signals">${signals}</ul>${all.length > 3 ? '</details>' : ''}` : ''
-  }<p class="refresh">${
+  }${actionItems ? `<div class="scrum-actions"><p><b>Recommended actions</b><span>Nothing changes until you review and confirm.</span></p><div>${actionItems}</div></div>` : ''}<p class="refresh">${
     narrative.generated_by === 'rules'
       ? 'Written from your data'
       : `Written by ${html(narrative.generated_by)}`
@@ -2876,7 +2953,7 @@ export const plan = () => {
     )
     .join(
       '',
-    )}</select></label><label class="planning-backlog"><input type="checkbox" id="planning-backlog" ${state.planningIncludeBacklog ? 'checked' : ''} ${state.applyingPlan || state.planning ? 'disabled' : ''} /> Include backlog</label>`;
+    )}</select></label><label class="plan-sprint-picker"><span class="sr-only">Planning scenario</span><select id="planning-scenario" aria-label="Planning scenario" ${state.applyingPlan || state.planning ? 'disabled' : ''}><option value="safe"${state.planningScenario === 'safe' ? ' selected' : ''}>Safe · 25% reserve</option><option value="balanced"${state.planningScenario === 'balanced' ? ' selected' : ''}>Balanced · 15% reserve</option><option value="aggressive"${state.planningScenario === 'aggressive' ? ' selected' : ''}>Aggressive · no reserve</option></select></label><label class="planning-backlog"><input type="checkbox" id="planning-backlog" ${state.planningIncludeBacklog ? 'checked' : ''} ${state.applyingPlan || state.planning ? 'disabled' : ''} /> Include backlog</label>`;
   const intro = head(
     state.sprints.length ? `Plan ${html(sprint.name)}` : 'Plan sprint',
     'Assign the work',
@@ -2931,8 +3008,83 @@ export const plan = () => {
         : 'Room for the unexpected',
     }),
   ].join('')}</div>`;
+  const plannerReviews = state.memories
+    .filter((memory) => memory.plan_feedback)
+    .map((memory) => memory.plan_feedback);
+  const reviewTotals = plannerReviews.reduce(
+    (totals, review) => ({
+      accepted: totals.accepted + Number(review.accepted_unchanged || 0),
+      owners: totals.owners + Number(review.owner_changes || 0),
+      estimates: totals.estimates + Number(review.estimate_changes || 0),
+      rejected: totals.rejected + Number(review.rejected || 0),
+    }),
+    { accepted: 0, owners: 0, estimates: 0, rejected: 0 },
+  );
+  const plannerOutcomes = state.memories
+    .filter((memory) => memory.plan_outcome)
+    .map((memory) => memory.plan_outcome);
+  const outcomeTotals = plannerOutcomes.reduce(
+    (totals, outcome) => ({
+      reviewed: totals.reviewed + Number(outcome.reviewed_suggestions || 0),
+      completed: totals.completed + Number(outcome.completed || 0),
+      carried: totals.carried + Number(outcome.carried_over || 0),
+      reassigned: totals.reassigned + Number(outcome.reassigned_after_review || 0),
+      resized: totals.resized + Number(outcome.estimate_changed_after_review || 0),
+    }),
+    { reviewed: 0, completed: 0, carried: 0, reassigned: 0, resized: 0 },
+  );
+  const enoughOutcomes = outcomeTotals.reviewed >= 3;
+  const outcomeRate = (value) => (outcomeTotals.reviewed ? value / outcomeTotals.reviewed : 0);
+  const recommendedScenario = !enoughOutcomes
+    ? null
+    : outcomeRate(outcomeTotals.carried) >= 0.2 || outcomeRate(outcomeTotals.resized) >= 0.3
+      ? 'safe'
+      : outcomeTotals.reviewed >= 10 &&
+          outcomeRate(outcomeTotals.completed) >= 0.9 &&
+          outcomeRate(outcomeTotals.reassigned) <= 0.1 &&
+          outcomeRate(outcomeTotals.resized) <= 0.1
+        ? 'aggressive'
+        : 'balanced';
+  const calibrationReasons = enoughOutcomes
+    ? [
+        outcomeRate(outcomeTotals.carried) >= 0.2
+          ? `${Math.round(outcomeRate(outcomeTotals.carried) * 100)}% carry-over suggests more reserve`
+          : '',
+        outcomeRate(outcomeTotals.resized) >= 0.3
+          ? `${Math.round(outcomeRate(outcomeTotals.resized) * 100)}% were resized after planning`
+          : '',
+        outcomeRate(outcomeTotals.reassigned) >= 0.2
+          ? `${Math.round(outcomeRate(outcomeTotals.reassigned) * 100)}% changed owner after planning`
+          : '',
+      ].filter(Boolean)
+    : [];
+  const planningScorecard = plannerReviews.length
+    ? `<section class="card planning-scorecard">
+        <div class="card-head"><div><h2>Planner review history</h2><p>How leads edited AI proposals before assigning them.</p></div><span class="tag">${plannerReviews.length} ${plannerReviews.length === 1 ? 'review' : 'reviews'}</span></div>
+        <div class="scorecard-counts">
+          <p><b>${reviewTotals.accepted}</b><span>accepted unchanged</span></p>
+          <p><b>${reviewTotals.owners}</b><span>owner changes</span></p>
+          <p><b>${reviewTotals.estimates}</b><span>estimate changes</span></p>
+          <p><b>${reviewTotals.rejected}</b><span>rejected</span></p>
+        </div>
+        ${
+          plannerOutcomes.length
+            ? `<div class="planning-outcomes"><h3>Closed-sprint outcomes</h3><p><b>${outcomeTotals.completed} of ${outcomeTotals.reviewed}</b> reviewed suggestions completed · <b>${outcomeTotals.carried}</b> carried over · <b>${outcomeTotals.reassigned}</b> reassigned later · <b>${outcomeTotals.resized}</b> resized later</p></div>`
+            : '<p class="planning-outcomes">Outcome comparison appears after a sprint with reviewed suggestions closes.</p>'
+        }
+        <div class="planning-calibration">
+          <div><h3>Scenario calibration</h3><p>${
+            recommendedScenario
+              ? `${calibrationReasons.length ? calibrationReasons.map(html).join(' · ') : 'Recent reviewed work has been comparatively stable'}. Recommended: <b>${recommendedScenario}</b>.`
+              : `Collecting evidence: ${outcomeTotals.reviewed} of 3 reviewed outcomes available.`
+          }</p></div>
+          ${recommendedScenario && recommendedScenario !== state.planningScenario ? `<button type="button" class="button" data-use-scenario="${recommendedScenario}">Use ${recommendedScenario}</button>` : ''}
+        </div>
+        <p class="muted-note">These are review decisions, not an AI accuracy score. A later sprint outcome is needed to judge whether a suggestion worked.</p>
+      </section>`
+    : '';
   if (!proposal) {
-    return `${intro}${steps}${cards}<div class="chart-empty">${icon('rocket_launch', 28)}<span>Add stories to the board, then plan the sprint. Owners are proposed around everyone’s hours and leave, and nothing is saved until you accept.</span></div>`;
+    return `${intro}${steps}${cards}${planningScorecard}<div class="chart-empty">${icon('rocket_launch', 28)}<span>Add stories to the board, then plan the sprint. Owners are proposed around everyone’s hours and leave, and nothing is saved until you accept.</span></div>`;
   }
 
   const options = (selected) =>
@@ -2975,7 +3127,8 @@ export const plan = () => {
         <div class="plan-story">
           <p class="plan-meta">${story?.number ? `<b>${html(state.project?.key || '')}-${story.number}</b>` : ''}${epic ? epicChip(epic) : ''}${story ? priorityChip(story.priority) : ''}</p>
           <p class="title">${html(row.title)}</p>
-          <p class="why">${html(row.reason)}</p>
+          <p class="why"><span class="plan-confidence ${html(row.confidence || 'low')}">${html(row.confidence || 'low')} confidence</span>${html(row.reason)}</p>
+          ${(row.match_evidence || []).length ? `<ul class="plan-evidence">${row.match_evidence.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}
         </div>
         <label class="plan-owner">${icon('person', 18)}<select id="plan-owner-${row.issue_id}" data-field="assignee" aria-label="Assignee for ${html(row.title)}" ${state.applyingPlan ? 'disabled' : ''}>${options(row.assignee_id)}</select></label>
         <label class="plan-points"><input id="plan-points-${row.issue_id}" type="number" min="0" step="1" value="${row.story_points ?? ''}" data-field="points" aria-label="Story points for ${html(row.title)}" ${state.applyingPlan ? 'disabled' : ''} /><small>pts</small></label>
@@ -3014,8 +3167,129 @@ export const plan = () => {
       </div>`;
     })
     .join('');
+  const skillOwners = new Map();
+  for (const member of state.members) {
+    for (const raw of (member.skills || '').split(/[,;/]/)) {
+      const skill = raw.trim();
+      if (!skill) continue;
+      const key = skill.toLowerCase();
+      if (!skillOwners.has(key)) skillOwners.set(key, { skill, owners: [] });
+      skillOwners.get(key).owners.push(member.name);
+    }
+  }
+  const busFactorWarnings = [...skillOwners.values()]
+    .filter((entry) => entry.owners.length === 1)
+    .slice(0, 5)
+    .map(
+      (entry) =>
+        `<li>${icon('groups', 20)}<p><b>${html(entry.skill)}</b> is recorded for ${html(entry.owners[0])} only. Pair this work when practical to spread knowledge.</p></li>`,
+    )
+    .join('');
+  const dependencyStories = allStories().filter((story) => story.status !== 'done');
+  const dependencyById = new Map(dependencyStories.map((story) => [story.id, story]));
+  const dependentCounts = new Map();
+  for (const story of dependencyStories)
+    for (const blocker of story.blockedBy || [])
+      if (dependencyById.has(blocker))
+        dependentCounts.set(blocker, (dependentCounts.get(blocker) || 0) + 1);
+  const criticalBlocker = [...dependentCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, count]) => ({ story: dependencyById.get(id), count }))[0];
+  const parallelReady = dependencyStories.filter(
+    (story) => !(story.blockedBy || []).some((blocker) => dependencyById.has(blocker)),
+  ).length;
+  const overloadedIds = new Set(
+    proposal.workload.filter((row) => row.over_capacity).map((row) => row.member_id),
+  );
+  const overloadedBlockers = [...dependentCounts.keys()].filter((id) =>
+    overloadedIds.has(dependencyById.get(id)?.assignee),
+  );
+  const dependencySignals = `${
+    criticalBlocker
+      ? `<li>${icon('account_tree', 20)}<p><b>${html(criticalBlocker.story.title)}</b> is on the critical path for ${criticalBlocker.count} ${criticalBlocker.count === 1 ? 'story' : 'stories'}. Prioritize its review and unblock it first.</p></li>`
+      : ''
+  }<li>${icon('account_tree', 20)}<p>${parallelReady} unfinished ${parallelReady === 1 ? 'story is' : 'stories are'} ready to proceed in parallel without an unfinished dependency.</p></li>${
+    overloadedBlockers.length
+      ? `<li>${icon('warning', 20)}<p>${overloadedBlockers.length} blocking ${overloadedBlockers.length === 1 ? 'story is' : 'stories are'} owned by someone over capacity. Reassign or reduce their load before downstream work stalls.</p></li>`
+      : ''
+  }`;
+  const simulation = state.sprintSimulation || {};
+  const simulatedMember = state.members.find((member) => member.id === simulation.memberId);
+  const unavailableHours = simulatedMember
+    ? Number(simulation.unavailableDays || 0) * Number(simulatedMember.capacityPerDay || 8)
+    : 0;
+  const changePoints = Number(simulation.urgentPoints || 0) + Number(simulation.growthPoints || 0);
+  const delayedPoints = Number(simulation.blockedPoints || 0);
+  const extraHours = changePoints * proposal.hours_per_point + unavailableHours;
+  const spareHours = proposal.workload.reduce(
+    (sum, row) => sum + Math.max(0, row.available_hours - row.assigned_hours),
+    0,
+  );
+  const projectedShortfall = Math.max(0, extraHours - spareHours);
+  const simulationTone = projectedShortfall || delayedPoints ? 'watch' : 'mint';
+  const simulationResult = projectedShortfall
+    ? `${Math.round(projectedShortfall)}h beyond current spare capacity`
+    : delayedPoints
+      ? `${delayedPoints} points remain exposed to an unresolved blocker`
+      : `${Math.round(Math.max(0, spareHours - extraHours))}h spare after this scenario`;
+  const simulator = `<section class="card sprint-simulator">
+    <div class="card-head"><div><h2>What-if sprint simulator</h2><p>Explore disruption without changing the real plan.</p></div><span class="tag ${simulationTone}">${projectedShortfall || delayedPoints ? 'At risk' : 'Within capacity'}</span></div>
+    <div class="simulator-fields">
+      <label>Unavailable teammate<select data-simulation="memberId"><option value="">Nobody</option>${state.members.map((member) => `<option value="${member.id}"${member.id === simulation.memberId ? ' selected' : ''}>${html(member.name)}</option>`).join('')}</select></label>
+      <label>Unavailable days<input data-simulation="unavailableDays" type="number" min="0" max="20" step="0.5" value="${Number(simulation.unavailableDays || 0)}" /></label>
+      <label>Urgent incoming points<input data-simulation="urgentPoints" type="number" min="0" max="100" value="${Number(simulation.urgentPoints || 0)}" /></label>
+      <label>Estimate growth<input data-simulation="growthPoints" type="number" min="0" max="100" value="${Number(simulation.growthPoints || 0)}" /></label>
+      <label>Blocked points<input data-simulation="blockedPoints" type="number" min="0" max="100" value="${Number(simulation.blockedPoints || 0)}" /></label>
+    </div>
+    <div class="simulation-result"><b>${html(simulationResult)}</b><span>${Math.round(extraHours)}h added or unavailable · ${Math.round(spareHours)}h current spare${delayedPoints ? ` · ${delayedPoints} blocked pts` : ''}</span></div>
+    <p class="muted-note">This is a capacity sensitivity check, not a promise or a saved plan. Re-plan to produce validated assignments.</p>
+  </section>`;
+  const assignedStories = proposal.assignments
+    .map((row) => ({ row, story: allStories().find((story) => story.id === row.issue_id) }))
+    .filter((item) => item.story);
+  const maintenanceByOwner = new Map();
+  for (const { row, story } of assignedStories)
+    if (['bug', 'task'].includes(story.type))
+      maintenanceByOwner.set(
+        row.assignee_id,
+        (maintenanceByOwner.get(row.assignee_id) || 0) + Number(row.story_points || 0),
+      );
+  const maintenanceTotal = [...maintenanceByOwner.values()].reduce(
+    (sum, points) => sum + points,
+    0,
+  );
+  const maintenanceLeader = [...maintenanceByOwner.entries()].sort((a, b) => b[1] - a[1])[0];
+  const fairnessWarning =
+    maintenanceLeader && maintenanceTotal >= 5 && maintenanceLeader[1] / maintenanceTotal > 0.6
+      ? `${state.members.find((member) => member.id === maintenanceLeader[0])?.name || 'One teammate'} holds ${Math.round((maintenanceLeader[1] / maintenanceTotal) * 100)}% of planned bug and maintenance points. Review the distribution and learning opportunities.`
+      : '';
+  const goalWords = new Set(
+    (sprint.goal || '')
+      .toLowerCase()
+      .match(/[a-z0-9]{3,}/g)
+      ?.filter((word) => !['the', 'and', 'for', 'with', 'from', 'this', 'that'].includes(word)) ||
+      [],
+  );
+  const goalPoints = assignedStories
+    .filter(({ story }) =>
+      [...goalWords].some((word) =>
+        `${story.title} ${story.description || ''}`.toLowerCase().includes(word),
+      ),
+    )
+    .reduce((sum, { row }) => sum + Number(row.story_points || 0), 0);
+  const assignedPoints = proposal.assignments.reduce(
+    (sum, row) => sum + Number(row.story_points || 0),
+    0,
+  );
+  const goalCoverage =
+    goalWords.size && assignedPoints ? Math.round((goalPoints / assignedPoints) * 100) : null;
+  const goalSignal =
+    goalCoverage === null
+      ? 'Add a concrete sprint goal to measure alignment.'
+      : `${goalCoverage}% of proposed points have text matching the sprint goal. Review the rest for necessary support work or distraction.`;
 
-  return `${intro}${steps}${cards}
+  return `${intro}${steps}${cards}${planningScorecard}
+    ${simulator}
     <div class="split-grid">
       <div class="stack">
         <section class="card">
@@ -3023,6 +3297,7 @@ export const plan = () => {
           <div class="plan-summary">
             <span>${spark(13)}Estimated by <strong>${proposal.generated_by === 'rules' ? 'capacity rules' : html(proposal.generated_by)}</strong></span>
             <span>This team averages <strong>${proposal.hours_per_point}h</strong> a point</span>
+            <span><strong>Learning loop</strong>: estimates use completed work; owner matches use recorded skills and relevant history</span>
             <span><strong>${proposal.headroom_percent}%</strong> buffer target · ${proposal.headroomKept ? 'kept' : 'reduced by this draft'}</span>
             ${proposal.rebalance ? '<span><strong>Rebalanced</strong>: owned work may change hands</span>' : ''}
           </div>
@@ -3056,6 +3331,10 @@ export const plan = () => {
                   `<li>${icon('shield', 20)}<p>${html(row.member_name)} is away ${row.holiday_days} ${row.holiday_days === 1 ? 'day' : 'days'}; their share is capped to the hours left.</p></li>`,
               )
               .join('')}
+            ${busFactorWarnings}
+            ${dependencySignals}
+            <li>${icon('flag', 20)}<p><b>Sprint-goal confidence:</b> ${html(goalSignal)}</p></li>
+            ${fairnessWarning ? `<li>${icon('balance', 20)}<p><b>Planning fairness:</b> ${html(fairnessWarning)}</p></li>` : '<li>' + icon('balance', 20) + '<p><b>Planning fairness:</b> no teammate holds a disproportionate share of visible bug and maintenance points.</p></li>'}
           </ul>
           ${unplanned}
           ${proposal.retryPending ? '<p class="plan-stale" role="alert">The saved result could not be confirmed. Retry the same approval safely; already saved assignments will not be duplicated.</p>' : proposal.staleReason ? `<p class="plan-stale" role="alert">${html(proposal.staleReason)} Re-plan to review current work and availability.</p>` : ''}
@@ -3090,7 +3369,15 @@ const tidyPanel = () => {
     tidy.review ? `${tidy.review.checked} stories looked at` : 'Looking over the backlog…'
   }</h2></div><button type="button" class="drawer-close" id="tidy-close" aria-label="Close">✕</button></div>`;
   if (!tidy.review) return `<section class="panel tidy ai">${head}${thinking}</section>`;
-  const { duplicates, unclear, unestimated } = tidy.review;
+  const {
+    duplicates,
+    unclear,
+    unestimated,
+    missing_acceptance: missingAcceptance = [],
+    oversized = [],
+    dependency_gaps: dependencyGaps = [],
+    skill_gaps: skillGaps = [],
+  } = tidy.review;
   const story = (ref) =>
     `<button type="button" class="ask-source" data-open-story="${ref.issue_id}">${html(ref.label)}</button>`;
   const some = (refs) =>
@@ -3116,7 +3403,14 @@ const tidyPanel = () => {
         : '';
   const section = (title, why, body) =>
     `<div class="tidy-group"><h3>${title}</h3><p class="muted-note">${why}</p>${body}</div>`;
-  const clean = !duplicates.length && !unclear.length && !unestimated.length;
+  const clean =
+    !duplicates.length &&
+    !unclear.length &&
+    !unestimated.length &&
+    !missingAcceptance.length &&
+    !oversized.length &&
+    !dependencyGaps.length &&
+    !skillGaps.length;
   return `<section class="panel tidy ai">${head}
     ${clean ? '<p class="muted-note">Nothing to tidy. Every story has a description or checklist and an estimate, and no two look alike.</p>' : ''}
     ${
@@ -3151,6 +3445,10 @@ const tidyPanel = () => {
           )
         : ''
     }
+    ${missingAcceptance.length ? section(`${missingAcceptance.length} without acceptance criteria`, 'They describe work but do not say how the team will know it is done.', `<div class="ask-sources">${some(missingAcceptance)}</div>`) : ''}
+    ${oversized.length ? section(`${oversized.length} oversized ${oversized.length === 1 ? 'story' : 'stories'}`, 'Thirteen-point work is a refinement prompt: confirm it fits, or use the reviewed split workflow.', `<div class="ask-sources">${some(oversized)}</div>`) : ''}
+    ${dependencyGaps.length ? section(`${dependencyGaps.length} possible dependency ${dependencyGaps.length === 1 ? 'gap' : 'gaps'}`, 'Their text says they wait on or require something, but no blocker is linked.', `<div class="ask-sources">${some(dependencyGaps)}</div>`) : ''}
+    ${skillGaps.length ? section(`${skillGaps.length} without recorded skill coverage`, 'Their labels do not match any teammate’s recorded skills. Confirm the labels or add capability before planning.', `<div class="ask-sources">${some(skillGaps)}</div>`) : ''}
   </section>`;
 };
 

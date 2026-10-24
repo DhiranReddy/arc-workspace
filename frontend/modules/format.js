@@ -49,6 +49,10 @@ export const html = (value) =>
 const toasts = [];
 
 export const paintToasts = () => {
+  // A notification may outlive a replaced page (notably during test teardown
+  // or a native window close). Its timer may still clean the in-memory queue,
+  // but there is no document left to repaint.
+  if (typeof document === 'undefined' || !document.body) return;
   let host = document.querySelector('#toasts');
   if (!toasts.length) {
     host?.remove();

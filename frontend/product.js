@@ -54,6 +54,7 @@ import { commands, filterCommands, paletteTemplate } from './modules/palette.js'
 import { storage } from './modules/storage.js';
 import { consumeEntryEmail, emailProfile } from './modules/entry.js';
 import { confirmAction } from './modules/dialogs.js';
+import { bindTransientPanels } from './modules/transient-panels.js';
 import { saveAppearance } from './modules/appearance.js';
 import { bindWorkspace, ensureWorkspace, prepareWorkspaceAccount } from './modules/workspace.js';
 import { bindBusiness, ensureBusiness, prepareBusinessAccount } from './modules/business.js';
@@ -329,6 +330,12 @@ const render = ({ keepTyped = false } = {}) => {
     state.split.conflictVerified = true;
   }
   const sameWorkspace = renderedEpoch === state.workspaceEpoch;
+  const navigationScroll = sameWorkspace
+    ? ['.side-nav', '.mobile-more-sheet'].map((selector) => [
+        selector,
+        document.querySelector(selector)?.scrollTop || 0,
+      ])
+    : [];
   const retainedDrawer =
     keepTyped && sameWorkspace ? document.getElementById('issue-drawer') : null;
   const captured = sameWorkspace ? captureFocus() : null;
@@ -399,6 +406,10 @@ const render = ({ keepTyped = false } = {}) => {
     const details = document.getElementById(id);
     if (details?.tagName === 'DETAILS') details.open = true;
   }
+  for (const [selector, top] of navigationScroll) {
+    const scroller = document.querySelector(selector);
+    if (scroller) scroller.scrollTop = top;
+  }
   if (state.issueEdit?.dirty) {
     document.querySelector('#issue-drawer')?.classList.add('has-unsaved');
     const status = document.querySelector('.drawer-save-state');
@@ -432,6 +443,7 @@ const issueFields = (issue) => ({
   priority: issue.priority || 'medium',
   epic_id: issue.epicId || null,
   labels: issue.labels || [],
+  delivery_risk_reason: issue.deliveryRiskReason || null,
 });
 
 const updatePlanPreview = () => {
@@ -505,6 +517,12 @@ const bindPlanApproval = () => {
       operation_id: crypto.randomUUID(),
       revision: proposal.revision,
       assignments: [...rows, ...cleared],
+      suggestions: proposal.assignments.map((row) => ({
+        issue_id: row.issue_id,
+        story_points: row.story_points,
+        assignee_id: row.assignee_id,
+        confidence: row.confidence || 'low',
+      })),
       allow_over_capacity: Boolean(proposal.allowOverCapacity),
     };
     persist();
@@ -1556,6 +1574,7 @@ const MODALS = {
         <p class="copilot-head"><i class="dot"></i>AI estimation &amp; complexity copilot</p>
         <div class="copilot-main"><p><strong id="points-shown">–</strong><span>Story points</span></p><button type="button" class="ai-inline" id="write-story">${spark(13)}Write the rest from the title</button></div>
         <p class="ai-note" id="write-note" role="status">Type the title, and the model drafts the description, the acceptance criteria and an estimate from it.</p>
+        <div id="owner-suggestions" class="owner-suggestions" aria-live="polite"></div>
         <div class="copilot-points"><span>Points</span><div role="group" aria-label="Story points">${[
           0, 1, 2, 3, 5, 8, 13,
         ]
@@ -1662,6 +1681,30 @@ const MODALS = {
           if (draft.story_points) fields.story_points.value = draft.story_points;
           showPoints();
           fields.issue_type.value = draft.issue_type;
+          const suggestions = form.querySelector('#owner-suggestions');
+          const skills = (draft.required_skills || [])
+            .map((skill) => `<span>${html(skill)}</span>`)
+            .join('');
+          const owners = (draft.owner_candidates || [])
+            .map(
+              (candidate) =>
+                `<button type="button" data-owner-candidate="${html(candidate.member_id)}"><b>${html(candidate.member_name)}</b><em>${html(candidate.confidence)} confidence</em><small>${html(candidate.reason)}</small>${(candidate.evidence || []).map((item) => `<i>${html(item)}</i>`).join('')}</button>`,
+            )
+            .join('');
+          suggestions.innerHTML = `${skills ? `<p class="owner-skills"><b>Skills needed</b>${skills}</p>` : ''}${draft.skill_gap ? `<p class="owner-gap"><b>Skill gap</b> ${html(draft.skill_gap)}</p>` : ''}${owners ? `<p class="owner-heading"><b>Best owner matches</b><span>Pick one, or leave it for sprint planning.</span></p><div class="owner-candidates">${owners}</div>` : ''}${(draft.risks || []).length ? `<details><summary>Scope and delivery risks</summary><ul>${draft.risks.map((risk) => `<li>${html(risk)}</li>`).join('')}</ul></details>` : ''}`;
+          if ((draft.estimate_evidence || []).length)
+            suggestions.insertAdjacentHTML(
+              'beforeend',
+              `<details><summary>Why this estimate?</summary><ul>${draft.estimate_evidence.map((item) => `<li>${html(item)}</li>`).join('')}</ul></details>`,
+            );
+          suggestions.querySelectorAll('[data-owner-candidate]').forEach((candidate) => {
+            candidate.onclick = () => {
+              fields.assignee_id.value = candidate.dataset.ownerCandidate;
+              suggestions
+                .querySelectorAll('[data-owner-candidate]')
+                .forEach((item) => item.classList.toggle('selected', item === candidate));
+            };
+          });
           note.textContent = `Written by ${draft.generated_by}. Change anything before adding it.`;
         } catch (error) {
           if (here() && form.isConnected) note.textContent = error.message || 'That did not work.';
@@ -2113,6 +2156,13 @@ const modal = (type, options = {}) => {
   };
 };
 const bind = () => {
+  bindTransientPanels({
+    dismissInbox: (restoreFocus) => {
+      state.inboxOpen = false;
+      render({ keepTyped: true });
+      if (restoreFocus) document.querySelector('#inbox')?.focus({ preventScroll: true });
+    },
+  });
   document.querySelectorAll('[data-resume-review]').forEach((button) => {
     button.onclick = async () => {
       if (button.disabled) return;
@@ -2239,12 +2289,14 @@ const bind = () => {
   if (state.user) listenForChanges();
   document.querySelector('#ask-open')?.addEventListener('click', () => {
     state.askOpen = !state.askOpen;
+    state.inboxOpen = false;
     render();
     if (state.askOpen) document.querySelector('#ask-text')?.focus();
   });
   document.querySelector('#ask-close')?.addEventListener('click', () => {
     state.askOpen = false;
     render();
+    document.querySelector('#ask-open')?.focus({ preventScroll: true });
   });
   document.querySelector('#ask-new')?.addEventListener('click', () => {
     if (state.asking) return;
@@ -2286,6 +2338,7 @@ const bind = () => {
   if (thread) thread.scrollTop = thread.scrollHeight;
   document.querySelector('#inbox')?.addEventListener('click', () => {
     state.inboxOpen = !state.inboxOpen;
+    if (state.inboxOpen) state.askOpen = false;
     render();
     if (state.inboxOpen) syncInbox();
   });
@@ -2324,6 +2377,7 @@ const bind = () => {
       (button.onclick = (event) => {
         event.preventDefault();
         state.view = button.dataset.view;
+        state.inboxOpen = false;
         if (state.view === 'company') {
           state.companyData = null;
           state.companyError = '';
@@ -2336,12 +2390,6 @@ const bind = () => {
   document
     .querySelector('#mobile-project-switch')
     ?.addEventListener('click', () => modal('project'));
-  document.querySelector('.mobile-more')?.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !event.currentTarget.open) return;
-    event.preventDefault();
-    event.currentTarget.open = false;
-    event.currentTarget.querySelector('summary')?.focus();
-  });
   document.querySelector('#invite-side')?.addEventListener('click', () => modal('invite'));
   document.querySelector('#invite-team')?.addEventListener('click', () => modal('invite'));
   document
@@ -2388,6 +2436,28 @@ const bind = () => {
     state.plan = null;
     persist();
     render();
+  });
+  document.querySelector('#planning-scenario')?.addEventListener('change', (event) => {
+    if (state.applyingPlan || state.planning) return;
+    state.planningScenario = event.target.value;
+    state.plan = null;
+    persist();
+    planSprint();
+  });
+  document.querySelector('[data-use-scenario]')?.addEventListener('click', (event) => {
+    if (state.applyingPlan || state.planning) return;
+    state.planningScenario = event.currentTarget.dataset.useScenario;
+    state.plan = null;
+    persist();
+    planSprint();
+  });
+  document.querySelectorAll('[data-simulation]').forEach((field) => {
+    field.addEventListener('change', () => {
+      const simulation = state.sprintSimulation;
+      if (field.dataset.simulation === 'memberId') simulation.memberId = field.value;
+      else simulation[field.dataset.simulation] = Math.max(0, Number(field.value) || 0);
+      render({ keepTyped: true });
+    });
   });
   document.querySelectorAll('.plan-row [data-field]').forEach((field) => {
     field.addEventListener(field.tagName === 'SELECT' ? 'change' : 'input', () => {
@@ -4899,6 +4969,7 @@ const bind = () => {
               .filter(Boolean),
           ),
         ],
+        delivery_risk_reason: document.querySelector('#issue-delivery-risk')?.value || null,
       };
       const baseline = state.issueEdit?.id === issue.id ? state.issueEdit : null;
       const before = baseline?.before || issueFields(issue);
@@ -5301,6 +5372,8 @@ const planSprint = async ({ backlog = state.planningIncludeBacklog, rebalance = 
   state.planning = true;
   render();
   const query = new URLSearchParams();
+  const scenario = state.planningScenario || 'balanced';
+  query.set('headroom', { safe: '0.25', balanced: '0.15', aggressive: '0' }[scenario] || '0.15');
   if (backlog) query.set('include_backlog', 'true');
   if (rebalance) query.set('rebalance', 'true');
   try {
@@ -5310,6 +5383,7 @@ const planSprint = async ({ backlog = state.planningIncludeBacklog, rebalance = 
       ...plan,
       backlog,
       rebalance,
+      scenario,
       edits: {},
       allowOverCapacity: false,
       sprintSnapshot: { start: sprint.start, end: sprint.end, commitment: sprint.commitment },

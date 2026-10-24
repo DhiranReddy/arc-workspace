@@ -1,0 +1,415 @@
+/* Shared web / desktop workspace geometry. Keep reflow after visual themes:
+   decisions use the content container, excluding the desktop sidebar. */
+.content {
+  --layout-gap: clamp(14px, 2cqi, 24px);
+}
+
+.content > *,
+.content
+  :is(
+    .card,
+    .panel,
+    .stack,
+    .stat-card,
+    .page-title,
+    .card-head > *,
+    .panel-head > *,
+    .card-title > *,
+    .org-grid > *,
+    .org-form-pair > *,
+    .business-entry > *
+  ) {
+  min-inline-size: 0;
+}
+
+.content :is(h1, h2, h3, h4, p, label, .muted-note, .stat-foot, .org-message) {
+  overflow-wrap: anywhere;
+}
+
+/* WebKit gives fieldsets and grid labels intrinsic minimum widths. A long
+   select option must not become the minimum width of its containing form. */
+.content :is(form, fieldset, label) {
+  min-inline-size: 0;
+}
+
+.content fieldset {
+  max-inline-size: 100%;
+}
+
+.content :is(.org-grid, .org-time-off, .org-reschedule, .business-card, .org-role-controls) form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.content :is(.card, .panel) {
+  padding: clamp(18px, 2.5cqi, 28px);
+}
+
+.content :is(.dash-grid, .split-grid, .org-grid, .stat-cards, .business-summary) {
+  gap: var(--layout-gap);
+}
+
+.content .page-head h1 {
+  font-size: clamp(30px, 3.6cqi, 40px);
+  line-height: 1.2;
+}
+
+.content .stat-cards,
+.content:has(.journal-form) .stat-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.content .stat-card {
+  height: auto;
+  padding: clamp(18px, 2cqi, 22px);
+}
+
+.content
+  :is(
+    .stat-value,
+    .stat-foot,
+    .allocation-head,
+    .timer-head,
+    .timer-buttons,
+    .gauge-key,
+    .legend,
+    .card-title
+  ) {
+  flex-wrap: wrap;
+}
+
+.content :is(.card-head, .panel-head, .page-actions, .board-tools, .org-event-actions) > * {
+  max-inline-size: 100%;
+}
+
+.content .page-actions {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.content .page-actions .org-switch {
+  flex: 1 1 220px;
+  min-inline-size: 0;
+  inline-size: 320px;
+  max-inline-size: min(320px, 100%);
+}
+
+.content :is(.button, .pill-button) {
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: center;
+  height: auto;
+}
+
+.content :is(.button, .pill-button) > .icon {
+  flex: none;
+}
+
+.content :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.content select {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.content :is(.org-form-pair, .business-entry, [data-company-form]) label {
+  min-inline-size: 0;
+}
+
+.content
+  :is(.org-form-pair, .business-entry, [data-company-form])
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  inline-size: 100%;
+}
+
+.content .business-entry {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.6fr) minmax(0, 1fr) minmax(0, 1.5fr);
+}
+
+.content .metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.content .metric > div {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.content .metric p {
+  flex-wrap: wrap;
+}
+
+.content .metric + .metric {
+  padding-inline-start: 0;
+  border: 0;
+}
+
+.content :is(.table-scroll, .business-table-scroll, .board) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overscroll-behavior-inline: contain;
+}
+
+.content .sprint-focus {
+  gap: clamp(20px, 3cqi, 40px);
+  padding: clamp(22px, 3cqi, 34px);
+}
+
+.content :is(.epic-tiles, .suggestion-tiles) {
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+
+.content .epic-about small {
+  flex-wrap: wrap;
+}
+
+/* Let search give space back to actions rather than pushing the profile out. */
+.topbar {
+  gap: clamp(8px, 1.1vw, 16px);
+}
+
+.topbar .kbd-hint {
+  flex: 0 1 440px;
+  min-inline-size: 0;
+}
+
+.kbd-hint span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar :is(.icon-button, .inbox, .ask-button, .user-chip, .mobile-brand) {
+  flex-shrink: 0;
+}
+
+.topbar-gap {
+  min-inline-size: 0;
+}
+
+/* Overlays fit short windows as well as narrow ones. Their contents scroll,
+   while the surrounding page remains a stable size. */
+:is(.modal, .palette, .assistant, .inbox-panel) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.modal:not(.sheet .modal) {
+  max-block-size: calc(100dvh - 32px);
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.modal :is(.modal-actions, .account-actions) {
+  flex-wrap: wrap;
+}
+
+.modal .modal-actions > button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  height: auto;
+}
+
+.palette {
+  display: flex;
+  flex-direction: column;
+  max-block-size: calc(100dvh - 32px);
+}
+
+.palette-list {
+  min-block-size: 0;
+  overscroll-behavior: contain;
+}
+
+:is(.ask-thread, .ask-turn, .ask-form, .ask-form textarea, .inbox-panel > *) {
+  min-inline-size: 0;
+}
+
+.ask-thread {
+  overscroll-behavior: contain;
+}
+
+.assistant-head {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .inbox-panel {
+    position: fixed;
+    inset: calc(var(--topbar-h) + 8px) 12px auto auto;
+    width: min(380px, calc(100vw - 24px));
+    max-block-size: calc(100dvh - var(--topbar-h) - 104px - env(safe-area-inset-bottom));
+  }
+
+  .assistant {
+    /* The composer must sit above, not behind, the floating tab bar. */
+    z-index: 60;
+    border-radius: 20px 0 0 0;
+  }
+
+  .ask-form {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .mobile-more-sheet {
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+}
+
+@media (max-height: 600px) {
+  .palette-backdrop {
+    padding-block: 12px;
+  }
+
+  .sidebar {
+    padding-block: 12px;
+    gap: 8px;
+  }
+
+  .side-nav {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  .side-nav::-webkit-scrollbar {
+    display: block;
+    width: 4px;
+  }
+
+  .side-nav::-webkit-scrollbar-thumb {
+    border-radius: 4px;
+    background: var(--border-strong);
+  }
+}
+
+@container workspace-layout (max-width: 960px) {
+  .content .stat-cards,
+  .content:has(.journal-form) .stat-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .content:has(> .dash-grid) .dash-grid,
+  .content .split-grid,
+  .content .board-summary,
+  .content .org-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .content:has(> .dash-grid) .dash-grid > .stack:last-child {
+    position: static;
+  }
+}
+
+@container workspace-layout (max-width: 1100px) {
+  .content .board-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container workspace-layout (max-width: 760px) {
+  .content .page-head.reviews-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .content .reviews-head .page-actions {
+    justify-content: flex-start;
+  }
+
+  .content :is(.metrics, .business-summary, .business-entry) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .content .business-summary > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .content .brief-card .card-head {
+    flex-wrap: wrap;
+  }
+}
+
+@container workspace-layout (max-width: 680px) {
+  .content .sprint-focus {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container workspace-layout (max-width: 520px) {
+  .content .stat-cards,
+  .content:has(.journal-form) .stat-cards,
+  .content
+    :is(
+      .business-summary,
+      .org-stats,
+      .org-form-pair,
+      .org-attendee-list,
+      .synthesis,
+      .roster-stats
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .content :is(.setup-head, .setup-progress, .journal-row) {
+    min-inline-size: 0;
+    flex-wrap: wrap;
+  }
+
+  .content .setup-progress {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .content .hours-row {
+    grid-template-columns: minmax(0, 1fr) 48px;
+  }
+
+  .content .hours-row .person {
+    grid-column: 1 / -1;
+  }
+
+  .content .epic-lines li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+
+  .content .epic-progress {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    inline-size: 100%;
+  }
+}
+
+@media (max-width: 900px) {
+  .content .page-head h1 {
+    font-size: 30px;
+  }
+
+  .topbar .kbd-hint {
+    flex: 0 0 40px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+
+  .topbar .ask-button {
+    margin-inline-start: 0;
+  }
+
+  .content .day-bars {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}

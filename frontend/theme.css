@@ -5,7 +5,7 @@
    evergreen for the one thing that matters on a card and mint for progress;
    pill buttons; small uppercase labels over large bold figures. Every colour
    is a token from portal.css, so the dark theme is the same rules.
-   Loaded last, so it decides. */
+   Responsive geometry is finalized by responsive.css, after this theme. */
 
 /* Foundations -------------------------------------------------------------- */
 
@@ -1232,8 +1232,10 @@ body.offline .offline-banner {
   display: flex;
 }
 
-body:has(.mobile-more[open]) {
-  overflow: hidden;
+@media (max-width: 900px) {
+  body:has(.mobile-more[open]) {
+    overflow: hidden;
+  }
 }
 
 .offline-banner b {
@@ -6692,10 +6694,311 @@ input[type='checkbox'] {
   font-weight: 500;
 }
 .plan-story .why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin: 4px 0 0;
   color: var(--text-2);
   font-size: 12px;
   line-height: 1.4;
+}
+.plan-confidence {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--watch) 14%, transparent);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.plan-confidence.high {
+  background: color-mix(in srgb, var(--good) 16%, transparent);
+}
+.plan-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 5px 0 0;
+  padding: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  list-style: none;
+}
+.plan-evidence li::before {
+  content: '✓ ';
+  color: var(--accent-2);
+}
+.owner-suggestions:empty {
+  display: none;
+}
+.owner-suggestions {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.owner-skills,
+.owner-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+}
+.owner-skills span {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}
+.owner-heading span {
+  color: var(--text-3);
+}
+.owner-gap {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--watch-soft);
+  color: var(--watch);
+  font-size: 12px;
+}
+.owner-candidates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.owner-candidates button {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: start;
+}
+.owner-candidates button:hover,
+.owner-candidates button.selected {
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+}
+.owner-candidates :is(em, small, i) {
+  color: var(--text-3);
+  font-size: 10px;
+  font-style: normal;
+}
+.skill-matrix {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.skill-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.45fr) 1fr;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.skill-row > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+.skill-row > div {
+  display: grid;
+  gap: 6px;
+}
+.skill-owner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.skill-owner > span:last-child {
+  display: grid;
+}
+.skill-owner small {
+  color: var(--text-3);
+}
+.sprint-simulator {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.planning-scorecard {
+  margin-bottom: 18px;
+}
+
+.scorecard-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0 10px;
+}
+
+.scorecard-counts p {
+  background: var(--accent-soft);
+  border-radius: 12px;
+  margin: 0;
+  padding: 13px;
+}
+
+.scorecard-counts b,
+.scorecard-counts span {
+  display: block;
+}
+
+.scorecard-counts b {
+  font-size: 1.45rem;
+}
+
+.planning-outcomes {
+  border-top: 1px solid var(--border);
+  margin: 14px 0 10px;
+  padding-top: 14px;
+}
+
+.planning-outcomes h3,
+.planning-outcomes p {
+  margin: 0;
+}
+
+.planning-calibration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.planning-calibration h3,
+.planning-calibration p {
+  margin: 0;
+}
+
+.planning-calibration p {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.planning-calibration .button {
+  flex: 0 0 auto;
+  text-transform: capitalize;
+}
+
+.planning-outcomes p {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+
+.scorecard-counts span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  margin-top: 3px;
+}
+
+@media (max-width: 620px) {
+  .scorecard-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .planning-calibration {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+.simulator-fields {
+  display: grid;
+  grid-template-columns: 1.4fr repeat(4, minmax(110px, 1fr));
+  gap: 10px;
+}
+.simulator-fields label {
+  display: grid;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.simulator-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+.simulation-result {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.simulation-result span {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.scrum-actions {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.scrum-actions > p {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.scrum-actions > p span {
+  color: var(--text-3);
+  font-size: 11px;
+}
+.scrum-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.scrum-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+@media (max-width: 900px) {
+  .simulator-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .simulator-fields {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 700px) {
+  .skill-row {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 700px) {
+  .owner-candidates {
+    grid-template-columns: 1fr;
+  }
 }
 .plan-owner,
 .plan-points {

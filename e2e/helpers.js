@@ -26,6 +26,13 @@ export const person = async (request) => {
 const newPerson = async (request, name = 'Ada Lead') => {
   const email = `${name.split(' ')[0].toLowerCase()}-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`;
   const signup = await request.post('/auth/signup', {
+    // Uvicorn trusts proxy headers only from this loopback test server. Give
+    // each fixture identity its own documentation-range address so a complete
+    // browser run cannot consume the production signup allowance for later
+    // tests merely because every Playwright request originates at 127.0.0.1.
+    headers: {
+      'X-Forwarded-For': `192.0.2.${Math.floor(Math.random() * 254) + 1}`,
+    },
     data: { name, email, password: 'correct horse battery' },
   });
   return { ...(await signup.json()), email };
