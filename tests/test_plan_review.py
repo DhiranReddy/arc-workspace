@@ -22,12 +22,67 @@ def setup_plan(client):
 
 def test_a_fresh_reviewed_plan_assigns_the_expected_versions():
     client = TestClient(app)
-    headers, _, _, story, _, path, proposal, body = setup_plan(client)
+    headers, project, sprint, story, base, path, proposal, body = setup_plan(client)
     assert len(proposal["revision"]) == 64
     assert proposal["assignments"][0]["expected_version"] == story["version"]
+    body["suggestions"] = [
+        {
+            "issue_id": story["id"],
+            "assignee_id": project["owner_id"],
+            "story_points": proposal["assignments"][0]["story_points"],
+            "confidence": "medium",
+        }
+    ]
     accepted = client.post(f"{path}/plan/apply", headers=headers, json=body)
     assert accepted.status_code == 200
     assert accepted.json()[0]["version"] == story["version"] + 1
+    memories = client.get(f"{base}/memories", headers=headers).json()
+    feedback = next(memory for memory in memories if memory["plan_feedback"])
+    assert "1 accepted unchanged" in feedback["summary"]
+    assert feedback["plan_feedback"] == {
+        "sprint_name": "A deliberate sprint",
+        "sprint_id": sprint["id"],
+        "accepted_unchanged": 1,
+        "owner_changes": 0,
+        "estimate_changes": 0,
+        "rejected": 0,
+        "items": [
+            {
+                "issue_id": story["id"],
+                "suggested_owner_id": project["owner_id"],
+                "suggested_points": proposal["assignments"][0]["story_points"],
+                "applied_owner_id": project["owner_id"],
+                "applied_points": proposal["assignments"][0]["story_points"],
+            }
+        ],
+    }
+
+
+def test_closing_a_sprint_records_outcomes_for_reviewed_suggestions():
+    client = TestClient(app)
+    headers, project, sprint, story, base, path, proposal, body = setup_plan(client)
+    body["suggestions"] = [
+        {
+            "issue_id": story["id"],
+            "assignee_id": project["owner_id"],
+            "story_points": proposal["assignments"][0]["story_points"],
+            "confidence": "medium",
+        }
+    ]
+    assert client.post(f"{path}/plan/apply", headers=headers, json=body).status_code == 200
+    assert client.post(f"{path}/close", headers=headers, json={}).status_code == 200
+
+    memories = client.get(f"{base}/memories", headers=headers).json()
+    outcome = next(memory["plan_outcome"] for memory in memories if memory["plan_outcome"])
+    assert outcome == {
+        "sprint_name": "A deliberate sprint",
+        "sprint_id": sprint["id"],
+        "reviewed_suggestions": 1,
+        "completed": 0,
+        "carried_over": 1,
+        "reassigned_after_review": 0,
+        "estimate_changed_after_review": 0,
+    }
 
 
 @pytest.mark.parametrize(

@@ -50,8 +50,49 @@ def test_without_a_model_the_line_is_the_title() -> None:
 
     assert draft.json() == {
         'title': 'pdf invoices', 'description': '', 'acceptance': [], 'story_points': 0,
-        'issue_type': 'story', 'generated_by': 'rules',
+        'issue_type': 'story', 'required_skills': [], 'risks': [], 'estimate_evidence': [],
+        'owner_candidates': [], 'skill_gap': '', 'generated_by': 'rules',
     }
+
+
+def test_story_copilot_matches_owners_locally_without_sending_profiles_to_the_model() -> None:
+    client = TestClient(app)
+    project, ada, _, sprint, base = workspace(client)
+    members = client.get(f'{base}/members', headers=ada).json()
+    grace = next(member for member in members if member['name'] == 'Grace')
+    client.patch(
+        f"{base}/members/{grace['id']}",
+        headers=ada,
+        json={'skills': 'Postgres, billing'},
+    )
+    previous = make_issue(client, ada, project, sprint, 'Repair billing ledger', 3)
+    client.patch(
+        f"{base}/issues/{previous['id']}",
+        headers=ada,
+        json={'assignee_id': grace['id'], 'status': 'done'},
+    )
+    reply = {
+        'title': 'Reconcile billing ledger',
+        'description': 'Repair inconsistent invoice totals.',
+        'acceptance': ['Balances agree'],
+        'points': 3,
+        'type': 'task',
+        'required_skills': ['Postgres', 'billing'],
+        'risks': ['Historical rows may use an older schema'],
+    }
+
+    with patch('app.model.ask', return_value=json.dumps(reply)) as ask:
+        draft = client.post(
+            f'{base}/stories/draft', headers=ada, json={'idea': 'reconcile billing ledger'}
+        ).json()
+
+    prompt = ask.call_args.args[1]
+    assert 'Grace' not in prompt and 'Postgres, billing' not in prompt
+    assert draft['required_skills'] == ['Postgres', 'billing']
+    assert draft['risks'] == ['Historical rows may use an older schema']
+    assert any('Repair billing ledger' in item for item in draft['estimate_evidence'])
+    assert draft['owner_candidates'][0]['member_name'] == 'Grace'
+    assert draft['owner_candidates'][0]['confidence'] == 'high'
 
 
 def test_a_split_keeps_every_part_inside_a_sprint_and_refuses_a_non_split() -> None:
