@@ -75,6 +75,11 @@ def _review_record(kind: str, entity_id: UUID, value: dict) -> dict:
         raise HTTPException(422, "Review draft identity does not match its path")
     if not isinstance(value.get("revision"), str) or not value["revision"]:
         raise HTTPException(422, "Review draft needs a revision")
+    if len(value["revision"]) > 200:
+        raise HTTPException(422, "Review draft revision is too long")
+    updated_at = value.get("updatedAt")
+    if not isinstance(updated_at, (int, float)) or updated_at < 0:
+        raise HTTPException(422, "Review draft timestamp is invalid")
     encoded = json.dumps(value, separators=(",", ":"))
     if len(encoded) > 100_000:
         raise HTTPException(413, "Review draft is too large")
@@ -119,6 +124,8 @@ def save_review_draft(
     record = _review_record(kind, entity_id, payload.record)
     draft_id = uuid5(NAMESPACE_URL, f"arc:review:{actor}:{project_id}:{kind}:{entity_id}")
     previous = store.workspace_records("review_drafts", id=draft_id)
+    if previous and previous[0].record.get("updatedAt", 0) > record["updatedAt"]:
+        raise HTTPException(409, "Review draft changed on another device")
     if previous and previous[0].record.get("request"):
         old = previous[0].record["request"]
         operation = old.get("operation_id") if isinstance(old, dict) else None

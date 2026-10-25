@@ -54,6 +54,24 @@ test('both kinds survive reload, preserving the exact operation body and review 
   expect(drafts.listReviewDrafts(scope)).toHaveLength(2);
 });
 
+test('newer server drafts merge across devices without overwriting newer local work', () => {
+  const local = drafts.saveReviewDraft(scope, triage).record;
+  const remote = {
+    ...local,
+    revision: 'remote-newer',
+    updatedAt: local.updatedAt + 1,
+    fields: { ...local.fields, title: 'Edited elsewhere' },
+  };
+  expect(drafts.mergeReviewDraft(scope, remote).record.fields.title).toBe('Edited elsewhere');
+  expect(
+    drafts.mergeReviewDraft(scope, {
+      ...remote,
+      revision: 'remote-older',
+      updatedAt: local.updatedAt,
+    }).record.revision,
+  ).toBe('remote-newer');
+});
+
 test('origin storage is scoped further by account, project, kind and escaped entity identity', () => {
   drafts.saveReviewDraft(scope, split);
   expect(drafts.listReviewDrafts({ ...scope, userId: 'u2' })).toEqual([]);

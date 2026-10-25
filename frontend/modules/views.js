@@ -3817,7 +3817,7 @@ export const backlog = () => {
         rows
           ? `<div class="backlog-list"><div class="backlog-head" aria-hidden="true"><span>Rank</span><span>Key</span><span>Story title</span><span>Epic</span><span>Estimate</span><span>Priority</span><span>Assignee</span><span>Actions</span></div>${rows}</div>`
           : narrowed && state.backlog.length
-            ? '<div class="chart-empty">None of the loaded stories match.</div>'
+            ? '<div class="chart-empty">No backlog stories match these filters.</div>'
             : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
       }
       <div class="backlog-foot"><p>Showing ${Math.min(BACKLOG_ROWS, matching.length - page * BACKLOG_ROWS)} of ${narrowed ? matching.length : total} ${total === 1 ? 'story' : 'stories'}${narrowed ? ` <button class="link" id="clear-filters">Show everything</button>` : ''}${state.sprints.length ? ` <span class="sep">•</span> <b>Next sprint planning capacity: ${html(sprint.name)} has ${sprint.commitment} pts committed</b>` : ''}</p>${more}</div>

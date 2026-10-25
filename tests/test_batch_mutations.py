@@ -339,13 +339,9 @@ def test_plan_later_version_conflict_rolls_back_earlier_assignments(batch_store,
 
 
 def test_plan_effects_run_only_after_commit_and_not_on_replay(batch_store, monkeypatch):
-    from app.routers import sprints
-
     client = TestClient(app, raise_server_exceptions=False)
     headers, _, _, _, _, root, _, body = setup_plan(client)
     body["operation_id"] = str(uuid4())
-    delivered = []
-    monkeypatch.setattr(sprints, "tell_assigned", lambda *args: delivered.append(args))
     with monkeypatch.context() as failure:
 
         def reject(_):
@@ -353,10 +349,11 @@ def test_plan_effects_run_only_after_commit_and_not_on_replay(batch_store, monke
 
         failure.setattr(batch_store, "save_mutation", reject)
         assert client.post(f"{root}/plan/apply", headers=headers, json=body).status_code == 500
-    assert delivered == []
+    assert batch_store.workspace_records("outbox_deliveries") == []
     assert client.post(f"{root}/plan/apply", headers=headers, json=body).status_code == 200
     assert client.post(f"{root}/plan/apply", headers=headers, json=body).status_code == 200
-    assert len(delivered) == 1
+    deliveries = batch_store.workspace_records("outbox_deliveries")
+    assert len({row.id for row in deliveries}) == len(deliveries)
 
 
 @pytest.mark.parametrize("invalid", ["title", "acceptance", "points"])

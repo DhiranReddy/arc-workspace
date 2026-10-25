@@ -25,7 +25,7 @@ test('links go only to the web, and images only to this server', () => {
   expect(markdown('[click](javascript:alert(1))')).not.toContain('<a');
   const id = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
   expect(markdown(`![shot](/attachments/${id})`)).toBe(
-    `<p><img src="/attachments/${id}" alt="shot" loading="lazy" /></p>`,
+    `<p><img data-private-attachment="${id}" alt="shot" loading="lazy" /></p>`,
   );
   expect(markdown('![pixel](https://tracker.example/p.gif)')).not.toContain('<img');
 });

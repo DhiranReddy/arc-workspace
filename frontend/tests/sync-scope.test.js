@@ -168,6 +168,22 @@ test('a short backlog shows whole, with its points and no button', async () => {
   expect(document.body.textContent).toContain('3 stories, 9 points collected.');
 });
 
+test('backlog epic and label filters are sent to the server before pagination', async () => {
+  await boot();
+  const { state } = await import('../modules/state.js');
+  const { syncProjectFromApi } = await import('../modules/sync.js');
+  state.issueEpic = '11111111-1111-4111-8111-111111111111';
+  state.issueLabel = 'launch ready';
+  globalThis.fetch.mockClear();
+
+  await syncProjectFromApi();
+  await settle();
+
+  expect(paths()).toContain(
+    '/projects/p1/backlog?limit=100&epic_id=11111111-1111-4111-8111-111111111111&label=launch+ready',
+  );
+});
+
 test('a story finished just before the sprint closed is still offered for the journal', async () => {
   await boot();
   document.querySelector('[data-view="memory"]').click();

@@ -56,6 +56,7 @@ import { consumeEntryEmail, emailProfile } from './modules/entry.js';
 import { confirmAction } from './modules/dialogs.js';
 import { bindTransientPanels } from './modules/transient-panels.js';
 import { saveAppearance } from './modules/appearance.js';
+import { loadPrivateAttachments } from './modules/attachments.js';
 import { bindWorkspace, ensureWorkspace, prepareWorkspaceAccount } from './modules/workspace.js';
 import { bindBusiness, ensureBusiness, prepareBusinessAccount } from './modules/business.js';
 import {
@@ -75,6 +76,7 @@ import {
 import {
   getReviewDraft,
   listReviewDrafts,
+  mergeReviewDraft,
   removeReviewDraft,
   reviewSourceUrl,
   saveReviewDraft,
@@ -83,6 +85,8 @@ import {
 const entryEmail = consumeEntryEmail();
 if (!state.user && entryEmail) state.authEmail = entryEmail;
 let authMode = new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'signin';
+let hydratedReviewScope = '';
+const reviewSyncTimers = new Map();
 
 // New devices always begin in light mode. Once someone deliberately changes
 // the theme, keep that local choice until their synced account preference loads.
@@ -319,6 +323,7 @@ const render = ({ keepTyped = false } = {}) => {
   restoreCommentDraft();
   if (state.split && state.split.issueId !== state.openIssue) state.split = null;
   state.reviewDrafts = listReviewDrafts(journalScope());
+  hydrateReviewDrafts();
   const splitSource = allStories().find((item) => item.id === state.split?.issueId);
   if (
     splitSource &&
@@ -429,6 +434,7 @@ const render = ({ keepTyped = false } = {}) => {
   document.body.append(...overlays);
   restoreFocus(captured);
   paintToasts(); // The rewrite above removed them.
+  loadPrivateAttachments(document, state.token);
   if (state.user) ensureOrganization();
   if (state.user) ensureBusiness();
   if (state.user) ensureCompany();
@@ -831,6 +837,71 @@ const triageFields = (item) => {
     acceptance: (draft.acceptance || []).join('\n'),
   };
 };
+const reviewScopeKey = () =>
+  state.user?.id && state.project?.id ? `${state.user.id}:${state.project.id}` : '';
+const pushReviewDraft = (record, settledOperation) => {
+  const scope = reviewScopeKey();
+  if (!scope || !record || !state.token) return;
+  const send = async () => {
+    reviewSyncTimers.delete(`${scope}:${record.kind}:${record.entityId}`);
+    if (reviewScopeKey() !== scope) return;
+    try {
+      await apiRequest(
+        `/projects/${state.project.id}/review-drafts/${record.kind}/${record.entityId}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            record,
+            settled_operation: settledOperation || null,
+          }),
+        },
+        state.token,
+      );
+    } catch {
+      // The device copy remains authoritative until connectivity returns.
+    }
+  };
+  const key = `${scope}:${record.kind}:${record.entityId}`;
+  clearTimeout(reviewSyncTimers.get(key));
+  if (record.request) send();
+  else reviewSyncTimers.set(key, setTimeout(send, 350));
+};
+const discardReviewDraft = (record) => {
+  if (!removeReviewDraft(journalScope(), record)) return false;
+  if (state.token && state.project?.id)
+    apiRequest(
+      `/projects/${state.project.id}/review-drafts/${record.kind}/${record.entityId}?revision=${encodeURIComponent(record.revision)}`,
+      { method: 'DELETE' },
+      state.token,
+    ).catch(() => {});
+  return true;
+};
+const hydrateReviewDrafts = async () => {
+  const scope = reviewScopeKey();
+  if (!scope || hydratedReviewScope === scope || !state.token) return;
+  hydratedReviewScope = scope;
+  const context = workspaceContext();
+  try {
+    const records = await apiRequest(
+      `/projects/${state.project.id}/review-drafts`,
+      {},
+      state.token,
+    );
+    if (!context() || reviewScopeKey() !== scope) return;
+    const serverTimes = new Map(
+      records.map((record) => [`${record.kind}:${record.entityId}`, record.updatedAt]),
+    );
+    records.forEach((record) => mergeReviewDraft(journalScope(), record));
+    state.reviewDrafts = listReviewDrafts(journalScope());
+    state.reviewDrafts.forEach(({ record }) => {
+      const serverTime = serverTimes.get(`${record.kind}:${record.entityId}`) ?? -1;
+      if (record.updatedAt > serverTime) pushReviewDraft(record);
+    });
+    render({ keepTyped: true });
+  } catch {
+    // A normal repaint must not turn a failed hydration into a request loop.
+  }
+};
 const storeTriageReview = (options, fields, settledOperation) => {
   if (fields.title === undefined)
     fields = options.reviewRecord?.fields || triageFields(options.item);
@@ -855,6 +926,7 @@ const storeTriageReview = (options, fields, settledOperation) => {
   if (saved.record) options.reviewRecord = saved.record;
   options.persistent = saved.persistent;
   options.blocked = Boolean(saved.blocked);
+  if (saved.record) pushReviewDraft(saved.record, settledOperation);
   state.reviewDrafts = listReviewDrafts(journalScope());
 };
 const storeSplitReview = (split, settledOperation) => {
@@ -875,6 +947,7 @@ const storeSplitReview = (split, settledOperation) => {
   if (saved.record) split.reviewRecord = saved.record;
   split.persistent = saved.persistent;
   split.blocked = Boolean(saved.blocked);
+  if (saved.record) pushReviewDraft(saved.record, settledOperation);
   state.reviewDrafts = listReviewDrafts(journalScope());
 };
 const reviewParts = (record) => {
@@ -1032,7 +1105,7 @@ const MODALS = {
         );
         if (!here()) return;
         options.completed = true;
-        if (options.reviewRecord) removeReviewDraft(journalScope(), options.reviewRecord);
+        if (options.reviewRecord) discardReviewDraft(options.reviewRecord);
         state.triage = state.triage.filter((item) => item.id !== options.item.id);
         return `${issue.title} is in the backlog.`;
       } catch (error) {
@@ -1101,7 +1174,7 @@ const MODALS = {
             new Error('The saved result could not be verified. Retry this same review.'),
             { retryable: true },
           );
-        removeReviewDraft(journalScope(), record);
+        discardReviewDraft(record);
         if (record.kind === 'triage')
           state.triage = state.triage.filter((item) => item.id !== record.entityId);
         return record.kind === 'split'
@@ -2204,7 +2277,7 @@ const bind = () => {
         icon: icon('delete', 24),
       });
       if (!approved || !here()) return;
-      if (!removeReviewDraft(journalScope(), saved.record))
+      if (!discardReviewDraft(saved.record))
         notify('This review changed in another tab. Review it again before discarding.');
       render({ keepTyped: true });
     };
@@ -4080,11 +4153,13 @@ const bind = () => {
     state.issueEpic = event.target.value;
     state.backlogPage = 0;
     render();
+    syncProjectFromApi();
   });
   document.querySelector('#issue-label')?.addEventListener('change', (event) => {
     state.issueLabel = event.target.value;
     state.backlogPage = 0;
     render();
+    syncProjectFromApi();
   });
   document.querySelectorAll('#clear-filters, [data-clear-filters]').forEach(
     (button) =>
@@ -4094,6 +4169,7 @@ const bind = () => {
         state.issueLabel = 'all';
         state.issueQuery = '';
         render();
+        syncProjectFromApi();
         document.querySelector('#board-lens-all, #issue-search')?.focus();
       }),
   );
@@ -4103,6 +4179,7 @@ const bind = () => {
       state.issueEpic = state.issueEpic === id ? 'all' : id;
       state.backlogPage = 0;
       render();
+      syncProjectFromApi();
     };
   });
   document.querySelector('#epic-form')?.addEventListener('submit', async (event) => {
@@ -4551,7 +4628,7 @@ const bind = () => {
         state.token,
       );
       if (!here() || state.split !== split) return;
-      if (split.reviewRecord) removeReviewDraft(journalScope(), split.reviewRecord);
+      if (split.reviewRecord) discardReviewDraft(split.reviewRecord);
       notify(
         `${split.parts.length} stories added${split.request.keep_original ? '; the original stays' : '; original history preserved'}.`,
       );

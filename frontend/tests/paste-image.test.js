@@ -80,7 +80,7 @@ test('a pasted image lands in the comment, and shows once posted', async () => {
   await settle();
   expect(posted).toEqual([`Looks like this @Ada ![image](${IMAGE})`]);
   const shown = document.querySelector('.comment-text');
-  expect(shown.querySelector('img').getAttribute('src')).toBe(IMAGE);
+  expect(shown.querySelector('img').dataset.privateAttachment).toBe(IMAGE.split('/').pop());
   expect(shown.querySelector('.mention').textContent).toBe('@Ada');
 
   const selected = document.querySelector('#comment-text');

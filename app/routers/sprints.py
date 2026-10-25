@@ -210,6 +210,9 @@ def list_project_backlog(
     response: Response,
     limit: int | None = Query(default=None, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
+    epic_id: UUID | None = None,
+    without_epic: bool = False,
+    label: str | None = Query(default=None, min_length=1, max_length=40),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
     """Stories collected but not yet scheduled into any sprint, in the order they arrived.
@@ -222,6 +225,13 @@ def list_project_backlog(
     """
     require_project_member(project_id, user)
     backlog = sorted(store.get_backlog(project_id), key=lambda issue: issue.order)
+    if epic_id is not None:
+        backlog = [issue for issue in backlog if issue.epic_id == epic_id]
+    elif without_epic:
+        backlog = [issue for issue in backlog if issue.epic_id is None]
+    if label is not None:
+        wanted = label.strip().lower()
+        backlog = [issue for issue in backlog if wanted in issue.labels]
     response.headers["X-Total-Count"] = str(len(backlog))
     return backlog[offset : offset + limit] if limit else backlog[offset:]
 

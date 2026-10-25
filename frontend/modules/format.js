@@ -118,8 +118,8 @@ export const markdown = (text) => {
   const inline = (line) =>
     html(line)
       .replace(/`([^`]+)`/g, (_, code) => hold(`<code>${code}</code>`))
-      .replace(/!\[([^\]]*)\]\((\/attachments\/[0-9a-f-]{36})\)/g, (_, alt, src) =>
-        hold(`<img src="${src}" alt="${alt}" loading="lazy" />`),
+      .replace(/!\[([^\]]*)\]\(\/attachments\/([0-9a-f-]{36})\)/g, (_, alt, id) =>
+        hold(`<img data-private-attachment="${id}" alt="${alt}" loading="lazy" />`),
       )
       .replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (_, label, href) =>
         hold(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`),

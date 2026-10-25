@@ -148,6 +148,10 @@ export const syncProjectFromApi = async () => {
   // the first days of a sprint was finished in the one before it.
   const [year, month, day] = projectDay().split('-').map(Number);
   const weekAgo = localDay(new Date(year, month - 1, day - 7));
+  const backlogParams = new URLSearchParams({ limit: state.backlogLimit });
+  if (state.issueEpic === 'none') backlogParams.set('without_epic', 'true');
+  else if (state.issueEpic !== 'all') backlogParams.set('epic_id', state.issueEpic);
+  if (state.issueLabel !== 'all') backlogParams.set('label', state.issueLabel);
   try {
     const [
       members,
@@ -183,7 +187,7 @@ export const syncProjectFromApi = async () => {
       get('/sprints'),
       get('/holidays'),
       get('/forecast'),
-      page(`/backlog?limit=${state.backlogLimit}`),
+      page(`/backlog?${backlogParams}`),
       get('/history'),
       state.user?.id
         ? get(`/issues?assignee_id=${state.user.id}&completed_since=${weekAgo}`)

@@ -1,10 +1,4 @@
-"""Images pasted into a story or a comment.
-
-ponytail: an image is served to whoever has its address, without a sign-in --
-an <img> in a page cannot send the bearer token. The address is a random UUID
-nobody can guess or list, the same bargain Slack and GitHub make; signed,
-expiring URLs are the upgrade if that is not enough.
-"""
+"""Private images pasted into a story or a comment."""
 
 import base64
 from uuid import UUID
@@ -63,16 +57,17 @@ async def upload_image(
 
 
 @router.get("/attachments/{attachment_id}")
-def show_image(attachment_id: UUID) -> Response:
+def show_image(attachment_id: UUID, user: dict[str, str] = Depends(current_user)) -> Response:
     attachment = store.get_attachment(attachment_id)
     if not attachment:
         raise HTTPException(status_code=404, detail="Not found")
+    require_project_member(attachment.project_id, user)
     return Response(
         base64.b64decode(attachment.data),
         media_type=attachment.content_type,
         headers={
-            # It never changes, so a browser need only fetch it once.
-            "Cache-Control": "private, max-age=31536000, immutable",
+            # Authorization may change when someone leaves the project.
+            "Cache-Control": "private, no-store",
             # Shown as the image it is, never run as anything else.
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",

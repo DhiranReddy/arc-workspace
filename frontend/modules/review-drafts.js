@@ -162,6 +162,21 @@ export const listReviewDrafts = (scope) => {
     .sort((a, b) => b.record.updatedAt - a.record.updatedAt);
 };
 export const getReviewDraft = (scope, kind, entityId) => read(keyFor(scope, kind, entityId));
+export const mergeReviewDraft = (scope, record) => {
+  const key = keyFor(scope, record?.kind, record?.entityId);
+  if (!key || !valid(record)) return null;
+  const current = read(key);
+  if (current && current.record.updatedAt >= record.updatedAt) return current;
+  try {
+    localStorage.setItem(key, JSON.stringify(record));
+    memory.delete(key);
+    return { record, persistent: true };
+  } catch {
+    const result = { record, persistent: false };
+    memory.set(key, result);
+    return result;
+  }
+};
 export const saveReviewDraft = (scope, data, { settledOperation } = {}) => {
   const key = keyFor(scope, data.kind, data.entityId);
   const previous = read(key)?.record;
