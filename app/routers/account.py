@@ -271,6 +271,7 @@ def delete_my_account(
         "inbox_receipts",
         "calendar_connections",
         "action_deliveries",
+        "review_drafts",
         "time_sheets",
         "expense_claims",
         "expense_receipts",

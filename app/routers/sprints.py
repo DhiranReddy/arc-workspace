@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 
 from .. import ratelimit
 from ..calculations import build_member_summary
+from ..delivery import drain_outbox, queue_assignments
 from ..dependencies import (
     current_user,
     is_lead,
@@ -737,7 +738,9 @@ def apply_project_sprint_plan(
         if previous is not None:
             return previous, []
         pending = BackgroundTasks()
-        saved = _apply_project_sprint_plan(project_id, sprint_id, payload, pending, user)
+        saved = _apply_project_sprint_plan(
+            project_id, sprint_id, payload, pending, user, operation_id=operation_id
+        )
         store.save_mutation(
             MutationReceipt(
                 id=operation_id,
@@ -761,6 +764,7 @@ def _apply_project_sprint_plan(
     payload: PlanApproval | list[PlanApply],
     background_tasks: BackgroundTasks,
     user: dict[str, str],
+    operation_id: UUID | None = None,
 ) -> list[Issue]:
     """Write an approved plan onto the issues.
 
@@ -864,7 +868,13 @@ def _apply_project_sprint_plan(
         f"in {sprint.name}",
         "success",
     )
-    background_tasks.add_task(tell_assigned, project, UUID(user["id"]), sprint.name, newly_theirs)
+    if operation_id:
+        queue_assignments(project, UUID(user["id"]), sprint.name, newly_theirs, operation_id)
+        background_tasks.add_task(drain_outbox)
+    else:
+        background_tasks.add_task(
+            tell_assigned, project, UUID(user["id"]), sprint.name, newly_theirs
+        )
     # Work changing hands is what someone asks about later ("why is Grace on
     # checkout?"). First-time assignment is not: nothing moved.
     if moved or cleared:

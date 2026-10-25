@@ -1,8 +1,9 @@
 """Personal action inbox, evidence, focus and organization operational health."""
 
 import calendar
+import json
 from datetime import UTC, date, datetime, time, timedelta
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -22,11 +23,150 @@ from ..workspace_models import (
     FocusCreate,
     ImpactDraft,
     InboxReceipt,
+    ReviewDraftRecord,
     WorkPreferences,
 )
 from .access import organization_for
 
 router = APIRouter(tags=["workspace"])
+
+REVIEW_AGE = timedelta(days=7)
+REVIEW_LIMIT = 24
+REVIEW_KEYS = {
+    "split": {
+        "kind",
+        "entityId",
+        "title",
+        "version",
+        "revision",
+        "updatedAt",
+        "error",
+        "request",
+        "parts",
+        "keepOriginal",
+    },
+    "triage": {
+        "kind",
+        "entityId",
+        "title",
+        "version",
+        "revision",
+        "updatedAt",
+        "error",
+        "request",
+        "fields",
+        "source",
+        "url",
+    },
+}
+
+
+class ReviewDraftSave(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    record: dict
+    settled_operation: UUID | None = None
+
+
+def _review_record(kind: str, entity_id: UUID, value: dict) -> dict:
+    if kind not in REVIEW_KEYS or set(value) - REVIEW_KEYS[kind]:
+        raise HTTPException(422, "Invalid review draft fields")
+    if value.get("kind") != kind or value.get("entityId") != str(entity_id):
+        raise HTTPException(422, "Review draft identity does not match its path")
+    if not isinstance(value.get("revision"), str) or not value["revision"]:
+        raise HTTPException(422, "Review draft needs a revision")
+    encoded = json.dumps(value, separators=(",", ":"))
+    if len(encoded) > 100_000:
+        raise HTTPException(413, "Review draft is too large")
+    lowered = encoded.lower()
+    if any(name in lowered for name in ('"password"', '"token"', '"secret"')):
+        raise HTTPException(422, "Credentials cannot be saved in a review draft")
+    return json.loads(encoded)
+
+
+@router.get("/projects/{project_id}/review-drafts")
+def review_drafts(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> list[dict]:
+    project = store.get_project(project_id)
+    if not project or UUID(user["id"]) not in project.member_ids:
+        raise HTTPException(404, "Project not found")
+    now = datetime.now(UTC)
+    rows = store.workspace_records("review_drafts", user_id=UUID(user["id"]))
+    visible = []
+    for row in rows:
+        if row.project_id != project_id:
+            continue
+        if not row.record.get("request") and row.updated_at < now - REVIEW_AGE:
+            store.delete_where("review_drafts", id=row.id)
+            continue
+        visible.append(row.record)
+    return sorted(visible, key=lambda item: item.get("updatedAt", 0), reverse=True)
+
+
+@router.put("/projects/{project_id}/review-drafts/{kind}/{entity_id}")
+def save_review_draft(
+    project_id: UUID,
+    kind: str,
+    entity_id: UUID,
+    payload: ReviewDraftSave,
+    user: dict[str, str] = Depends(current_user),
+) -> dict:
+    project = store.get_project(project_id)
+    actor = UUID(user["id"])
+    if not project or actor not in project.member_ids:
+        raise HTTPException(404, "Project not found")
+    record = _review_record(kind, entity_id, payload.record)
+    draft_id = uuid5(NAMESPACE_URL, f"arc:review:{actor}:{project_id}:{kind}:{entity_id}")
+    previous = store.workspace_records("review_drafts", id=draft_id)
+    if previous and previous[0].record.get("request"):
+        old = previous[0].record["request"]
+        operation = old.get("operation_id") if isinstance(old, dict) else None
+        if operation != str(payload.settled_operation or "") and old != record.get("request"):
+            raise HTTPException(409, "An unconfirmed review operation must be settled first")
+    mine = [
+        row
+        for row in store.workspace_records("review_drafts", user_id=actor)
+        if row.project_id == project_id and row.id != draft_id
+    ]
+    if len(mine) >= REVIEW_LIMIT:
+        removable = sorted(
+            (row for row in mine if not row.record.get("request")), key=lambda row: row.updated_at
+        )
+        if not removable:
+            raise HTTPException(409, "Pending reviews occupy draft storage")
+        store.delete_where("review_drafts", id=removable[0].id)
+    saved = ReviewDraftRecord(
+        id=draft_id,
+        user_id=actor,
+        project_id=project_id,
+        kind=kind,
+        entity_id=entity_id,
+        revision=record["revision"],
+        record=record,
+    )
+    store.save_workspace_record("review_drafts", saved)
+    return record
+
+
+@router.delete("/projects/{project_id}/review-drafts/{kind}/{entity_id}", status_code=204)
+def delete_review_draft(
+    project_id: UUID,
+    kind: str,
+    entity_id: UUID,
+    revision: str = Query(min_length=1, max_length=200),
+    user: dict[str, str] = Depends(current_user),
+) -> Response:
+    actor = UUID(user["id"])
+    project = store.get_project(project_id)
+    if not project or actor not in project.member_ids:
+        raise HTTPException(404, "Project not found")
+    draft_id = uuid5(NAMESPACE_URL, f"arc:review:{actor}:{project_id}:{kind}:{entity_id}")
+    rows = store.workspace_records("review_drafts", id=draft_id)
+    if rows and rows[0].revision != revision:
+        raise HTTPException(409, "Review draft changed on another device")
+    store.delete_where("review_drafts", id=draft_id)
+    return Response(status_code=204)
 
 
 def actions(actor, user):

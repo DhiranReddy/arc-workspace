@@ -113,7 +113,39 @@ class ActionDelivery(BaseModel):
     lease_until: datetime | None = None
 
 
+class OutboxDelivery(BaseModel):
+    """A committed external side effect, leased so several workers may drain it."""
+
+    id: UUID
+    user_id: UUID
+    project_id: UUID
+    kind: Literal["assignment"]
+    actor_id: UUID
+    sprint: str = Field(max_length=200)
+    issue_ids: list[UUID] = Field(max_length=100)
+    attempts: int = 0
+    sent_at: datetime | None = None
+    next_attempt: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    lease_until: datetime | None = None
+    failed_at: datetime | None = None
+
+
+class ReviewDraftRecord(BaseModel):
+    """Validated browser review state, private to one account and project."""
+
+    id: UUID
+    user_id: UUID
+    project_id: UUID
+    kind: Literal["split", "triage"]
+    entity_id: UUID
+    revision: str = Field(min_length=1, max_length=200)
+    record: dict
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 WORKSPACE_COLLECTIONS = {
+    "review_drafts": ReviewDraftRecord,
+    "outbox_deliveries": OutboxDelivery,
     "company_policies": Policy,
     "company_delegations": Delegation,
     "company_employees": Employee,

@@ -231,8 +231,10 @@ def run_due(now: datetime) -> list[str]:
             sent.extend(_remind(project, today))
     sent.extend(_digests(now))
     from .action_delivery import run_action_reminders
+    from .delivery import drain_outbox
 
     sent.extend(run_action_reminders(now))
+    sent.extend(drain_outbox(now))
     return sent
 
 
