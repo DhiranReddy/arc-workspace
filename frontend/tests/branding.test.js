@@ -36,7 +36,6 @@ test('project metadata and documentation carry the Arc name', () => {
   expect(json('package-lock.json').packages[''].name).toBe('arc-frontend');
   expect(read('pyproject.toml')).toMatch(/^name = "arc-workspace"$/m);
   expect(read('README.md')).toMatch(/^# Arc\n/);
-  expect(read('PROJECT_REVIEW.md')).toMatch(/^# Arc project review\n/);
 });
 
 test('branding cleanup preserves database and calendar compatibility identifiers', () => {

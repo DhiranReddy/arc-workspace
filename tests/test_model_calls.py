@@ -6,6 +6,7 @@ unhandled response shape is caught here rather than in production.
 """
 
 import json
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -118,6 +119,53 @@ def test_no_api_key_means_no_call_at_all(module) -> None:
 def test_an_empty_reply_is_treated_as_no_answer() -> None:
     result, _ = call_ask(planner, blocks=[SimpleNamespace(type='text', text='   ')])
     assert result is None
+
+
+def test_a_malformed_reply_falls_back_instead_of_raising() -> None:
+    result, _ = call_ask(planner, blocks=[SimpleNamespace(unexpected='shape')])
+    assert result is None
+
+
+def test_hosted_calls_have_bounded_time_retries_and_output() -> None:
+    client = fake_client()
+    with (
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch.object(model.settings, 'model_timeout_seconds', 17.0),
+        patch.object(model.settings, 'model_max_retries', 1),
+        patch.object(model.settings, 'model_max_output_tokens', 800),
+        patch('anthropic.Anthropic', return_value=client) as constructor,
+    ):
+        assert model.ask('system', 'prompt', max_tokens=4000) == 'ok'
+
+    assert constructor.call_args.kwargs == {
+        'api_key': 'sk-ant-test', 'timeout': 17.0, 'max_retries': 1,
+    }
+    assert client.messages.create.call_args.kwargs['max_tokens'] == 800
+
+
+def test_oversized_input_never_reaches_the_provider() -> None:
+    with (
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch.object(model.settings, 'model_max_input_chars', 1000),
+        patch('anthropic.Anthropic') as constructor,
+    ):
+        assert model.ask('system', 'x' * 1000) is None
+    assert not constructor.called
+
+
+def test_a_hung_stream_returns_at_the_configured_deadline() -> None:
+    def hung(*_args):
+        time.sleep(1)
+        yield 'too late'
+
+    with (
+        patch.object(model.settings, 'model_provider', 'anthropic'),
+        patch.object(model.settings, 'model_timeout_seconds', 0.05),
+        patch('app.model._stream_anthropic', side_effect=hung),
+    ):
+        started = time.monotonic()
+        assert list(model.stream('system', 'prompt')) == []
+        assert time.monotonic() - started < 0.5
 
 
 def test_the_narrative_is_asked_for_once_per_distinct_sprint_state() -> None:

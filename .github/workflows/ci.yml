@@ -18,16 +18,72 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: '3.12'
           cache: pip
       - run: pip install -e '.[dev]'
       - name: Lint
         run: ruff check .
       - name: Tests
         # conftest.py supplies AUTH_SECRET and pins MONGODB_URL empty, so the
-        # suite never reaches a real database. MongoStore is covered by
-        # mongomock rather than a service container.
+        # fast unit suite never reaches a developer or production database.
+        # Dedicated jobs below exercise both durable stores.
         run: pytest -q
+
+  postgres:
+    name: PostgreSQL durability
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: arc_test
+          POSTGRES_USER: arc_test
+          POSTGRES_PASSWORD: arc_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arc_test -d arc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -e '.[dev]'
+      - name: Real PostgreSQL migrations, transactions and audit history
+        env:
+          ARC_TEST_POSTGRES_URL: postgresql://arc_test:arc_test_password@127.0.0.1:5432/arc_test
+        run: pytest -q tests/test_postgres_store.py
+
+  mongodb:
+    name: MongoDB transaction durability
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      # Pin the third-party action to the reviewed 1.12.1 commit. Besides
+      # starting a replica set, it puts the matching mongod on PATH; the tests
+      # launch a separate disposable replica set on a random private port.
+      - name: Install MongoDB with replica-set support
+        uses: supercharge/mongodb-github-action@315db7fe45ac2880b7758f1933e6e5d59afd5e94
+        with:
+          mongodb-version: '8.0'
+          mongodb-replica-set: arc-ci
+      - run: pip install -e '.[dev]'
+      - name: Real MongoDB rollback, concurrency and retry semantics
+        env:
+          ARC_TEST_MONGO: '1'
+        run: >-
+          pytest -q
+          tests/test_batch_mutations.py
+          tests/test_timer_triage_recovery.py
+          tests/test_live.py
 
   portal:
     name: Browser portal
@@ -36,7 +92,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: '22'
           cache: npm
       - run: npm ci
       - name: Formatting
@@ -51,11 +107,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: '3.12'
           cache: pip
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: '22'
           cache: npm
       - run: pip install -e .
       - run: npm ci

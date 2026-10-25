@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PLACEHOLDER_SECRET = "replace-with-a-long-random-secret"
@@ -11,6 +11,7 @@ FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
 class Settings(BaseSettings):
     app_name: str = "Arc"
+    environment: Literal["development", "test", "production"] = "development"
     database_url: str | None = None
     database_auto_migrate: bool = True
     mongodb_url: str | None = None
@@ -22,6 +23,12 @@ class Settings(BaseSettings):
     model_provider: Literal["anthropic", "local"] = "anthropic"
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5"
+    # Keep model calls predictable in latency and spend. The provider SDK may
+    # retry transient failures, but never beyond this small explicit bound.
+    model_timeout_seconds: float = Field(default=30.0, ge=1.0, le=120.0)
+    model_max_retries: int = Field(default=1, ge=0, le=2)
+    model_max_input_chars: int = Field(default=120_000, ge=1_000, le=500_000)
+    model_max_output_tokens: int = Field(default=4_000, ge=1, le=8_000)
     local_model: str = "mlx-community/Qwen2.5-7B-Instruct-4bit"
     # A small model is slow, so this caps what any one call may generate.
     local_model_max_tokens: int = 1200
@@ -74,4 +81,12 @@ class Settings(BaseSettings):
         return value
 
 
-settings = Settings()
+def load_settings() -> Settings:
+    try:
+        return Settings()
+    except ValidationError as error:
+        fields = sorted({str(item["loc"][0]) for item in error.errors() if item.get("loc")})
+        raise RuntimeError("Invalid application settings: " + ", ".join(fields)) from None
+
+
+settings = load_settings()

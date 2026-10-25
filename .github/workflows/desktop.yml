@@ -78,6 +78,47 @@ jobs:
       - run: npm ci
         working-directory: desktop
 
+      - name: Validate release identity, updater and production workspace
+        working-directory: desktop
+        env:
+          ARC_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: npm run check:release
+
+      - name: Require signing credentials for tagged releases
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.name }}
+          TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          missing=''
+          for name in TAURI_KEY TAURI_KEY_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ "$PLATFORM" = macos ]; then
+            for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+                        APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              [ -n "${!name}" ] || missing="$missing $name"
+            done
+          else
+            for name in WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
+              [ -n "${!name}" ] || missing="$missing $name"
+            done
+          fi
+          if [ -n "$missing" ]; then
+            echo "Tagged releases require these signing secrets:$missing" >&2
+            exit 1
+          fi
+
       # Only the Apple secrets that are set are passed on: an empty one reads to
       # the build as a certificate that fails to load.
       - name: Mac signing, where it is set up
@@ -145,6 +186,40 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: Arc ${{ github.ref_name }}
           releaseDraft: true
+
+      - name: Verify macOS bundle, signature, DMG and notarization ticket
+        if: matrix.name == 'macos'
+        working-directory: desktop
+        shell: bash
+        env:
+          REQUIRE_NOTARIZATION: ${{ github.ref_type == 'tag' }}
+        run: |
+          app='src-tauri/target/universal-apple-darwin/release/bundle/macos/Arc.app'
+          node scripts/verify-mac.mjs "$app"
+          found=$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name 'Arc_*.dmg' -print -quit)
+          if [ -z "$found" ]; then echo "Arc DMG is missing" >&2; exit 1; fi
+          hdiutil verify "$found"
+          if [ "$REQUIRE_NOTARIZATION" = true ]; then xcrun stapler validate "$found"; fi
+
+      - name: Verify Windows installers and signatures
+        if: matrix.name == 'windows'
+        shell: pwsh
+        env:
+          REQUIRE_SIGNATURE: ${{ github.ref_type == 'tag' }}
+        run: |
+          $exe = @(Get-ChildItem desktop/src-tauri/target/release/bundle/nsis -Filter 'Arc_*.exe')
+          $msi = @(Get-ChildItem desktop/src-tauri/target/release/bundle/msi -Filter 'Arc_*.msi')
+          if ($exe.Count -ne 1 -or $msi.Count -ne 1) {
+            throw "Expected exactly one Arc EXE and one Arc MSI installer"
+          }
+          if ($env:REQUIRE_SIGNATURE -eq 'true') {
+            foreach ($file in @($exe[0], $msi[0])) {
+              $signature = Get-AuthenticodeSignature $file.FullName
+              if ($signature.Status -ne 'Valid') {
+                throw "$($file.Name) does not have a valid Authenticode signature"
+              }
+            }
+          }
 
       - uses: actions/upload-artifact@v4
         with:

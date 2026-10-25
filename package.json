@@ -10,7 +10,7 @@
     "format:check": "prettier --check 'frontend/**/*.{js,css,html}' 'e2e/*.js' playwright.config.js README.md"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.13.0",
+    "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.63.0",
     "jsdom": "^26.0.0",
     "prettier": "^3.9.10",

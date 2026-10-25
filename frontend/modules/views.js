@@ -540,7 +540,7 @@ const roleName = () =>
 export const appTemplate = () => {
   const sprint = state.sprints.length ? activeSprint() : null;
   const dark = document.documentElement.dataset.theme === 'dark';
-  return `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><div class="offline-banner" role="status">${icon('bolt', 16)}<span><b>You’re offline.</b> Your workspace is still here; changes will need a connection.</span></div><aside class="sidebar"><a class="brand" href="#">${logo()}<span class="brand-name">Arc<small>Work intelligence</small></span></a><button class="project-select" id="project-switch" aria-label="Switch project"><i class="project-glyph">${projectMark(20)}</i><span class="project-name"><b>${html(state.project?.name || 'Set up project')}</b><small><i class="dot"></i>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No sprint yet'}</small></span>${icon('unfold_more', 20)}</button><nav class="side-nav" aria-label="Pages">${navigation()
+  return `<div class="app${state.openIssue ? ' has-drawer' : ''}"><div class="sync-bar" aria-hidden="true"></div><div class="offline-banner" role="status">${icon('bolt', 16)}<span><b>You’re offline.</b> Your workspace is still here; changes will need a connection.</span></div><aside class="sidebar"><a class="brand" href="#">${logo()}<span class="brand-name">Arc<small>Work intelligence</small></span></a><button class="project-select" id="project-switch" title="Switch project"><i class="project-glyph">${projectMark(20)}</i><span class="project-name"><b>${html(state.project?.name || 'Set up project')}</b><small><i class="dot"></i>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No sprint yet'}</small></span><span class="sr-only">Switch project</span>${icon('unfold_more', 20)}</button><nav class="side-nav" aria-label="Pages">${navigation()
     .filter(([section]) => section !== 'Organization' || adminOrganizations().length)
     .map(
       ([section, links]) =>
@@ -552,7 +552,7 @@ export const appTemplate = () => {
     )
     .join(
       '',
-    )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" aria-label="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" aria-label="Account menu for ${html(state.user.name)}" title="${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
+    )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" title="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd><span class="sr-only">Open the command palette</span></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" title="Account menu for ${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}<span class="sr-only">Account menu</span>${icon('chevron', 18)}</button></header><main class="content">${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
 };
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
@@ -1382,7 +1382,8 @@ const workCalendar = () => {
     ]
       .filter(Boolean)
       .join(' ');
-    return `<button class="${classes}" data-book-leave="${date}" aria-label="Book leave on ${date}">
+    return `<button class="${classes}" data-book-leave="${date}" title="Book leave on ${date}">
+        <span class="sr-only">Book leave on ${date}</span>
         <span class="cal-top"><span class="cal-day">${day}</span>${marks}${date === today ? '<i class="dot mint"></i>' : ''}</span>
         <span class="cal-chips">${chips}${away.length > 2 ? `<span class="cal-away more">+${away.length - 2}</span>` : ''}${orgEvents
           .slice(0, 2)
@@ -2172,7 +2173,7 @@ const issueCard = (issue) => {
   const checks = issue.checklist || [];
   const ticked = checks.filter((item) => item.done).length;
   const done = issue.status === 'done';
-  return `<article class="issue-card${waiting.length ? ' blocked' : ''}${issue.risk ? ' at-risk' : ''}${done ? ' done' : ''}" draggable="${!storyClosed(issue)}" data-issue="${issue.id}" tabindex="0" role="button" aria-label="Open ${html(issue.title)}">
+  return `<article class="issue-card${waiting.length ? ' blocked' : ''}${issue.risk ? ' at-risk' : ''}${done ? ' done' : ''}" draggable="${!storyClosed(issue)}" data-issue="${issue.id}" tabindex="0" role="button" title="Open ${html(issue.title)}">
     <div class="issue-type"><span class="issue-key">${html(key || issue.type || 'story')}</span><span class="issue-points">${done ? icon('check', 14) : ''}${issue.points} pts</span></div>
     <h3>${html(issue.title)}</h3>
     ${epic || issue.labels?.length ? `<div class="issue-tags">${epic ? epicChip(epic) : ''}${(issue.labels || []).map((label) => `<span class="label-chip">${html(label)}</span>`).join('')}</div>` : ''}

@@ -113,6 +113,23 @@ def available() -> bool:
     return _allowed.get() and configured()
 
 
+def _within_budget(system: str, prompt: str) -> bool:
+    """Reject unexpectedly large assembled prompts instead of silently billing for them."""
+    size = len(system) + len(prompt)
+    if size <= settings.model_max_input_chars:
+        return True
+    logger.warning(
+        "Model input exceeded the configured character budget (%d > %d); answering from rules",
+        size,
+        settings.model_max_input_chars,
+    )
+    return False
+
+
+def _output_budget(requested: int) -> int:
+    return min(max(1, requested), settings.model_max_output_tokens)
+
+
 def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | None:
     """One model call, or None when there is no model or it could not answer.
 
@@ -123,6 +140,10 @@ def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | No
         return None
     project_id = _project.get()
     started = time.monotonic()
+    if not _within_budget(system, prompt):
+        _record(project_id, False, time.monotonic() - started)
+        return None
+    max_tokens = _output_budget(max_tokens)
     if settings.model_provider == "local":
         answer = _ask_local(system, prompt, max_tokens)
     else:
@@ -140,7 +161,11 @@ def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str 
         logger.info("anthropic is not installed; answering from rules")
         return None
     try:
-        client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60.0)
+        client = anthropic.Anthropic(
+            api_key=settings.anthropic_api_key,
+            timeout=settings.model_timeout_seconds,
+            max_retries=settings.model_max_retries,
+        )
         response = client.messages.create(
             model=settings.anthropic_model,
             max_tokens=max_tokens,
@@ -148,14 +173,19 @@ def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str 
             messages=[{"role": "user", "content": prompt}],
             **options,
         )
+        if getattr(response, "stop_reason", None) == "refusal":
+            logger.warning("The model refused: %s", getattr(response, "stop_details", None))
+            return None
+        text = "".join(
+            block.text
+            for block in getattr(response, "content", [])
+            if getattr(block, "type", None) == "text"
+            and isinstance(getattr(block, "text", None), str)
+        ).strip()
+        return text or None
     except Exception:
         logger.warning("The model call failed; answering from rules", exc_info=True)
         return None
-    if response.stop_reason == "refusal":
-        logger.warning("The model refused: %s", response.stop_details)
-        return None
-    text = "".join(block.text for block in response.content if block.type == "text").strip()
-    return text or None
 
 
 def _ask_local(system: str, prompt: str, max_tokens: int) -> str | None:
@@ -211,26 +241,44 @@ def stream(system: str, prompt: str, max_tokens: int = 1000) -> Iterator[str]:
     """
     if not _allowed.get():
         return
-    produce = _stream_local if settings.model_provider == "local" else _stream_anthropic
-    pieces: queue.Queue = queue.Queue()
     project_id = _project.get()
     started = time.monotonic()
+    if not _within_budget(system, prompt):
+        _record(project_id, False, time.monotonic() - started)
+        return
+    max_tokens = _output_budget(max_tokens)
+    produce = _stream_local if settings.model_provider == "local" else _stream_anthropic
+    pieces: queue.Queue = queue.Queue()
     wrote = False
+    completed = False
 
     def work() -> None:
         try:
             for piece in produce(system, prompt, max_tokens):
-                pieces.put(piece)
+                pieces.put(("piece", piece))
         except Exception:
             logger.warning("The model failed mid-answer", exc_info=True)
         finally:
-            pieces.put(None)
+            pieces.put(("done", None))
 
     threading.Thread(target=work, daemon=True).start()
-    while (piece := pieces.get()) is not None:
+    deadline = started + settings.model_timeout_seconds
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            logger.warning("The model stream timed out; ending the answer")
+            break
+        try:
+            kind, piece = pieces.get(timeout=remaining)
+        except queue.Empty:
+            logger.warning("The model stream timed out; ending the answer")
+            break
+        if kind == "done":
+            completed = True
+            break
         wrote = True
         yield piece
-    _record(project_id, wrote, time.monotonic() - started)
+    _record(project_id, wrote and completed, time.monotonic() - started)
 
 
 def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
@@ -240,7 +288,11 @@ def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str
         import anthropic
     except ImportError:
         return
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60.0)
+    client = anthropic.Anthropic(
+        api_key=settings.anthropic_api_key,
+        timeout=settings.model_timeout_seconds,
+        max_retries=settings.model_max_retries,
+    )
     with client.messages.stream(
         model=settings.anthropic_model,
         max_tokens=max_tokens,

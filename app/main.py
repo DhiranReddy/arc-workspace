@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from . import live, ratelimit
 from .audit_context import AuditContext
 from .config import FRONTEND, settings
+from .deployment import ensure_production_ready
 from .live import AnnounceChanges
 from .observability import start_error_reports, start_logging
 from .routers.access import router as access_router
@@ -39,10 +40,12 @@ from .routers.time_off import router as time_off_router
 from .routers.timers import router as timers_router
 from .routers.triage import router as triage_router
 from .routers.workspace import router as workspace_router
+from .security_headers import SecurityHeaders
 from .store import MongoStore, store
 
 start_logging()
 start_error_reports()
+ensure_production_ready(settings)
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +101,9 @@ app.mount("/static", Revalidated(directory=FRONTEND), name="static")
 # Pages watching a project hear when it changes, and re-read it.
 app.add_middleware(AnnounceChanges)
 app.add_middleware(AuditContext)
+# Starlette places the last registered middleware outermost, so even routing
+# errors and responses produced by the other middleware receive the policy.
+app.add_middleware(SecurityHeaders)
 app.include_router(auth_router)
 app.include_router(oauth_router)
 app.include_router(account_router)

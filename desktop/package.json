@@ -5,6 +5,7 @@
   "scripts": {
     "sync:design": "node scripts/sync-entry.mjs",
     "check:design": "node scripts/sync-entry.mjs --check",
+    "check:release": "node scripts/release-preflight.mjs",
     "tauri": "tauri",
     "build": "tauri build",
     "build:mac": "tauri build --bundles app,dmg --config '{\"bundle\":{\"macOS\":{\"signingIdentity\":\"-\"}}}' && node scripts/verify-mac.mjs",
