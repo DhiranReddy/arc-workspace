@@ -82,6 +82,7 @@ import {
 
 const entryEmail = consumeEntryEmail();
 if (!state.user && entryEmail) state.authEmail = entryEmail;
+let authMode = new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'signin';
 
 // New devices always begin in light mode. Once someone deliberately changes
 // the theme, keep that local choice until their synced account preference loads.
@@ -377,7 +378,7 @@ const render = ({ keepTyped = false } = {}) => {
       ? state.inviteId
         ? invitationTemplate()
         : appTemplate()
-      : authTemplate('signin');
+      : authTemplate(authMode);
   bind();
   restoreTyped(typed);
   const drawnDrawer = document.getElementById('issue-drawer');
@@ -2246,7 +2247,12 @@ const bind = () => {
         const email = document.querySelector('#auth-email')?.value || '';
         const name = document.querySelector('#auth-name')?.value || '';
         if (button.dataset.auth === 'signin') state.authEmail = emailProfile(email)?.email || '';
-        document.body.innerHTML = authTemplate(button.dataset.auth);
+        authMode = button.dataset.auth;
+        if (!window.__TAURI__ && ['signin', 'signup'].includes(authMode)) {
+          const query = authMode === 'signup' ? '?mode=signup' : '';
+          history.replaceState(history.state, '', `/login${query}`);
+        }
+        document.body.innerHTML = authTemplate(authMode);
         bind();
         const emailInput = document.querySelector('#auth-email');
         const nameInput = document.querySelector('#auth-name');

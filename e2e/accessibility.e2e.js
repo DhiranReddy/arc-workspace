@@ -48,7 +48,7 @@ for (const scheme of ['light', 'dark']) {
     test.use({ colorScheme: scheme, reducedMotion: 'reduce' });
 
     test('sign in and sign up', async ({ page }) => {
-      await page.goto('/');
+      await page.goto('/login');
       await expect(page.locator('#auth-form')).toBeVisible();
       expect(await problems(page)).toEqual([]);
       await page.getByRole('button', { name: 'Create an account' }).click();

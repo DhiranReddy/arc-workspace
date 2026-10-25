@@ -47,7 +47,7 @@ export const withDemo = async (request, who) => {
 
 /** Open the workspace as someone, on a view, without going through the form. */
 export const open = async (page, who, project, view = 'overview') => {
-  await page.goto('/');
+  await page.goto('/login');
   // Visual tests deliberately seed a device theme. Seed its account preference
   // too now that real users' choices sync through PostgreSQL. An unseeded new
   // browser retains no fixture override and tests the actual cross-device read.

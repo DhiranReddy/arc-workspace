@@ -131,6 +131,12 @@ app.include_router(assistant_router)
 
 @app.get("/", include_in_schema=False)
 def frontend():
+    return FileResponse(FRONTEND / "landing.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/login", include_in_schema=False)
+@app.get("/app", include_in_schema=False)
+def product_entry():
     return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
 
 
@@ -193,3 +199,9 @@ def health(response: Response) -> dict[str, str]:
         else "memory",
         "version": settings.app_version,
     }
+
+
+@app.get("/health/live")
+def liveness() -> dict[str, str]:
+    """Process-only probe: readiness above may fail while this worker can recover."""
+    return {"status": "ok", "version": settings.app_version}

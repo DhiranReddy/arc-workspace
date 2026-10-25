@@ -32,7 +32,7 @@ test('with two-step sign-in on, the password leads to the code, and the code sig
     data: { code: code(secret, Date.now() - 30000) },
   });
 
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByLabel('Email address').fill(email);
   await page.getByRole('button', { name: 'Continue with email' }).click();
   await page.getByLabel('Password', { exact: true }).fill('correct horse battery');

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { open, person, withDemo } from './helpers.js';
 
 test('someone signs up, opens a demo, and finds the sprint', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button', { name: 'Create an account' }).click();
   await page.getByLabel('Full name').fill('Grace Hopper');
   await page.getByLabel('Email address').fill(`grace-${Date.now()}@example.com`);

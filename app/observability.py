@@ -5,6 +5,7 @@ import json
 import logging
 from datetime import UTC, datetime
 
+from .audit_context import request_id
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -21,6 +22,13 @@ class JsonLines(logging.Formatter):
             "message": record.getMessage(),
             "version": settings.app_version,
         }
+        correlation = getattr(record, "request_id", None) or request_id()
+        if correlation:
+            entry["request_id"] = correlation
+        for field in ("http_method", "http_route", "http_status", "duration_ms"):
+            value = getattr(record, field, None)
+            if value is not None:
+                entry[field] = value
         if record.exc_info:
             entry["error"] = self.formatException(record.exc_info)
         return json.dumps(entry)
@@ -54,6 +62,21 @@ def start_error_reports() -> bool:
         release=settings.app_version,
         # People's names, emails and what they wrote stay out of error reports.
         send_default_pii=False,
+        # Request bodies can contain story text, journals and credentials.
+        max_request_body_size="never",
         traces_sample_rate=0.0,
+        before_send=_scrub_error_event,
     )
     return True
+
+
+def _scrub_error_event(event: dict, _hint: dict) -> dict:
+    """Keep routing diagnostics while removing request-supplied private data."""
+    request = event.get("request")
+    if isinstance(request, dict):
+        for field in ("data", "cookies", "headers", "query_string", "env"):
+            request.pop(field, None)
+    correlation = request_id()
+    if correlation:
+        event.setdefault("tags", {})["request_id"] = correlation
+    return event

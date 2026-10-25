@@ -28,6 +28,7 @@ def test_health_says_what_runs_and_fails_when_the_database_is_gone() -> None:
 
     assert response.status_code == 503
     assert response.json()['status'] == 'database unreachable'
+    assert client.get('/health/live').json() == {'status': 'ok', 'version': 'dev'}
 
 
 def test_a_browser_error_is_logged_and_a_flood_is_not(caplog) -> None:
@@ -52,6 +53,22 @@ def test_json_logs_are_one_object_a_line() -> None:
     assert line['version'] == 'dev'
 
 
+def test_requests_are_correlated_without_logging_ids_or_query_strings(caplog) -> None:
+    client = TestClient(app)
+    with caplog.at_level(logging.INFO, logger='app.requests'):
+        response = client.get('/health?secret=must-not-appear')
+
+    record = next(record for record in caplog.records if record.name == 'app.requests')
+    assert record.request_id == response.headers['x-request-id']
+    assert (record.http_method, record.http_route, record.http_status) == ('GET', '/health', 200)
+    assert record.duration_ms >= 0
+    assert 'secret' not in record.getMessage()
+
+    line = json.loads(observability.JsonLines().format(record))
+    assert line['request_id'] == response.headers['x-request-id']
+    assert line['http_route'] == '/health'
+
+
 def test_errors_go_to_sentry_only_when_asked_and_without_personal_data() -> None:
     fake = SimpleNamespace(init=MagicMock())
     with patch.object(observability.settings, 'sentry_dsn', ''):
@@ -62,6 +79,22 @@ def test_errors_go_to_sentry_only_when_asked_and_without_personal_data() -> None
 
     options = fake.init.call_args.kwargs
     assert options['send_default_pii'] is False and options['release'] == 'dev'
+    assert options['max_request_body_size'] == 'never'
+
+
+def test_sentry_events_drop_request_supplied_private_data() -> None:
+    event = {
+        'request': {
+            'url': 'https://arc.example/projects/route-template',
+            'data': {'story': 'private'},
+            'headers': {'authorization': 'secret'},
+            'cookies': {'session': 'secret'},
+            'query_string': 'token=secret',
+        }
+    }
+    cleaned = observability._scrub_error_event(event, {})
+
+    assert cleaned['request'] == {'url': 'https://arc.example/projects/route-template'}
 
 
 def test_the_page_and_its_files_are_checked_for_changes_before_reuse() -> None:
@@ -72,3 +105,14 @@ def test_the_page_and_its_files_are_checked_for_changes_before_reuse() -> None:
     assert css.headers['cache-control'] == 'no-cache'
     assert client.get('/').headers['cache-control'] == 'no-cache'
     assert again.status_code == 304  # unchanged: nothing sent again
+
+
+def test_public_landing_and_product_login_are_separate_entry_points() -> None:
+    client = TestClient(app)
+    landing = client.get('/')
+    login = client.get('/login')
+
+    assert 'The calm way to turn a backlog' in landing.text
+    assert 'href="/login"' in landing.text
+    assert '/static/product.js' not in landing.text
+    assert '/static/product.js' in login.text

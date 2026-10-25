@@ -57,6 +57,29 @@ const accessible = async (page) => {
   expect(violations.filter((item) => ['serious', 'critical'].includes(item.impact))).toEqual([]);
 };
 
+test('the public story leads into a separate product sign-up', async ({ page }) => {
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'The calm way to turn a backlog into a credible plan.' }),
+  ).toBeVisible();
+  await expect(page.getByText('A thoughtful plan in three moves.')).toBeVisible();
+  await accessible(page);
+  await page.getByRole('link', { name: 'Start your workspace' }).first().click();
+  await expect(page).toHaveURL(/\/login\?mode=signup/);
+  await expect(page.getByRole('heading', { name: 'Create your account.' })).toBeVisible();
+
+  for (const viewport of [
+    { width: 900, height: 700 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+});
+
 for (const colorScheme of ['light', 'dark']) {
   test.describe(`${colorScheme} entry`, () => {
     test.use({ colorScheme, viewport: { width: 1280, height: 820 } });
@@ -157,7 +180,7 @@ test('late provider discovery does not reset the current form or typed email', a
     await ready;
     await route.fulfill({ json: { providers: ['github'] } });
   });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Email address').fill('ada@example.com');
   await page.getByRole('button', { name: 'Continue with email' }).click();
   await page.getByRole('button', { name: 'Forgot password?' }).click();
@@ -210,7 +233,7 @@ test('web email step does not query accounts and change-email clears credentials
   page.on('request', (req) => {
     if (req.url().endsWith('/auth/login')) logins.push(req);
   });
-  await page.goto('/');
+  await page.goto('/login');
   await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
   await page.getByLabel('Email address').fill('ada@company.com');
   await page.getByRole('button', { name: 'Continue with email' }).click();
@@ -244,7 +267,7 @@ for (const colorScheme of ['light', 'dark']) {
           '.entry-primary, .auth-submit',
         ].map(styles);
       });
-    await page.goto('/');
+    await page.goto('/login');
     await expect(page.getByRole('heading', { name: 'Start with your email.' })).toBeVisible();
     const web = await appearance();
     await page.screenshot({ path: info.outputPath('web-entry.png') });
