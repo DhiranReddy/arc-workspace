@@ -59,7 +59,7 @@ jobs:
           cache: npm
       - run: pip install -e .
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - name: The real server, in a real browser, checked by axe
         run: npx playwright test
       - name: Keep the traces of anything that failed

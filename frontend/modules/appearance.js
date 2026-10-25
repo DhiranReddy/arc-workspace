@@ -22,7 +22,7 @@ export const applyAppearance = (appearance, snapshot) => {
     item.pending
   )
     return;
-  // No DB preference yet: retain the existing device/system choice.
+  // No DB preference yet: retain the existing device choice (light by default).
   if (['light', 'dark'].includes(appearance?.theme)) {
     document.documentElement.dataset.theme = appearance.theme;
   }

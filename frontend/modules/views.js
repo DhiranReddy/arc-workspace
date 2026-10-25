@@ -2036,6 +2036,11 @@ export const settings = () => {
       }
       ${choice(false, 'Heuristics and rules only', 'Everything counted from the board and the journal, with no model calls.', !usesModel)}
       <div class="inset-row"><i class="tile plain">${icon('cached', 20)}</i><div><b>Narration &amp; review cache</b><small>An unchanged sprint or review is never written twice</small></div><span class="tag mint">On</span></div>
+      <div class="inset-row ai-health"><i class="tile plain">${icon('monitoring', 20)}</i><div><b>Model call health</b><small>${
+        ai?.health?.calls
+          ? `${ai.health.successes} answered · ${ai.health.fallbacks} fell back to rules · ${ai.health.average_latency_ms}ms average`
+          : 'No model calls recorded since this server started'
+      }</small><small>Aggregate operational counts only; prompts and responses are not stored here.</small></div><span class="tag">${html(ai?.health?.scope || 'since server start')}</span></div>
     </section>
     <section class="card" id="settings-security">
       <div class="card-head"><div class="card-title"><i class="tile soft">${icon('shield', 20)}</i><h2>Two-step sign-in</h2></div>${state.user?.two_factor ? '<span class="tag mint">Enforced</span>' : '<span class="tag">Off</span>'}</div>
@@ -2964,6 +2969,45 @@ export const plan = () => {
   if (!state.sprints.length) {
     return `${intro}<div class="chart-empty">Create a sprint first, then add the stories you want planned.</div>`;
   }
+  const visibleWork = allStories().filter(
+    (story) =>
+      story.status !== 'done' &&
+      !story.splitInto?.length &&
+      (story.sprintId === sprint.id || (state.planningIncludeBacklog && !story.sprintId)),
+  );
+  const visibleIds = new Set(visibleWork.map((story) => story.id));
+  const unclearWork = visibleWork.filter(
+    (story) => !story.description?.trim() && !(story.checklist || []).length,
+  ).length;
+  const unestimatedWork = visibleWork.filter((story) => !Number(story.points)).length;
+  const blockedWork = visibleWork.filter((story) =>
+    (story.blockedBy || []).some((blocker) => visibleIds.has(blocker)),
+  ).length;
+  const missingSkillProfiles = state.members.filter(
+    (member) => !(member.skills || '').trim(),
+  ).length;
+  const hasGoal = (sprint.goal || '').trim().length >= 12;
+  const readinessProblems =
+    Number(!visibleWork.length) +
+    Number(!hasGoal) +
+    unclearWork +
+    unestimatedWork +
+    blockedWork +
+    missingSkillProfiles;
+  const readinessItem = (ok, label, detail, action = '') =>
+    `<li class="${ok ? 'ready' : 'review'}">${icon(ok ? 'check_circle' : 'warning', 19)}<p><b>${label}</b><span>${detail}</span></p>${action}</li>`;
+  const readiness = `<section class="card sprint-readiness">
+    <div class="card-head"><div><h2>Sprint readiness</h2><p>Inputs the planner can trust before it proposes owners and estimates.</p></div><span class="tag ${readinessProblems ? 'watch' : 'mint'}">${readinessProblems ? 'Needs review' : 'Ready'}</span></div>
+    <ul>
+      ${readinessItem(Boolean(visibleWork.length), 'Candidate work', visibleWork.length ? `${visibleWork.length} unfinished ${visibleWork.length === 1 ? 'story' : 'stories'} in scope` : 'No unfinished stories are in planning scope', visibleWork.length ? '' : '<button type="button" data-view="backlog">Open backlog</button>')}
+      ${readinessItem(hasGoal, 'Sprint goal', hasGoal ? html(sprint.goal) : 'Add a concrete outcome so the plan can be checked for alignment')}
+      ${readinessItem(!unclearWork, 'Story clarity', unclearWork ? `${unclearWork} ${unclearWork === 1 ? 'story has' : 'stories have'} no description or checklist` : 'Every story has implementation context', unclearWork ? '<button type="button" data-view="backlog">Review stories</button>' : '')}
+      ${readinessItem(!unestimatedWork, 'Team estimates', unestimatedWork ? `${unestimatedWork} ${unestimatedWork === 1 ? 'story needs' : 'stories need'} an agreed estimate` : 'Every story has an estimate', unestimatedWork ? '<button type="button" data-view="backlog">Estimate work</button>' : '')}
+      ${readinessItem(!blockedWork, 'Dependencies', blockedWork ? `${blockedWork} ${blockedWork === 1 ? 'story has' : 'stories have'} an unfinished in-scope blocker` : 'No unfinished linked dependency blocks this scope', blockedWork ? '<button type="button" data-view="work">Open board</button>' : '')}
+      ${readinessItem(!missingSkillProfiles, 'Skill evidence', missingSkillProfiles ? `${missingSkillProfiles} ${missingSkillProfiles === 1 ? 'teammate has' : 'teammates have'} no declared skills` : 'Every teammate has declared skills', missingSkillProfiles ? '<button type="button" data-view="team">Review team</button>' : '')}
+    </ul>
+    <p class="muted-note">Warnings do not block planning. They show where recommendations will rely on weaker evidence.</p>
+  </section>`;
   const available = proposal
     ? proposal.workload.reduce((sum, row) => sum + Number(row.available_hours || 0), 0)
     : sprint.id === activeSprint().id
@@ -3084,7 +3128,7 @@ export const plan = () => {
       </section>`
     : '';
   if (!proposal) {
-    return `${intro}${steps}${cards}${planningScorecard}<div class="chart-empty">${icon('rocket_launch', 28)}<span>Add stories to the board, then plan the sprint. Owners are proposed around everyone’s hours and leave, and nothing is saved until you accept.</span></div>`;
+    return `${intro}${steps}${readiness}${cards}${planningScorecard}<div class="chart-empty">${icon('rocket_launch', 28)}<span>Add stories to the board, then plan the sprint. Owners are proposed around everyone’s hours and leave, and nothing is saved until you accept.</span></div>`;
   }
 
   const options = (selected) =>
@@ -3129,6 +3173,7 @@ export const plan = () => {
           <p class="title">${html(row.title)}</p>
           <p class="why"><span class="plan-confidence ${html(row.confidence || 'low')}">${html(row.confidence || 'low')} confidence</span>${html(row.reason)}</p>
           ${(row.match_evidence || []).length ? `<ul class="plan-evidence">${row.match_evidence.map((item) => `<li>${html(item)}</li>`).join('')}</ul>` : ''}
+          ${(row.alternatives || []).length ? `<details class="plan-alternatives"><summary>${row.alternatives.length} backup ${row.alternatives.length === 1 ? 'owner' : 'owners'} with evidence</summary><ul>${row.alternatives.map((alternative) => `<li><div><b>${html(alternative.assignee_name)}</b><span><i class="plan-confidence ${html(alternative.confidence || 'low')}">${html(alternative.confidence || 'low')}</i>${html(alternative.reason)}</span>${(alternative.match_evidence || []).length ? `<small>${alternative.match_evidence.map(html).join(' · ')}</small>` : ''}</div><button type="button" data-plan-alternative="${alternative.assignee_id}" data-plan-issue="${row.issue_id}" ${state.applyingPlan ? 'disabled' : ''}>Choose</button></li>`).join('')}</ul></details>` : ''}
         </div>
         <label class="plan-owner">${icon('person', 18)}<select id="plan-owner-${row.issue_id}" data-field="assignee" aria-label="Assignee for ${html(row.title)}" ${state.applyingPlan ? 'disabled' : ''}>${options(row.assignee_id)}</select></label>
         <label class="plan-points"><input id="plan-points-${row.issue_id}" type="number" min="0" step="1" value="${row.story_points ?? ''}" data-field="points" aria-label="Story points for ${html(row.title)}" ${state.applyingPlan ? 'disabled' : ''} /><small>pts</small></label>
@@ -3288,7 +3333,7 @@ export const plan = () => {
       ? 'Add a concrete sprint goal to measure alignment.'
       : `${goalCoverage}% of proposed points have text matching the sprint goal. Review the rest for necessary support work or distraction.`;
 
-  return `${intro}${steps}${cards}${planningScorecard}
+  return `${intro}${steps}${readiness}${cards}${planningScorecard}
     ${simulator}
     <div class="split-grid">
       <div class="stack">

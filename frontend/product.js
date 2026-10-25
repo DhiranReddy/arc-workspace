@@ -83,9 +83,9 @@ import {
 const entryEmail = consumeEntryEmail();
 if (!state.user && entryEmail) state.authEmail = entryEmail;
 
-const systemTheme = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-document.documentElement.dataset.theme =
-  storage('theme', systemTheme) === 'dark' ? 'dark' : 'light';
+// New devices always begin in light mode. Once someone deliberately changes
+// the theme, keep that local choice until their synced account preference loads.
+document.documentElement.dataset.theme = storage('theme', 'light') === 'dark' ? 'dark' : 'light';
 
 // The shell: renders the current state, wires the DOM to actions, and owns
 // the actions themselves.
@@ -2471,6 +2471,14 @@ const bind = () => {
       state.plan.allowOverCapacity = false;
       persist();
       updatePlanPreview();
+    });
+  });
+  document.querySelectorAll('[data-plan-alternative]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const owner = document.querySelector(`#plan-owner-${button.dataset.planIssue}`);
+      if (!owner || state.applyingPlan) return;
+      owner.value = button.dataset.planAlternative;
+      owner.dispatchEvent(new Event('change', { bubbles: true }));
     });
   });
   bindPlanApproval();

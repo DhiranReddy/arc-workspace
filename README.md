@@ -1,4 +1,4 @@
-# AI Auto Scrum
+# Arc
 
 The lead writes the stories. The team books their leave. The sprint plans
 itself against who is actually available.
@@ -26,7 +26,7 @@ itself against who is actually available.
   minute-by-minute job that sends them.
 - `app/importer.py` reads a Jira or Trello CSV export into stories.
 - `app/demo.py` builds a filled-in workspace for someone trying the product.
-- `app/store.py` owns memory/MongoDB persistence.
+- `app/store.py` owns the typed repository API; `app/postgres_store.py` adds durable PostgreSQL persistence.
 - `app/models.py` owns shared API contracts and their validation. Update
   bodies refuse fields they do not know, rather than answering 200 with
   nothing changed.
@@ -90,7 +90,24 @@ itself against who is actually available.
   against.
 - Plan a sprint: every unassigned story gets an estimate and an owner, chosen
   against real availability. Review and edit it before anything is written.
+  Approval saves the entire batch together. A lost response offers a safe retry
+  of the same operation, including after reloading the planning page.
+- Review and edit a proposed story split before accepting it. Replacements
+  inherit ownership, priority, epic, labels, blockers and checklist, and start
+  in To do. Replacing the source redirects incoming dependencies and retains
+  its comments, links and logged time as read-only history, reachable from each
+  replacement. Split application is atomic and exact retries return the saved
+  result without creating duplicate stories. Split reviews remain in memory;
+  unlike a pending plan approval, they do not yet recover across page reloads.
 - Log completed work with story points and hours.
+- Keep one focus timer across your accessible projects. Pause, resume and stop
+  actions carry a run ID and version so an old window cannot change a newer
+  session. Starting the same story does not reset the clock; switching stories
+  asks for confirmation and settles the old run together with the new start.
+  Stopping freezes the elapsed duration first, then commits its log, activity,
+  cleanup and settlement result together. A failed save leaves frozen time to
+  retry, without counting the retry wait as work. Pending timer requests can be
+  verified after a page reload, but clear on workspace/session reset.
 - Import a Jira or Trello CSV export into the backlog, previewed first, with
   everything unreadable in it named rather than guessed at.
 - Connect GitHub: a pull request naming a story (ATL-12, in its title, body or
@@ -124,8 +141,9 @@ itself against who is actually available.
   person to accept.
 - Group stories into **epics** (`.../epics`): the backlog lists each with how
   many of its stories and points are done, across the sprint and the backlog,
-  and picking one narrows the board and the backlog to it. Deleting an epic
-  keeps its stories. A timeline draws each epic from the sprints its stories
+  and picking one narrows the board and the backlog to it. New stories can be
+  assigned to an epic from the Create Story sheet. Deleting an epic keeps its
+  stories. A timeline draws each epic from the sprints its stories
   were in to when it is likely done: the open work taken in the order the team
   will reach it -- the running sprint, then the backlog as ranked -- at the
   team's usual pace. **Labels** are free tags, kept trimmed, lower-case and once
@@ -135,8 +153,8 @@ itself against who is actually available.
   re-reads what it may see through the ordinary endpoints, so nothing leaks
   through the announcement. Asking the AI announces nothing.
   With MongoDB, changes go through a small capped collection that every
-  worker and every server follows, so it works however many there are --
-  without the replica set that change streams would need.
+  worker and every server follows, without depending on change streams.
+  Batch approval and splitting require transaction support as described below.
 - Discuss a story in its side panel: questions, the decision, why it changed.
   The thread is read when the story opens rather than with the workspace, and
   only whoever wrote a comment can take it back -- not a lead either.
@@ -202,6 +220,31 @@ Plans leave 15% of everyone's time free by default, so a sprint is not booked
 to the last hour; `?headroom=0` packs it. The exception is a story larger than
 anyone's headroom, which uses the reserve rather than being called impossible.
 `?include_backlog=true` pulls unscheduled work in as candidates.
+
+The Plan Sprint page has a sprint picker, so future work can be planned without
+changing the current board. Owner and point edits update workload, commitment
+fill, and the reserve warning immediately. Increasing an overload requires an
+explicit acknowledgement; reduced reserve time is shown separately.
+
+Previews include a `revision` and an `expected_version` for each candidate.
+Apply a reviewed plan with an object containing the same `revision`,
+`assignments` (the edited rows), `allow_over_capacity` (false by default), and
+a client-generated UUID `operation_id` retained for exact retries.
+Stories, sprint dates, capacity, leave, team membership, logged work, and the
+project day are checked again before applying. Changed facts return 409 and
+require a fresh preview. Duplicate rows and completed-story mutations are
+refused. Per-story conditional writes also refuse concurrent overwrites.
+
+The original list-only apply body remains compatible, with validation and
+capacity checks, but carries no preview revision; API clients should use the
+object contract. Arc asks for a fresh preview before accepting older cached
+drafts. All story writes, activity, memory and the operation receipt commit
+together, or all roll back. Reusing the operation ID with the identical body
+returns the original result; a changed body, project or actor is rejected.
+Clients omitting the operation ID still get atomic saves, but cannot safely
+recover a lost response by replay. Assignment messages are scheduled after
+commit, not from a retried transaction callback; durable message delivery is
+not yet guaranteed if a worker stops immediately after committing.
 
 Balancing is by proportion of capacity, not spare hours, so part-timers and
 people just back from leave are not starved. Work already assigned counts
@@ -502,6 +545,12 @@ much of each person's allowance -- 30 model calls a minute -- is used.
   to five parts of at most 8 points each, which replace it -- or sit beside
   it -- only when accepted. Splitting needs a model: it has to read what the
   story is for.
+  Apply the edited review with `POST .../issues/{id}/split/apply`, supplying
+  `operation_id` (UUID), `expected_version`, `parts` (two to five titles,
+  descriptions, points and acceptance lists), and `keep_original` (default
+  false). The endpoint carries metadata and redirects dependencies in one
+  transaction. Replaced originals are retained as read-only history, not
+  deleted. Reviewed estimates may be changed up to 100 points per part.
 - **Retrospective** (`POST .../sprints/{id}/retro`): the sprint's facts -- what
   was delivered against the commitment, what did not finish, what waited, what
   ran long -- and from them what went well, what to improve and what to try
@@ -522,11 +571,22 @@ much of each person's allowance -- 30 model calls a minute -- is used.
   nothing.
 - **Triage.** A GitHub issue someone opens, or an error Sentry catches, waits
   in the backlog's triage list drafted as a story -- title, description,
-  acceptance, size, bug or not -- for someone to take in (as the drafter left
-  it, or with their own points) or dismiss. Nothing reaches the backlog on its
-  own, the same report twice is kept once, and the drafting happens after the
-  webhook has been answered. Sentry is connected with its integration's client
+  acceptance, size, bug or not -- for someone to review or dismiss. Review opens
+  an editable sheet for its title, description, points, type and criteria. A
+  raw report can be reviewed before its AI draft is ready; accepting never
+  calls a model. Acceptance saves the story, report status, activity and receipt
+  in one transaction. Concurrent identical reviews and lost-response retries
+  return the existing story; a different review of an already-accepted report
+  is rejected rather than silently ignored. New concurrent webhook deliveries
+  share a stable report identity, while lookups recognize older report IDs.
+  Already-stored duplicate reports are not automatically removed. Late model
+  responses cannot revive accepted or dismissed reports. Sentry is connected with its integration's client
   secret, which signs what it sends (`POST /integrations/sentry/{project_id}`).
+  `POST .../triage/{id}/accept` accepts the reviewed `title`, `description`
+  (up to 3,800 characters, leaving room for the source link), `story_points`
+  (0–100), `issue_type`, `acceptance` (up to 30 criteria), `expected_version`
+  and a client-generated UUID `operation_id`. Arc freezes uncertain requests
+  for an exact retry; triage review drafts are not yet persisted across reloads.
 - **Running long.** A story in progress well past what its size usually takes
   this team -- judged by its own hours per point and the owner's daily hours --
   is flagged on its card, with why in its panel, and raised as a signal.
@@ -555,12 +615,273 @@ for the interactive API.
 to start without one, with a value shorter than 32 characters, or with the
 placeholder from `.env.example` still in place.
 
-`MONGODB_URL` is optional. Without it the API uses an in-memory store, which is
+`DATABASE_URL` selects PostgreSQL and takes precedence over the legacy MongoDB configuration.
+For local development, create a database named `arc` and set the connection URL
+in the ignored `.env` file. Never commit credentials. For example, with your own
+password replacing the placeholder:
+
+```dotenv
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/arc
+```
+
+Then install dependencies and start Arc:
+
+```sh
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+`/health` must report `database: postgresql`. PostgreSQL storage uses typed JSONB
+records, indexed scoped reads, database uniqueness constraints, conditional
+story updates and atomic transactions. Nothing is mirrored in RAM. Schema
+installation is idempotent; a failed configured connection is fatal rather than
+falling back to memory. This is a persistence bridge for existing entities, not
+yet a fully normalized organization schema. Run one application worker for
+PostgreSQL realtime notifications in this initial implementation.
+
+Schema version 2 also captures successful record changes in a separate,
+transactional metadata audit table. **Your rhythm → Your activity** shows
+personal/account changes; **Organization → Organization activity** gives admins
+filtered, paginated shared-workspace history without private journals or review
+drafts. History begins when auditing is enabled, not retroactively. Theme
+preferences now sync through the database across devices. See
+[database operations and privacy boundaries](ops/README.md) for migration,
+least-privilege grants, backup coverage and deletion behavior.
+
+Use a dedicated least-privileged application user and a strong password before
+deployment. Back up `arc` with `pg_dump` before schema/data migrations. An old
+in-memory workspace is **not** automatically migrated; restarting that process
+loses its data. Keep it running or export the required data before a deliberate
+cutover. The account export is personal data, not a complete server backup.
+
+For isolated real database tests, set `ARC_TEST_POSTGRES_URL` or
+`ARC_E2E_DATABASE_URL` to a disposable database named `arc_test`, never `arc`.
+The repository unit tests clear that disposable database; browser tests create
+synthetic accounts and workspaces there. Both suites otherwise ignore the
+local `.env` database URL.
+
+`MONGODB_URL` is optional when PostgreSQL is not configured. Without either URL the API uses an in-memory store, which is
 fine for local work and loses everything on restart. With it, the service pings
 MongoDB at startup, creates its indexes, and queries the database directly —
 nothing is mirrored in memory. If it cannot reach the database it refuses to
 start rather than silently accepting writes it will lose. `GET /health` reports
 which store is actually in use.
+
+### Scoped roles and people workflows
+
+New projects use scoped access policy v2. The creator starts as project owner,
+team lead, manager and organization admin; newly accepted teammates initially
+report to that creator. Admins can change these explicit assignments under
+**Members & Capacity → Roles & reporting**. Other organization admins do not
+automatically become managers or delivery leads in another project.
+
+- Members manage their own journal/self-review, request personal leave, and
+  read published manager feedback. Private recognition is visible to its sender
+  and recipient; only the recipient can share it with the project.
+- Team leads manage sprint setup/planning/assignment and send appreciation.
+  Delivery leadership alone does not unlock another person's private review.
+- Managers access only their assigned direct reports, book their 1-on-1s and
+  decide their leave requests. Manager feedback is saved privately, then
+  deliberately published with revision history. Nobody approves their own leave
+  request or edits another person's self-review.
+- Organization admins manage scoped role grants, reporting relationships,
+  organization ownership and assigned holiday calendars. The admin role alone
+  does not grant access to private people reviews or manager drafts.
+
+Pending leave requests do not affect capacity; approval creates the calendar
+record atomically. Personal leave reasons are masked for unrelated teammates
+and excluded from calendar subscriptions. Reporting cycles and self-promotion
+are rejected. Account deletion requires handing over shared project and
+organization ownership; ownership of those two scopes is separate.
+
+Legacy projects and demonstration workspaces retain policy v1 for compatibility.
+Their owner can deliberately enable scoped access from the team page; the owner
+retains the manager role, but reporting relationships must then be assigned.
+Legacy leads do not automatically receive manager access. Members, leads and
+managers share the existing work dashboard. Personal impact and organization
+delivery pulse are available separately; private reviews never enter org pulse.
+
+### Organization admin dashboard
+
+Organization admins have a separate **Organization Admin** workspace with its
+own navigation and an organization picker. It works independently of membership
+in any particular project; the role is organization-scoped, not a global platform
+administrator. The organization creator is its initial admin. Admin grants still
+live under **Members & Capacity → Roles & reporting**.
+
+- The directory shows names, work emails, titles, skills, daily capacity,
+  workspace roles and reporting relationships across the organization. Account
+  secrets, personal journals and private manager drafts are never included.
+- Admins publish organization-wide announcements. Current members see them on
+  their work dashboard. Delivery is in-app, not an email campaign.
+- Admins book events for everyone currently in the organization or selected
+  members, with a location/link, note, timezone, start and end. Invitations have
+  accepted/tentative/declined responses; only an invitee can set their own RSVP.
+  The booked audience is a snapshot, so new members are not silently invited.
+- Admins assign organization-wide holidays (including future members), or time
+  off to selected people. Every workspace's calendar, capacity and planner use
+  these records. Selected-person labels are visible only to those people and
+  admins; other team members see neutral availability markers. Organization
+  time off is managed in the admin workspace, not removed from a team calendar.
+  Overlapping leave is counted once. Half days deduct half a day's capacity,
+  but block the full date for bookings because no AM/PM choice is recorded.
+- Admins can reschedule upcoming events after confirmation. Revision checks
+  prevent stale edits; a transactional retry receipt confirms an exact retry
+  without repeating the change. Existing current-member invitees remain invited
+  and must RSVP again. Calendar downloads retain their UID and increment their
+  sequence. Import the updated download to update an external calendar.
+- Pending, tentative and accepted invitations reserve Arc calendar time. Event
+  creation and reacceptance check overlapping Arc events, project leave and
+  1-on-1s without revealing private leave reasons or meeting text. Legacy
+  1-on-1s have no duration, so conflict checks reserve 30 minutes. These checks
+  also respect protected focus and fresh, consented external busy snapshots.
+  Meetings and focus now reduce sprint capacity within workday hours.
+- Members see their invitations on the dashboard and calendar, including date
+  markers. Authenticated calendar downloads use stable event IDs; cancelling
+  preserves the event and provides a cancellation download. Google/Outlook/Apple
+  can import these files, but changes do not sync automatically. The existing
+  team subscription does not include organization invitations.
+
+Announcements, events, RSVPs, organization time off and rescheduling receipts
+persist in PostgreSQL. Schema version 3 extends the metadata audit taxonomy for
+time-off administration; internal retry receipts are excluded from activity.
+Personal leave is projected into other workspaces in the same organization
+without its original ID or reason. Cross-organization leave records are not
+published into team calendars. Booking checks still use each original record's
+timezone and private busy intervals; capacity uses civil dates in the workspace.
+Time off can be assigned from today onward. Completed time off is retained;
+cancelling upcoming/current time off preserves its record and restores capacity.
+This does not move or cancel existing events.
+
+Create requests accept a
+client-generated ID, and exact retries return the saved record without sending
+twice; changed content with the same ID is rejected. Composer recovery IDs and
+unsent text are session-only, not a durable browser draft. Nothing is resent
+automatically. Organization feeds refresh every minute or explicitly; permission
+loss clears the admin directory. Profile/feed data is not written to local storage.
+
+### Company timesheets and reimbursements
+
+Open **Time & expenses** from the sidebar or command palette. Members record their
+week, save a draft and choose another eligible manager/admin for approval. Copy
+the previous week or review stopped timer logs before importing them into a local
+draft; optional clock intervals warn about overlaps and block overlapping submissions.
+Neither shortcut saves or submits automatically. Admins
+see all members' daily and weekly totals, statuses and entries, with a time CSV.
+Timesheets are separate from sprint/story work logs and timers; these are not
+automatically combined. Submitted and approved weeks are locked; pending weeks
+can be withdrawn and returned weeks corrected. Approval requests appear in the
+action inbox, including older pending weeks.
+
+For expenses: save a claim, attach a private PDF/PNG/JPEG receipt (up to 5 MB), then
+submit it. The requester, authorized reviewer and organization admins have
+record-level access; finance also sees non-draft claims. Other members do not.
+Exact decimal amounts and supported currencies remain separate.
+Finance-role members and admins can download expense CSVs and record approved
+reimbursements with an external payment reference. This records payment made
+outside Arc—it does **not** move funds or run payroll. Self-approval is prohibited;
+sole admins need another reviewer. Decision history, version checks, retry receipts
+and receipt access are persisted/scoped through PostgreSQL. Finance rights do not
+grant access to employee journals, manager feedback or other employees' timesheets.
+
+### Company hub
+
+Open **Company hub** for a unified approval queue, overdue indicators, bounded
+temporary approval cover, leave balance and personal onboarding checklist.
+Admins can configure expense limits/currencies/cost centres/receipt rules, annual
+or completed-month leave accrual, receipt quotas and missing-timesheet reminders;
+manage employee departments, locations, start dates and finance grants; invite
+people directly into the organization; and confirm safe offboarding. Invitations
+are in-app, email-matched and expire after seven days; they grant no project or
+admin role. Expense/leave entitlement rules are off until configured.
+
+Offboarding revokes Arc sessions and roles, reconciles outstanding work and pauses
+timers while retaining historical records. External access and equipment checks
+are manual acknowledgements. Submitted expenses retain their policy snapshot;
+duplicate receipt warnings require an explanation before approval. Company hub
+records, retry receipts and metadata audit changes persist in PostgreSQL schema 5.
+Optional scanning, encrypted backups and restricted database credentials require
+operator setup; see [operations](ops/README.md).
+
+Organization admins can now manage workspace roles and admin grants directly in
+the people directory. Searches survive refresh and registered people without work
+profiles remain visible. For policy, privacy, integration and rollout boundaries,
+see [company readiness](COMPANY_READINESS.md).
+
+### Personal workspace and organization pulse
+
+**Action inbox** gathers pending manager approvals, your event invitations,
+organization announcements, story notifications, appreciation and published
+feedback. Seen receipts persist across devices; marking something seen is not
+an approval or RSVP. Every read checks current permissions.
+
+**Arc Impact** is a private monthly evidence trail of dated completed stories,
+received appreciation and published feedback. Write or seed an achievement
+summary from that evidence, save it with a version check, and export the saved
+summary/evidence as text. No employee ranking or automatic performance score.
+Unsaved monthly edits retain their reviewed version across background refreshes
+and navigation within the tab. A newer saved version requires deliberate
+reconciliation; unsaved text is cleared on sign-out and is not reload-durable.
+
+**Your rhythm** stores workday timezone/start, opt-in reminders and quiet hours,
+and protected focus blocks. Member onboarding points to personal setup and
+assigned work, rather than inviting people or planning without permission.
+Google and Microsoft 365 busy-only connections require separate consent and
+provider configuration. Refresh tokens are encrypted; failed refreshes retain
+the previous snapshot, which expires after 24 hours. Microsoft supports work
+and school accounts here. The first connector does not automatically write
+events back to providers; invitation export still uses ICS.
+
+Capacity clips meetings/focus to weekday work windows after leave and deducts
+overlap once. The same calculation feeds summaries, planning, reviewed-plan
+capacity validation and assistant answers. Calendar/focus changes invalidate
+reviewed planning proposals. Half-day leave has no AM/PM field, so busy time is
+capped at the remaining day's hours. Closed sprint capacity is not frozen.
+
+The admin dashboard includes **Organization pulse**: blocked/aging work,
+estimated overload, absences, net time and reporting gaps per workspace. It
+uses delivery records, not private journal participation or feedback. Meeting
+suggestions consider Arc bookings, leave, focus and fresh external snapshots;
+other availability is explicitly unknown and booking rechecks conflicts.
+Operational history records selected access/organization/leave changes without
+private request bodies. It is not a tamper-evident compliance log.
+
+See [operations setup](ops/README.md) for calendar registration, durable reminder
+retry semantics, private backups/restore rehearsal and least-privilege runtime
+credentials. Scheduler, mail delivery and production grants are not enabled
+automatically by these features.
+
+Plan approval, story splitting, timer transitions and triage mutations require a **replica set or Atlas**
+when using MongoDB. Standalone MongoDB rejects those operations with a clear
+503 and no partial saves; Arc never falls back to a sequence of independent
+writes. The supplied Compose setup initializes a single-node `arc` replica set
+and waits for it to become primary, retaining the existing data volume. For
+other installations, enable a replica set and include its name in
+`MONGODB_URL`, or use Atlas. See [MongoDB transaction requirements](https://www.mongodb.com/docs/manual/core/transactions-production-consideration/).
+
+To verify rollback and concurrent retries against a real, isolated local
+database (requires `mongod` on PATH):
+
+```bash
+ARC_TEST_MONGO=1 .venv/bin/pytest tests/test_batch_mutations.py -q
+ARC_TEST_MONGO=1 .venv/bin/pytest tests/test_timer_triage_recovery.py -q
+```
+
+The fixture starts a temporary replica set on a private local port and stops it
+afterward. It never connects to the database configured in `.env`.
+
+Timer responses include `project_id`, `run_id`, `version` and `settling`.
+`GET .../timer` returns your current timer even when it belongs to another
+project you can still access. Address pause/resume/stop requests to that
+`project_id`, with an `operation_id`, `expected_run_id` and `expected_version`.
+Include `expected_run_id: null` when starting with no known active run. Older
+no-body actions remain valid within the addressed project, but omit stale-window
+and exact-request protections. Clients should refresh the current timer after
+a replay: the receipt is the original response, not necessarily the latest run.
+
+These transitions are atomic, but concurrent sprint closure, story moves or
+deletion versus a new timer start still need a shared lifecycle transaction or
+fence. Do not treat this pass as a fully serialized lifecycle implementation.
 
 Every field a query filters on carries an index, and a test asserts that, since
 a missing one silently turns a query back into a collection scan.
@@ -592,11 +913,12 @@ prose around them is not.
 
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `EMAIL_FROM`
 to send real email — invitations, password resets, assignments and journal
-reminders. Without `SMTP_HOST` they are logged instead, which is enough to see
-what would have been sent. Nobody is asked to confirm their address then either:
-no link could reach them, so the banner stays away and nothing is held back
-from the log. Add SMTP later and unconfirmed accounts are asked at their next
-visit. `PUBLIC_URL` puts whole links in them.
+reminders. Without `SMTP_HOST`, messages are not delivered and only a generic
+configuration notice is logged. Mail bodies, addresses and credential links
+are not written to logs. Confirmation banners stay hidden until SMTP is
+configured. Add SMTP later and unconfirmed accounts are asked at their next
+visit. Password recovery requires working mail delivery. `PUBLIC_URL` puts
+whole links in emails.
 
 `SCHEDULER_ENABLED` (default on) runs the standup and reminder job inside the
 app, once a minute. Messages are claimed before they are sent, so several
@@ -657,8 +979,10 @@ into an empty shell, so `index.html` holds only a `noscript` message.
 `portal.css` is a small design system: every colour, space, radius and type
 size is a custom property, which is what makes the dark theme a token swap
 rather than a second stylesheet. Add colours as tokens, not as literals.
+The supplied light designs are the default on every device; the theme button
+in the top bar switches to dark mode and remembers that choice in the browser.
 
-The look follows the designs in `ai-auto-scrum-designs/`: a white sidebar and a
+The look follows the screens in `auto scrum designs/`: a white sidebar and a
 translucent top bar around a cool mist canvas, pure white cards with generous
 radii, deep evergreen for the one thing that matters on a card and mint for
 progress, pill buttons, and small uppercase labels over large bold figures.
@@ -673,14 +997,17 @@ allocation beside the sprint gauge, the AI's read and the time tracker; the
 board's summary strip and columns; the backlog's epic roadmap, triage and
 ranked table; the journal's rhythm, quick entry and 1-on-1 brief; settings and
 integrations.
+The dashboard keeps the first-run checklist below its sprint figures so
+onboarding does not displace the live sprint overview.
 
 Modals are declared one per entry in `MODALS` — fields plus an async submit —
 and every one writes through the API. Drag-and-drop is native HTML5, the
 palette is a filtered list over a plain input, and the charts -- the burndown
 and velocity in Analytics, the sprint gauge -- are inline SVG: the portal still has no runtime dependencies.
 
-It works down to 390px: below 900px the sidebar becomes a scrolling tab strip
-and the grid collapses to one column. Anything that cannot usefully reflow
+It works down to 390px: layouts reflow against the available workspace width,
+so the fixed sidebar is accounted for on desktop and tablet; below 900px the
+sidebar becomes a scrolling tab strip. Anything that cannot usefully reflow
 scrolls inside its own box rather than dragging the page sideways.
 
 Every text colour clears WCAG AA (4.5:1) against the surfaces it is used on, in
@@ -719,8 +1046,8 @@ Two ways, both talking to the same team server as the web version:
 - **Install it from the browser** -- nothing to download. Chrome and Edge show
   an install button in the address bar; Safari has File → Add to Dock. It
   opens in its own window with its own icon.
-- **The desktop app** for macOS (`.dmg`) and Windows (`.exe`, `.msi`), about
-  3 MB. It asks once for your team's server, then opens the workspace there,
+- **The desktop app** for macOS (`.dmg`) and Windows (`.exe`, `.msi`),
+  about 4 MB. It starts with email and detects a configured, saved or local workspace,
   with system notifications and opening at login. See `desktop/README.md`.
 
 It updates itself. At launch, and from Server → Check for Updates…, it reads
@@ -747,6 +1074,23 @@ nothing made anywhere else. Releases come from the Desktop app workflow on a
 
 ## Deploy
 
+### Branding and existing installations
+
+The product is **Arc**. Use `APP_NAME=Arc` and `EMAIL_FROM=Arc <your-sender-address>`
+in your deployment environment. Old `.env` files override the updated defaults,
+so check these two values when upgrading an older installation. Restart the backend
+after changing them; reload connected web/desktop windows for UI changes. Rebuild
+and replace the desktop app only when its bundled welcome screen or native metadata changes.
+
+The repository directory, GitHub URL, MongoDB database name, existing calendar event
+IDs and updater signing-key filename may still contain the historical project name.
+These are compatibility identifiers, not product branding; do not rename them as part
+of a cosmetic update or point an existing installation at a different database.
+Previously added authenticator entries, downloaded files and browser-installed app names
+can also retain their original label. Their existing credentials and data remain valid.
+If your server uses the in-memory store, restarting clears that data—use persistent
+MongoDB for anything you need to keep.
+
 A team server is one command: the app, MongoDB behind it, and a nightly backup.
 
 ```bash
@@ -759,6 +1103,8 @@ the compose file, so a `MONGODB_URL` meant for local work does not leak in, and
 the model is Anthropic's (with `ANTHROPIC_API_KEY`) or the rules: a local model
 runs through MLX on Apple silicon, which a Linux container does not have.
 `PORT` changes the published port.
+MongoDB runs as a single-node replica set for transaction support. This makes
+batch changes atomic; it is not a multi-node high-availability deployment.
 
 - **Data** lives in the `mongo-data` volume. It survives restarts, rebuilds
   and `docker compose down`; only `docker compose down -v` deletes it.
@@ -815,7 +1161,9 @@ to end. That last starts the server in memory and drives it with Chromium --
 signing up, dragging a card, a teammate's change arriving, ranking by
 keyboard -- and runs axe over every view, the story panel and the assistant,
 in light and dark. A serious accessibility problem fails the build. The first
-run needs `npx playwright install chromium`.
+run needs `npx playwright install chromium webkit`. The responsive matrix also
+uses WebKit (the Mac app's browser engine), covering light/dark layouts across
+360–1920px, long names, expanded company forms, drawers and account dialogs.
 
 The Anthropic call is covered without contacting it: `tests/test_model_calls.py`
 pins the request shape and every way the reply can fail, while the planner and

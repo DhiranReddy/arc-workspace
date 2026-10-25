@@ -6,8 +6,10 @@ import os
 os.environ.setdefault("AUTH_SECRET", "test-secret-that-is-long-enough-for-validation")
 # Never let a developer's .env point the suite at a real database.
 os.environ["MONGODB_URL"] = ""
+os.environ["DATABASE_URL"] = ""
 # Nothing in the suite should be posting to Slack or emailing on a timer.
 os.environ["SCHEDULER_ENABLED"] = "false"
+os.environ["SMTP_HOST"] = ""
 # No test may reach a real model -- not Anthropic, and not a local one a
 # developer has configured in their .env. Model behaviour is stubbed; anything
 # that actually generated would be slow and would answer differently each run.

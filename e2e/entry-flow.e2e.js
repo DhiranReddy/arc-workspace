@@ -75,7 +75,7 @@ for (const colorScheme of ['light', 'dark']) {
       await expect(page.locator('#email-hint')).toContainText('Personal email');
       await page.getByRole('button', { name: 'Continue with email', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
-      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
       await accessible(page);
       await page.screenshot({ path: info.outputPath('signin.png') });
       await expect(page.locator('.entry-email-identity')).toContainText('ada@gmail.com');

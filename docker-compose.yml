@@ -18,12 +18,14 @@ services:
   app:
     build: .
     ports:
-      - "${PORT:-8000}:8000"
+      - '${PORT:-8000}:8000'
     env_file:
       - path: .env
         required: false
     environment:
-      MONGODB_URL: mongodb://mongo:27017
+      # This legacy deployment uses MongoDB, not a local PostgreSQL .env URL.
+      DATABASE_URL: ''
+      MONGODB_URL: mongodb://mongo:27017/?replicaSet=arc
       # A local model runs through MLX on Apple silicon, which a Linux container
       # does not have. Here it is Anthropic with ANTHROPIC_API_KEY, or rules.
       MODEL_PROVIDER: anthropic
@@ -38,7 +40,13 @@ services:
       mongo:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -46,12 +54,22 @@ services:
 
   mongo:
     image: mongo:8.0
+    # A single-node replica set enables atomic planning/split transactions.
+    # Existing mongo-data is retained; initialization is idempotent.
+    command: ['mongod', '--replSet', 'arc', '--bind_ip_all']
     networks:
       - internal
     volumes:
       - mongo-data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        [
+          'CMD',
+          'mongosh',
+          '--quiet',
+          '--eval',
+          "try { rs.status() } catch (e) { if (e.code === 94) rs.initiate({_id:'arc',members:[{_id:0,host:'mongo:27017'}]}); else throw e; } db.hello().isWritablePrimary ? quit(0) : quit(1)",
+        ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -97,9 +115,9 @@ services:
       - https
     command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:8000
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
     volumes:
       - caddy-data:/data
       - caddy-config:/config

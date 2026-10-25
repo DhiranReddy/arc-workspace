@@ -12,9 +12,9 @@
       }
     </style>
     <script>
-      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches
-        ? 'dark'
-        : 'light';
+      // The connection screen has no saved account preference yet, so it always
+      // starts in the product's light theme regardless of the operating system.
+      document.documentElement.dataset.theme = 'light';
     </script>
   </head>
   <body>

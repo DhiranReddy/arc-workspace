@@ -48,6 +48,15 @@ const mockApi = () => {
               assignee_id: 'u1',
               assignee_name: 'Ada',
               reason: 'Has the most room.',
+              alternatives: [
+                {
+                  assignee_id: 'u2',
+                  assignee_name: 'Grace',
+                  reason: 'Relevant payments experience.',
+                  confidence: 'high',
+                  match_evidence: ['Skill: payments'],
+                },
+              ],
             },
           ],
           unplanned: [
@@ -57,7 +66,11 @@ const mockApi = () => {
       }
       if (init?.method === 'POST' && url.includes('/apply')) return [];
       if (init?.method === 'POST' && url.includes('/plan')) return emptyPlan;
-      if (url.endsWith('/members')) return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8 }];
+      if (url.endsWith('/members'))
+        return [
+          { id: 'u1', name: 'Ada', capacity_hours_per_day: 8 },
+          { id: 'u2', name: 'Grace', capacity_hours_per_day: 8, skills: 'Payments' },
+        ];
       if (url.endsWith('/sprints')) {
         return [
           {
@@ -191,9 +204,18 @@ test('planner review history shows decision counts without claiming accuracy', a
   expect(scorecard.textContent).toContain('4 of 5 reviewed suggestions completed');
   expect(scorecard.textContent).toContain('2 resized later');
   expect(scorecard.textContent).toContain('40% were resized after planning');
-  scorecard.querySelector('[data-use-scenario="safe"]').click();
+  expect(scorecard.querySelector('[data-use-scenario="safe"]')).not.toBeNull();
+});
+
+test('readiness exposes weak planning inputs without blocking a preview', async () => {
+  document.querySelector('[data-view="plan"]')?.click();
   await settle();
-  expect(planRequests().at(-1)).toBe('?headroom=0.25&include_backlog=true');
+
+  const readiness = document.querySelector('.sprint-readiness');
+  expect(readiness.textContent).toContain('Needs review');
+  expect(readiness.textContent).toContain('Add a concrete outcome');
+  expect(readiness.textContent).toContain('Warnings do not block planning');
+  expect(document.querySelector('#make-plan')).not.toBeNull();
 });
 
 test('accepting a rebalance takes what did not fit off its owner', async () => {
@@ -211,6 +233,19 @@ test('accepting a rebalance takes what did not fit off its owner', async () => {
     { issue_id: 'i1', story_points: 5, assignee_id: 'u1' },
     { issue_id: 'i2', assignee_id: null },
   ]);
+});
+
+test('a reviewed backup owner can replace the proposal from its evidence', async () => {
+  document.querySelector('[data-view="overview"]').click();
+  await settle();
+  document.querySelector('[data-rebalance]').click();
+  await settle();
+  const backup = document.querySelector('.plan-alternatives');
+  expect(backup.textContent).toContain('Grace');
+  expect(backup.textContent).toContain('Skill: payments');
+  backup.querySelector('[data-plan-alternative="u2"]').click();
+  await settle();
+  expect(document.querySelector('#plan-owner-i1').value).toBe('u2');
 });
 
 test('lost approval responses freeze review edits and retry the same operation', async () => {
@@ -240,4 +275,13 @@ test('lost approval responses freeze review edits and retry the same operation',
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual(requests[0]);
   expect(requests[0].operation_id).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test('a calibration recommendation replans with its reserve only after confirmation', async () => {
+  document.querySelector('[data-view="plan"]')?.click();
+  await settle();
+  document.querySelector('[data-use-scenario="safe"]').click();
+  await settle();
+
+  expect(planRequests().at(-1)).toMatch(/^\?headroom=0\.25(?:&|$)/);
 });

@@ -6832,6 +6832,116 @@ input[type='checkbox'] {
   margin-bottom: 18px;
 }
 
+.sprint-readiness {
+  margin-bottom: 18px;
+}
+
+.sprint-readiness ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin: 15px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.sprint-readiness li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.sprint-readiness li.ready > svg {
+  color: var(--good);
+}
+
+.sprint-readiness li.review > svg {
+  color: var(--risk);
+}
+
+.sprint-readiness li p {
+  display: grid;
+  flex: 1;
+  margin: 0;
+}
+
+.sprint-readiness li span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.sprint-readiness li button {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.plan-alternatives {
+  margin-top: 8px;
+}
+
+.plan-alternatives summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.plan-alternatives ul {
+  display: grid;
+  gap: 7px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-alternatives li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.plan-alternatives li div,
+.plan-alternatives li span,
+.plan-alternatives li small {
+  display: block;
+}
+
+.plan-alternatives li span,
+.plan-alternatives li small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.plan-alternatives .plan-confidence {
+  display: inline-block;
+  margin-right: 5px;
+}
+
+.plan-alternatives button {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 6px 10px;
+}
+
 .scorecard-counts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -6904,6 +7014,10 @@ input[type='checkbox'] {
 }
 
 @media (max-width: 620px) {
+  .sprint-readiness ul {
+    grid-template-columns: 1fr;
+  }
+
   .scorecard-counts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

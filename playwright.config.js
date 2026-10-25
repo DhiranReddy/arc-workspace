@@ -4,6 +4,10 @@
 import { defineConfig } from '@playwright/test';
 
 const PORT = 8765;
+const postgresTestUrl = process.env.ARC_E2E_DATABASE_URL || '';
+if (postgresTestUrl && new URL(postgresTestUrl).pathname !== '/arc_test') {
+  throw new Error('Browser database tests require a disposable database named arc_test.');
+}
 
 export default defineConfig({
   testDir: 'e2e',
@@ -25,9 +29,11 @@ export default defineConfig({
     env: {
       AUTH_SECRET: 'end-to-end-tests-only-not-a-real-secret-0123456789',
       MONGODB_URL: '',
+      DATABASE_URL: postgresTestUrl,
       MODEL_PROVIDER: 'anthropic',
       ANTHROPIC_API_KEY: '',
       SCHEDULER_ENABLED: 'false',
+      SMTP_HOST: '',
     },
   },
 });

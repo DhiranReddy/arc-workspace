@@ -26,6 +26,14 @@ const mockApi = () =>
         limit: 30,
         window_seconds: 60,
         store: 'MongoDB',
+        health: {
+          calls: 5,
+          successes: 4,
+          fallbacks: 1,
+          average_latency_ms: 820,
+          last_call_at: '2026-09-20T10:00:00Z',
+          scope: 'since server start',
+        },
       };
     else if (url.endsWith('/auth/me/sessions'))
       body = [
@@ -69,6 +77,10 @@ test('the budget and the model are what the server says', () => {
   const cards = document.querySelector('.stat-cards').textContent.replace(/\s+/g, ' ');
   expect(cards).toContain('claude-opus-5');
   expect(cards).toContain('4 used');
+  const health = document.querySelector('.ai-health').textContent.replace(/\s+/g, ' ');
+  expect(health).toContain('4 answered');
+  expect(health).toContain('1 fell back to rules');
+  expect(health).toContain('prompts and responses are not stored');
 });
 
 test('a lead turns the model off for the project', async () => {
