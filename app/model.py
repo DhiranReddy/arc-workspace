@@ -15,8 +15,11 @@ import functools
 import logging
 import queue
 import threading
+import time
 from collections.abc import Iterator
 from contextvars import ContextVar
+from datetime import UTC, datetime
+from uuid import UUID
 
 from .config import settings
 
@@ -35,10 +38,44 @@ _one_at_a_time = threading.Lock()
 # choose rules only; set wherever the project is read, so every call after it
 # in the same request -- or the same background job -- honours the choice.
 _allowed: ContextVar[bool] = ContextVar("model_allowed", default=True)
+_project: ContextVar[str | None] = ContextVar("model_project", default=None)
+_health_lock = threading.Lock()
+_health: dict[str, dict] = {}
 
 
-def allow(allowed: bool) -> None:
+def allow(allowed: bool, project_id: UUID | str | None = None) -> None:
     _allowed.set(allowed)
+    _project.set(str(project_id) if project_id else None)
+
+
+def _record(project_id: str | None, success: bool, elapsed: float) -> None:
+    """Record operational metadata only; prompts and answers never enter telemetry."""
+    if not project_id:
+        return
+    with _health_lock:
+        row = _health.setdefault(
+            project_id,
+            {"calls": 0, "successes": 0, "fallbacks": 0, "total_latency_ms": 0.0},
+        )
+        row["calls"] += 1
+        row["successes" if success else "fallbacks"] += 1
+        row["total_latency_ms"] += elapsed * 1000
+        row["last_call_at"] = datetime.now(UTC).isoformat()
+
+
+def health(project_id: UUID | str) -> dict:
+    """Aggregate health since this server process started, with no work content."""
+    with _health_lock:
+        row = dict(_health.get(str(project_id), {}))
+    calls = int(row.get("calls", 0))
+    return {
+        "calls": calls,
+        "successes": int(row.get("successes", 0)),
+        "fallbacks": int(row.get("fallbacks", 0)),
+        "average_latency_ms": round(row.get("total_latency_ms", 0.0) / calls) if calls else 0,
+        "last_call_at": row.get("last_call_at"),
+        "scope": "since server start",
+    }
 
 
 def cached(maxsize: int):
@@ -84,9 +121,14 @@ def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | No
     """
     if not _allowed.get():
         return None
+    project_id = _project.get()
+    started = time.monotonic()
     if settings.model_provider == "local":
-        return _ask_local(system, prompt, max_tokens)
-    return _ask_anthropic(system, prompt, max_tokens, **options)
+        answer = _ask_local(system, prompt, max_tokens)
+    else:
+        answer = _ask_anthropic(system, prompt, max_tokens, **options)
+    _record(project_id, bool(answer), time.monotonic() - started)
+    return answer
 
 
 def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str | None:
@@ -167,8 +209,13 @@ def stream(system: str, prompt: str, max_tokens: int = 1000) -> Iterator[str]:
     Generated on a thread of its own and handed over through a queue: a local
     model must not be driven from whichever pool thread asks for the next piece.
     """
+    if not _allowed.get():
+        return
     produce = _stream_local if settings.model_provider == "local" else _stream_anthropic
     pieces: queue.Queue = queue.Queue()
+    project_id = _project.get()
+    started = time.monotonic()
+    wrote = False
 
     def work() -> None:
         try:
@@ -181,7 +228,9 @@ def stream(system: str, prompt: str, max_tokens: int = 1000) -> Iterator[str]:
 
     threading.Thread(target=work, daemon=True).start()
     while (piece := pieces.get()) is not None:
+        wrote = True
         yield piece
+    _record(project_id, wrote, time.monotonic() - started)
 
 
 def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str]:

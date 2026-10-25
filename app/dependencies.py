@@ -38,7 +38,7 @@ def require_project_member(project_id: UUID, user: dict[str, str]) -> Project:
     project = store.get_project(project_id)
     if not project or UUID(user["id"]) not in project.member_ids:
         raise HTTPException(status_code=404, detail="Project not found")
-    model.allow(project.use_model)
+    model.allow(project.use_model, project.id)
     return project
 
 

@@ -162,6 +162,7 @@ def ai_status(project_id: UUID, user: dict[str, str] = Depends(current_user)) ->
         "used": ratelimit.ai_used(user["id"]),
         "limit": ratelimit.AI_LIMIT,
         "window_seconds": ratelimit.AI_WINDOW,
+        "health": model.health(project_id),
         "store": "PostgreSQL"
         if hasattr(store, "postgres")
         else "MongoDB"

@@ -22,6 +22,7 @@ from . import model
 from .calculations import member_capacity
 from .dependencies_graph import unfinished_blockers
 from .models import (
+    AssignmentAlternative,
     AssignmentPlan,
     Holiday,
     Issue,
@@ -71,6 +72,9 @@ For every story, return:
   related match, otherwise low.
 - evidence: one to three short facts from that person's supplied skills, notes,
   recent work or current availability. Never invent evidence.
+- alternatives: up to two other suitable team members, each with assignee_id,
+  reason, confidence and one or two evidence facts. Include only genuine skill
+  or prior-work matches; capacity alone is not enough.
 
 Rules you must follow:
 - Match skills, notes and recent work to the work first, then prefer whoever has
@@ -81,7 +85,8 @@ Rules you must follow:
 
 Return only JSON: {"assignments": [{"issue_id": "...", "points": N,
 "assignee_id": "..." or null, "reason": "...", "confidence": "high|medium|low",
-"evidence": ["..."]}]}"""
+"evidence": ["..."], "alternatives": [{"assignee_id": "...", "reason": "...",
+"confidence": "high|medium|low", "evidence": ["..."]}]}]}"""
 
 
 def hours_per_point(work_logs: list[WorkLog], issues: list[Issue] = ()) -> float:
@@ -328,6 +333,26 @@ def _propose(
                     for item in (entry.get("evidence") or [])
                     if str(item).strip()
                 ][:3],
+                "alternatives": [
+                    {
+                        "assignee_id": str(alternative.get("assignee_id", "")),
+                        "reason": str(alternative.get("reason", ""))[:140],
+                        "confidence": (
+                            str(alternative.get("confidence", "low")).lower()
+                            if str(alternative.get("confidence", "low")).lower()
+                            in {"high", "medium", "low"}
+                            else "low"
+                        ),
+                        "evidence": [
+                            str(item).strip()[:120]
+                            for item in (alternative.get("evidence") or [])
+                            if str(item).strip()
+                        ][:2],
+                    }
+                    for alternative in (entry.get("alternatives") or [])
+                    if isinstance(alternative, dict)
+                    and str(alternative.get("assignee_id", "")) in valid_ids
+                ][:2],
             }
         except (AttributeError, KeyError, TypeError, ValueError):
             continue
@@ -397,6 +422,7 @@ def _allocate(
         reason = proposal.get("reason", "")
         confidence = proposal.get("confidence", "low")
         evidence = proposal.get("evidence", [])
+        proposed_alternatives = proposal.get("alternatives", [])
 
         chosen = proposal.get("assignee_id")
         chosen = type(issue.id)(chosen) if chosen else None
@@ -423,6 +449,7 @@ def _allocate(
                 chosen = fallback
                 confidence = "low"
                 evidence = ["Capacity-based fallback; no verified capability match."]
+                proposed_alternatives = []
             else:
                 unplanned.append(
                     UnplannedIssue(
@@ -444,6 +471,26 @@ def _allocate(
             reason = f"Moved from {previous['member'].name}. {reason or ''}".strip()
         row["assigned_hours"] += cost
         row["assigned_points"] += points
+        alternatives = []
+        seen_alternatives = {chosen}
+        for alternative in proposed_alternatives:
+            alternative_id = type(issue.id)(alternative["assignee_id"])
+            if alternative_id in seen_alternatives or alternative_id not in capacity:
+                continue
+            if room(alternative_id, "available_hours") < cost:
+                continue
+            seen_alternatives.add(alternative_id)
+            alternatives.append(
+                AssignmentAlternative(
+                    assignee_id=alternative_id,
+                    assignee_name=capacity[alternative_id]["member"].name,
+                    reason=alternative["reason"],
+                    confidence=alternative["confidence"],
+                    match_evidence=alternative["evidence"],
+                )
+            )
+            if len(alternatives) == 2:
+                break
         assignments.append(
             PlannedAssignment(
                 issue_id=issue.id,
@@ -455,8 +502,17 @@ def _allocate(
                 reason=reason or f"Fits {row['member'].name}'s remaining capacity.",
                 confidence=confidence,
                 match_evidence=evidence,
+                alternatives=alternatives,
             )
         )
+    # A backup that had room when an early story was placed may have received
+    # later work. Recheck against the finished plan before showing it as viable.
+    for assignment in assignments:
+        assignment.alternatives = [
+            alternative
+            for alternative in assignment.alternatives
+            if room(alternative.assignee_id, "available_hours") >= assignment.estimated_hours
+        ]
     return assignments, unplanned
 
 

@@ -885,6 +885,14 @@ class SprintNarrative(BaseModel):
     generated_by: str
 
 
+class AssignmentAlternative(BaseModel):
+    assignee_id: UUID
+    assignee_name: str
+    reason: str = Field(max_length=140)
+    confidence: Literal["high", "medium", "low"] = "low"
+    match_evidence: list[str] = Field(default_factory=list, max_length=2)
+
+
 class PlannedAssignment(BaseModel):
     issue_id: UUID
     title: str
@@ -897,6 +905,7 @@ class PlannedAssignment(BaseModel):
     # never authorization to assign: the lead still reviews and accepts.
     confidence: Literal["high", "medium", "low"] = "low"
     match_evidence: list[str] = Field(default_factory=list, max_length=3)
+    alternatives: list[AssignmentAlternative] = Field(default_factory=list, max_length=2)
     expected_version: int | None = None
 
 
