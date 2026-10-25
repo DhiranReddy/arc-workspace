@@ -314,6 +314,104 @@ def test_a_reason_never_contradicts_the_assignment_it_sits_next_to() -> None:
         assert assignment.reason
 
 
+def test_owner_match_explains_confidence_and_evidence_without_trusting_unknown_values() -> None:
+    ada = member('Ada', skills='Postgres, billing')
+    matched, vague = issue('Reconcile billing ledger'), issue('Investigate unknown work')
+
+    result = plan([ada], [matched, vague], proposals={
+        str(matched.id): {
+            'points': 3,
+            'assignee_id': str(ada.id),
+            'reason': 'Ada has shipped billing work',
+            'confidence': 'high',
+            'evidence': ['Skill: Postgres', 'Recent work: billing reconciliation'],
+        },
+        str(vague.id): {
+            'points': 3,
+            'assignee_id': str(ada.id),
+            'reason': 'Only available owner',
+            'confidence': 'certain',
+            'evidence': ['Availability only'],
+        },
+    })
+
+    by_title = {assignment.title: assignment for assignment in result.assignments}
+    assert by_title['Reconcile billing ledger'].confidence == 'high'
+    assert by_title['Reconcile billing ledger'].match_evidence == [
+        'Skill: Postgres',
+        'Recent work: billing reconciliation',
+    ]
+    assert by_title['Investigate unknown work'].confidence == 'low'
+
+
+def test_only_real_available_backup_owners_are_offered() -> None:
+    ada = member('Ada', skills='Billing')
+    grace = member('Grace', skills='Payments')
+    away = member('Away', skills='Payments')
+    story = issue('Repair payment capture', points=3)
+    holidays = [
+        Holiday(
+            member_id=away.id,
+            start_date=date(2026, 9, 1),
+            end_date=date(2026, 9, 30),
+        )
+    ]
+
+    result = plan([ada, grace, away], [story], holidays=holidays, proposals={
+        str(story.id): {
+            'points': 3,
+            'assignee_id': str(ada.id),
+            'reason': 'Ada owns billing',
+            'alternatives': [
+                {
+                    'assignee_id': str(grace.id),
+                    'reason': 'Grace has payments experience',
+                    'confidence': 'high',
+                    'evidence': ['Skill: Payments'],
+                },
+                {
+                    'assignee_id': str(away.id),
+                    'reason': 'Away also knows payments',
+                    'confidence': 'medium',
+                    'evidence': ['Skill: Payments'],
+                },
+                {'assignee_id': str(uuid4()), 'reason': 'Unknown person'},
+            ],
+        }
+    })
+
+    [assignment] = result.assignments
+    assert [(row.assignee_name, row.confidence) for row in assignment.alternatives] == [
+        ('Grace', 'high')
+    ]
+
+
+def test_backup_owner_is_rechecked_after_later_work_fills_their_capacity() -> None:
+    ada, grace = member('Ada'), member('Grace')
+    first, later = issue('First', points=8), issue('Later', points=8)
+    result = plan([ada, grace], [first, later], proposals={
+        str(first.id): {
+            'points': 8,
+            'assignee_id': str(ada.id),
+            'reason': 'Ada fits',
+            'alternatives': [{
+                'assignee_id': str(grace.id),
+                'reason': 'Grace also fits the skill',
+                'confidence': 'medium',
+                'evidence': ['Related work'],
+            }],
+        },
+        str(later.id): {
+            'points': 8,
+            'assignee_id': str(grace.id),
+            'reason': 'Grace fits',
+        },
+    })
+
+    by_title = {assignment.title: assignment for assignment in result.assignments}
+    assert by_title['First'].alternatives == []
+
+
 def test_one_unreadable_entry_does_not_discard_the_whole_plan() -> None:
     """Parsing used to be all-or-nothing, so a single bad entry -- which is what
     a story written to attack the prompt produces -- lost every estimate."""

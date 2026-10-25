@@ -2,6 +2,7 @@
 answer it wrote for the project before, and the choice is the leads' alone."""
 
 from unittest.mock import patch
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
@@ -39,4 +40,31 @@ def test_only_a_lead_changes_it_and_a_project_request_honours_it() -> None:
         drafted = client.post(f'{path}/stories/draft', headers=ada, json={'idea': 'pdf invoices'})
     assert drafted.json()['generated_by'] == 'rules'
     asked.assert_not_called()
+    model.allow(True)
+
+
+def test_model_health_records_only_project_scoped_operational_metadata() -> None:
+    project_id = uuid4()
+    model.allow(True, project_id)
+    with patch.object(model, '_ask_anthropic', side_effect=['answer', None]):
+        assert model.ask('system secret', 'workspace secret') == 'answer'
+        assert model.ask('system secret', 'workspace secret') is None
+
+    recorded = model.health(project_id)
+    assert recorded['calls'] == 2
+    assert recorded['successes'] == 1
+    assert recorded['fallbacks'] == 1
+    assert recorded['average_latency_ms'] >= 0
+    assert recorded['last_call_at']
+    assert set(recorded) == {
+        'calls', 'successes', 'fallbacks', 'average_latency_ms', 'last_call_at', 'scope'
+    }
+    model.allow(True)
+
+
+def test_rules_only_blocks_the_streaming_provider_at_the_model_boundary() -> None:
+    model.allow(False, uuid4())
+    with patch.object(model, '_stream_anthropic', return_value=iter(['private'])) as streamed:
+        assert list(model.stream('system', 'workspace')) == []
+    streamed.assert_not_called()
     model.allow(True)
