@@ -109,8 +109,9 @@ def connect_github(
     """Start a GitHub webhook. The secret is shown once and never again.
 
     Point a repository's webhook at the path returned, with this secret and the
-    pull request event. A merged pull request naming a story (ATL-12, in its
-    title, body or branch) marks that story done.
+    pull request and issue events. A merged pull request naming a story (ATL-12,
+    in its title, body or branch) marks that story done; an unlinked merge waits
+    in triage for a person.
     """
     require_project_lead(project_id, user, "connect GitHub")
     integrations = store.get_integrations(project_id)
@@ -142,7 +143,7 @@ async def github_event(
     x_github_event: str = Header(default=""),
 ) -> None:
     """A pull request naming a story shows on it, as open, merged or closed; a
-    merged one also finishes the story.
+    merged one also finishes the story. Unlinked merges wait in triage.
 
     Nobody signs in for this, so the signature is the whole of the
     authentication: the body is checked against the project's secret before
@@ -195,8 +196,6 @@ async def github_event(
     numbers = {
         int(match) for match in re.findall(rf"\b{re.escape(project.key)}-(\d+)\b", text, re.I)
     }
-    if not numbers:
-        return
     login = str((pull.get("user") or {}).get("login", "")).lower()
     author = next(
         (
@@ -217,6 +216,39 @@ async def github_event(
         if issue.sprint_id not in closed_sprints
     }
     url = str(pull.get("html_url") or "")
+    matched = numbers & by_number.keys()
+    if merged and not matched:
+        # Finished work with no usable Arc story is still a planning signal. It
+        # waits for a person in triage rather than silently disappearing or
+        # creating backlog work automatically.
+        from .triage import take_in
+
+        branch = str((pull.get("head") or {}).get("ref") or "")
+        details = "\n\n".join(
+            part
+            for part in (
+                str(pull.get("body") or "").strip(),
+                f"Merged from branch: {branch}" if branch else "",
+            )
+            if part
+        )
+        take_in(
+            project_id,
+            "github",
+            "pull-request:"
+            + str(
+                pull.get("id")
+                or pull.get("number")
+                or hashlib.sha256(f"{url}\n{pull.get('title')}".encode()).hexdigest()
+            ),
+            url,
+            f"Unlinked merged PR: {str(pull.get('title') or 'Untitled pull request')}",
+            details,
+            background_tasks,
+        )
+        return
+    if not matched:
+        return
     if url.startswith("https://"):
         link = PullRequestLink(
             url=url,
@@ -225,7 +257,7 @@ async def github_event(
             state="merged" if merged else "closed" if pull.get("state") == "closed" else "open",
             author=login,
         )
-        for number in numbers:
+        for number in matched:
             if issue := by_number.get(number):
                 # Its version is left alone: nobody edits this list, so it must
                 # not make someone's open edit of the story look out of date.
@@ -234,7 +266,7 @@ async def github_event(
                 store.save_issue(issue)
     if not merged:
         return
-    for number in numbers:
+    for number in matched:
         issue = by_number.get(number)
         if not issue or issue.status is WorkStatus.DONE:
             continue
@@ -264,14 +296,18 @@ def import_stories(
     writing anything, which is what the review screen shows.
     """
     project = require_project_lead(project_id, user, "import stories")
-    rows, warnings = read_csv(payload.csv, store.get_project_members(project))
+    rows, warnings = read_csv(
+        payload.csv,
+        store.get_project_members(project),
+        store.get_project_sprints(project_id),
+    )
     if payload.dry_run or not rows:
         return ImportPreview(rows=rows, warnings=warnings)
     for row in rows:
         store.add_issue(
             Issue(
                 project_id=project_id,
-                **row.model_dump(exclude={"assignee_name"}),
+                **row.model_dump(exclude={"assignee_name", "sprint_name"}),
             )
         )
     store.record(

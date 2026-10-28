@@ -16,6 +16,7 @@ from fastapi.responses import RedirectResponse
 
 from ..config import settings
 from ..dependencies import current_user, oauth2_scheme
+from ..outbound_http import open_without_redirects
 from ..store import store
 from ..workspace import identity
 from ..workspace_models import BusyInterval, CalendarConnection
@@ -71,7 +72,7 @@ def call(url, *, form=None, body=None, token=None):
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=15) as result:
+        with open_without_redirects(request, timeout=15) as result:
             return json.loads(result.read(2_000_000))
     except Exception as error:
         # Never log a URL, provider body or token; these can contain secrets.

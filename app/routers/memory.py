@@ -1,7 +1,8 @@
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import ratelimit
 from ..dependencies import (
@@ -21,6 +22,7 @@ from ..models import (
     MemoryCreate,
     MemoryNotes,
     MemoryQuestion,
+    MutationReceipt,
     Project,
     ReviewNotes,
     SavedReview,
@@ -29,10 +31,35 @@ from ..models import (
     WorkEntryCreate,
     WorkReview,
 )
+from ..mutations import fingerprint, replay_receipt
 from ..review import build_review, build_team_review, parse_period
 from ..store import store
+from ..workspace_models import JournalDraftRecord
 
 router = APIRouter(tags=["memory"])
+
+
+class JournalNoteDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=12000)
+    day: date
+    shared: bool
+
+
+class PendingJournalNoteDraft(JournalNoteDraft):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    operation_id: UUID | None = Field(default=None, alias="operationId")
+
+
+class JournalDraftSave(JournalNoteDraft):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    revision: str = Field(min_length=1, max_length=200)
+    updated_at: float = Field(alias="updatedAt", ge=0)
+    pending: PendingJournalNoteDraft | None = None
+    settled_revision: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 def _limit(user: dict[str, str]) -> None:
@@ -118,20 +145,113 @@ def extract_memories(
 # so only that person and the project lead can see them. Teammates cannot.
 
 
+@router.get("/projects/{project_id}/work-entry-draft")
+def get_work_entry_draft(
+    project_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> dict | None:
+    require_project_member(project_id, user)
+    actor = UUID(user["id"])
+    draft_id = uuid5(NAMESPACE_URL, f"arc:journal-draft:{actor}:{project_id}")
+    rows = store.workspace_records("journal_drafts", id=draft_id)
+    if not rows:
+        return None
+    row = rows[0]
+    if not row.draft.get("pending") and row.updated_at < datetime.now(UTC) - timedelta(days=7):
+        store.delete_where("journal_drafts", id=draft_id)
+        return None
+    return row.draft
+
+
+@router.put("/projects/{project_id}/work-entry-draft")
+def save_work_entry_draft(
+    project_id: UUID,
+    payload: JournalDraftSave,
+    user: dict[str, str] = Depends(current_user),
+) -> dict:
+    require_project_member(project_id, user)
+    actor = UUID(user["id"])
+    draft_id = uuid5(NAMESPACE_URL, f"arc:journal-draft:{actor}:{project_id}")
+    draft = payload.model_dump(mode="json", by_alias=True, exclude={"settled_revision"})
+    previous = store.workspace_records("journal_drafts", id=draft_id)
+    if previous and previous[0].draft.get("updatedAt", 0) > payload.updated_at:
+        raise HTTPException(409, "Journal draft changed on another device")
+    if previous and previous[0].draft.get("pending"):
+        same = previous[0].draft["pending"] == draft.get("pending")
+        settled = previous[0].revision == payload.settled_revision
+        if not same and not settled:
+            raise HTTPException(409, "An unconfirmed journal save must be settled first")
+    store.save_workspace_record(
+        "journal_drafts",
+        JournalDraftRecord(
+            id=draft_id,
+            user_id=actor,
+            project_id=project_id,
+            revision=payload.revision,
+            draft=draft,
+        ),
+    )
+    return draft
+
+
+@router.delete("/projects/{project_id}/work-entry-draft", status_code=204)
+def delete_work_entry_draft(
+    project_id: UUID,
+    revision: str = Query(min_length=1, max_length=200),
+    user: dict[str, str] = Depends(current_user),
+) -> Response:
+    require_project_member(project_id, user)
+    actor = UUID(user["id"])
+    draft_id = uuid5(NAMESPACE_URL, f"arc:journal-draft:{actor}:{project_id}")
+    rows = store.workspace_records("journal_drafts", id=draft_id)
+    if rows and rows[0].revision != revision:
+        raise HTTPException(409, "Journal draft changed on another device")
+    store.delete_where("journal_drafts", id=draft_id)
+    return Response(status_code=204)
+
+
 @router.post("/projects/{project_id}/work-entries", response_model=list[WorkEntry], status_code=201)
 def log_work(
-    project_id: UUID, payload: list[WorkEntryCreate], user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    payload: list[WorkEntryCreate],
+    operation_id: UUID | None = Header(default=None, alias="X-Operation-ID"),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[WorkEntry]:
     """Add what you got done. A list, so five small things go in at once."""
     require_project_member(project_id, user)
     if not 1 <= len(payload) <= 30:
         raise HTTPException(status_code=400, detail="Send between 1 and 30 entries")
-    return store.add_work_entries(
-        [
-            WorkEntry(project_id=project_id, member_id=UUID(user["id"]), **item.model_dump())
-            for item in payload
-        ]
-    )
+    if operation_id is None:
+        return store.add_work_entries(
+            [
+                WorkEntry(project_id=project_id, member_id=UUID(user["id"]), **item.model_dump())
+                for item in payload
+            ]
+        )
+    request_hash = fingerprint("journal", [item.model_dump(mode="json") for item in payload])
+
+    def attempt():
+        previous = replay_receipt(operation_id, project_id, user, "journal", request_hash)
+        if previous is not None:
+            return previous.work_entries
+        entries = store.add_work_entries(
+            [
+                WorkEntry(project_id=project_id, member_id=UUID(user["id"]), **item.model_dump())
+                for item in payload
+            ]
+        )
+        store.save_mutation(
+            MutationReceipt(
+                id=operation_id,
+                project_id=project_id,
+                actor_id=UUID(user["id"]),
+                kind="journal",
+                fingerprint=request_hash,
+                work_entries=entries,
+            )
+        )
+        return entries
+
+    return store.atomic(attempt)
 
 
 @router.get("/projects/{project_id}/work-entries", response_model=list[WorkEntry])

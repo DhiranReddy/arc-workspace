@@ -173,7 +173,9 @@ def stories_from_meeting_notes(
 ) -> StoriesFromNotes:
     """The work a meeting's notes ask for, as draft stories. Nothing is saved:
     a person ticks the ones to add."""
-    return stories_from_notes(_member(project_id, user), payload.notes)
+    return stories_from_notes(
+        _member(project_id, user), payload.notes, private=payload.context == "private_1on1"
+    )
 
 
 @router.post("/projects/{project_id}/stakeholder-update", response_model=StakeholderUpdate)

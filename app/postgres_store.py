@@ -179,9 +179,15 @@ class PostgresStore(MongoStore):
                 connection.execute(
                     (Path(__file__).parent / "sql" / "005_company_hub.sql").read_text()
                 )
+                connection.execute(
+                    (Path(__file__).parent / "sql" / "006_time_entry_policy.sql").read_text()
+                )
+                connection.execute(
+                    (Path(__file__).parent / "sql" / "007_leave_request_policy.sql").read_text()
+                )
             else:
                 if not connection.execute(
-                    "SELECT 1 FROM arc_schema_versions WHERE version = 5"
+                    "SELECT 1 FROM arc_schema_versions WHERE version = 7"
                 ).fetchone():
                     raise RuntimeError("Arc schema is missing; run owner migrations first")
             if not connection.execute(

@@ -143,7 +143,32 @@ class ReviewDraftRecord(BaseModel):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class CommentDraftRecord(BaseModel):
+    """Private comment composer state for recovery on another signed-in device."""
+
+    id: UUID
+    user_id: UUID
+    project_id: UUID
+    issue_id: UUID
+    revision: str = Field(min_length=1, max_length=200)
+    draft: dict
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class JournalDraftRecord(BaseModel):
+    """Private journal composer state, scoped to one account and project."""
+
+    id: UUID
+    user_id: UUID
+    project_id: UUID
+    revision: str = Field(min_length=1, max_length=200)
+    draft: dict
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 WORKSPACE_COLLECTIONS = {
+    "journal_drafts": JournalDraftRecord,
+    "comment_drafts": CommentDraftRecord,
     "review_drafts": ReviewDraftRecord,
     "outbox_deliveries": OutboxDelivery,
     "company_policies": Policy,

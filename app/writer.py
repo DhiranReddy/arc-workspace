@@ -577,15 +577,18 @@ def estimate_backlog(project: Project) -> BacklogEstimates:
     )
 
 
-NOTES_SYSTEM = f"""You turn a team's meeting notes into backlog stories. Only work the notes say
-should be done -- not discussion, not decisions that need no work, not work already
-finished. For each story: title (short and plain), description (who needs it and why,
+NOTES_SYSTEM = f"""You turn meeting notes into a review pack: decisions, follow-ups and backlog
+stories. Record only explicit decisions and explicit follow-ups; never infer performance,
+emotion, intent or private personal details. Only turn work the notes say should be done into
+stories -- not discussion, decisions that need no work, or work already finished.
+For each story: title (short and plain), description (who needs it and why,
 two sentences at most), acceptance (up to five testable lines), points (1, 2, 3, 5, 8
 or 13, or 0 if the notes give no idea of size) and type (story, bug, task or feature).
 At most ten stories. If the notes ask for no work, return none.
 {DATA}
-Reply with JSON only: {{"stories": [{{"title": "...", "description": "...",
-"acceptance": ["..."], "points": 3, "type": "story"}}]}}"""
+Reply with JSON only: {{"decisions": ["..."], "follow_ups": ["..."],
+"stories": [{{"title": "...", "description": "...", "acceptance": ["..."],
+"points": 3, "type": "story"}}]}}"""
 
 UPDATE_SYSTEM = f"""You write a short weekly update on a software team's work for people outside
 the team -- managers, sales, support. Plain words, no jargon, no story keys, no points
@@ -597,16 +600,33 @@ paragraphs at most, then sign off as the team. Plain text, no Markdown.
 Reply with JSON only: {{"subject": "...", "body": "..."}}"""
 
 
-def stories_from_notes(project: Project, notes: str) -> StoriesFromNotes:
+def stories_from_notes(project: Project, notes: str, private: bool = False) -> StoriesFromNotes:
     """Stories the notes ask for, for a person to tick before any is added. The
     backlog's own stories are left out, so the same meeting twice adds nothing."""
     if not model.available():
         return StoriesFromNotes(
             stories=[],
+            private=private,
             generated_by="rules",
             note="Turning notes into stories needs a model: it has to read them.",
         )
-    data = _json(model.ask(NOTES_SYSTEM, f"Notes:\n{notes.strip()}", max_tokens=1500)) or {}
+    boundary = (
+        "These are private 1-on-1 notes. Do not turn personal coaching, health, feelings or "
+        "performance discussion into team work. Include only explicit work the author chose "
+        "to record."
+        if private
+        else "These are team meeting notes."
+    )
+    data = (
+        _json(
+            model.ask(
+                NOTES_SYSTEM,
+                f"Privacy boundary: {boundary}\nNotes:\n{notes.strip()}",
+                max_tokens=1800,
+            )
+        )
+        or {}
+    )
     have = {
         issue.id: _words(issue.title)
         for issue in store.get_project_issues(project)
@@ -647,8 +667,13 @@ def stories_from_notes(project: Project, notes: str) -> StoriesFromNotes:
     return StoriesFromNotes(
         stories=stories,
         already=already,
+        decisions=_lines(data.get("decisions"), 10, 300),
+        follow_ups=_lines(data.get("follow_ups"), 10, 300),
+        private=private,
         generated_by=model.name(),
-        note="" if stories or already else "The notes did not ask for any work.",
+        note=""
+        if stories or already or data.get("decisions") or data.get("follow_ups")
+        else "The notes did not contain a clear decision, follow-up or work item.",
     )
 
 

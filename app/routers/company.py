@@ -236,6 +236,11 @@ def finance_role(org_id: UUID, person_id: UUID, payload: FinanceChange, user=Dep
 
 @router.put("/organizations/{org_id}/company-policy")
 def update_policy(org_id: UUID, payload: PolicyChange, user=Depends(current_user)):
+    if payload.timesheet_reminders and not payload.timesheet_enabled:
+        raise HTTPException(
+            422, "Enable weekly time entry before turning on missing-timesheet reminders"
+        )
+
     def apply(org, actor):
         current = policy(org)
         check_version(current, payload.expected_version)

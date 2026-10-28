@@ -1,6 +1,9 @@
 """Browser security policy applied consistently to every HTTP response."""
 
+from urllib.parse import urlparse
+
 from starlette.datastructures import MutableHeaders
+from starlette.responses import PlainTextResponse
 
 CONTENT_SECURITY_POLICY = "; ".join(
     (
@@ -54,3 +57,38 @@ class SecurityHeaders:
             await send(message)
 
         await self.app(scope, receive, secure)
+
+
+class ProductionHosts:
+    """Reject unlisted Host headers once the application is in production."""
+
+    def __init__(self, app, settings):
+        self.app = app
+        self.settings = settings
+
+    def allowed(self) -> set[str]:
+        public = urlparse(self.settings.public_url).hostname
+        extras = {
+            host.strip().lower()
+            for host in self.settings.trusted_hosts.split(",")
+            if host.strip()
+        }
+        return extras | ({public.lower()} if public else set())
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in {"http", "websocket"} or self.settings.environment != "production":
+            return await self.app(scope, receive, send)
+        headers = dict(scope.get("headers", []))
+        raw = headers.get(b"host", b"").decode("latin-1")
+        try:
+            host = urlparse(f"//{raw}").hostname or ""
+        except ValueError:
+            host = ""
+        if host.lower() not in self.allowed():
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            return await PlainTextResponse("Invalid host header", status_code=400)(
+                scope, receive, send
+            )
+        await self.app(scope, receive, send)

@@ -49,6 +49,22 @@ def eligible(org, reviewer, employee, kind="sheet"):
     return direct_reviewer(org, reviewer, employee, kind)
 
 
+def require_expenses(org):
+    if not policy(org).expense_enabled:
+        raise HTTPException(
+            409,
+            "Expense claims are disabled until an organization admin configures the policy",
+        )
+
+
+def require_timesheets(org):
+    if not policy(org).timesheet_enabled:
+        raise HTTPException(
+            409,
+            "Time entry is disabled until an organization admin enables its policy",
+        )
+
+
 def visible(org, record, actor):
     return (
         record.user_id == actor
@@ -255,6 +271,7 @@ def save_sheet(org_id: UUID, week: date, payload: SheetSave, user=Depends(curren
     record_id = identity(user["id"], f"sheet:{org_id}:{week}")
 
     def apply(org, actor):
+        require_timesheets(org)
         existing = store.workspace_records("time_sheets", id=record_id)
         record = existing[0] if existing else None
         check_version(record, payload.expected_version)
@@ -326,6 +343,7 @@ def save_expense(org_id: UUID, claim_id: UUID, payload: ExpenseSave, user=Depend
         record = existing[0] if existing else None
         if record and (record.organization_id != org.id or record.user_id != actor):
             raise HTTPException(404, "Claim not found")
+        require_expenses(org)
         check_version(record, payload.expected_version)
         if record and record.status not in ("draft", "returned"):
             raise HTTPException(409, "Submitted, approved and reimbursed claims are locked")
@@ -354,6 +372,7 @@ def submit_record(org_id, kind, record_id, payload, user):
         ):
             raise HTTPException(422, "Choose another current manager or organization admin")
         if kind == "time_sheets":
+            require_timesheets(org)
             if not record.entries:
                 raise HTTPException(422, "Add time before submitting your week")
             if any(
@@ -371,6 +390,7 @@ def submit_record(org_id, kind, record_id, payload, user):
                 ):
                     raise HTTPException(422, "Resolve overlapping time intervals before submitting")
         else:
+            require_expenses(org)
             issues = expense_issues(org, record)
             if issues:
                 raise HTTPException(422, "; ".join(issues))
@@ -508,6 +528,7 @@ async def upload_receipt(
 ):
     # Authenticate before reading the file. Never share the story attachment URL.
     org = organization_for(org_id, user)
+    require_expenses(org)
     actor = UUID(user["id"])
     initial = record_for(org, "expense_claims", record_id, actor)
     if initial.user_id != actor:

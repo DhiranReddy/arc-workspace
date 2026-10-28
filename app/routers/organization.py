@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
+from ..company import policy
 from ..dependencies import current_user
 from ..models import (
     OrganizationAnnouncement,
@@ -44,6 +45,9 @@ def organizations(user: dict[str, str] = Depends(current_user)):
             "id": org.id,
             "name": org.name,
             "admin": actor in org.admin_ids,
+            "timesheet_enabled": policy(org).timesheet_enabled,
+            "expense_enabled": policy(org).expense_enabled,
+            "leave_requests_enabled": policy(org).leave_requests_enabled,
             **({"finance": True} if actor in org.finance_ids else {}),
         }
         for org in store.get_user_organizations(actor)
