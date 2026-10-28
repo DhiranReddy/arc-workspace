@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.auth import create_access_token
+from app.company_models import Policy
 from app.main import app
 from app.models import Member, Organization, Project
 from app.store import store
@@ -150,6 +151,11 @@ def test_reassignment_revokes_former_manager_and_does_not_share_their_draft(work
 
 def test_personal_leave_requires_manager_approval_and_never_self_approval(workspace):
     client, project, ids, headers = workspace
+    org = store.get_organization(project.organization_id)
+    store.save_workspace_record(
+        "company_policies",
+        Policy(id=org.id, organization_id=org.id, leave_requests_enabled=True),
+    )
     base = f"/projects/{project.id}"
     body = {
         "member_id": str(ids["member"]),
@@ -181,6 +187,11 @@ def test_personal_leave_requires_manager_approval_and_never_self_approval(worksp
 
 def test_only_org_admin_assigns_holidays_and_request_cancel_restores_capacity(workspace):
     client, project, ids, headers = workspace
+    org = store.get_organization(project.organization_id)
+    store.save_workspace_record(
+        "company_policies",
+        Policy(id=org.id, organization_id=org.id, leave_requests_enabled=True),
+    )
     base = f"/projects/{project.id}"
     body = {
         "member_id": None,

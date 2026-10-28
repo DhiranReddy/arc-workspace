@@ -45,6 +45,19 @@ def test_only_providers_set_up_are_offered() -> None:
         assert client.get('/auth/providers').json()['providers'] == ['github']
 
 
+def test_oauth_nonce_cookie_stays_secure_behind_tls_terminating_proxy() -> None:
+    client = TestClient(app, base_url='http://internal-app')
+    with patch.multiple(settings, **GITHUB, public_url='https://arc.example.com'):
+        response = client.get('/auth/oauth/github/start', follow_redirects=False)
+
+    cookie = response.headers['set-cookie'].lower()
+    assert 'secure' in cookie
+    assert 'httponly' in cookie
+    assert 'samesite=lax' in cookie
+    redirect = parse_qs(urlparse(response.headers['location']).query)['redirect_uri'][0]
+    assert redirect == 'https://arc.example.com/auth/oauth/github/callback'
+
+
 def test_a_new_person_gets_a_confirmed_account_and_a_session() -> None:
     client = TestClient(app)
     with patch.multiple(settings, **GITHUB):

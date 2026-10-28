@@ -10,7 +10,7 @@ from app.company import employee, leave_balance
 from app.company_models import Policy
 from app.models import Sprint, WorkEntry, WorkLog
 from app.store import store
-from tests.test_business import command, expense, sheet, submit, week
+from tests.test_business import command, enable_timesheets, expense, sheet, submit, week
 from tests.test_organization import organization as organization
 
 
@@ -295,6 +295,7 @@ def test_delegation_is_bounded_non_chained_current_and_not_self_approval(organiz
 def test_delegated_leave_scopes_and_rechecks_source_manager(organization):
     client, org, project, _, ids, headers = organization
     manager(project, ids)
+    configure(client, org, headers["admin"], leave_requests_enabled=True)
     date = str(week())
     request = client.post(
         f"/projects/{project.id}/leave-requests",
@@ -340,10 +341,59 @@ def test_delegated_leave_scopes_and_rechecks_source_manager(organization):
     )
 
 
+def test_employee_leave_requests_stay_disabled_until_policy_is_configured(organization):
+    client, _, project, _, ids, headers = organization
+    manager(project, ids)
+
+    response = client.post(
+        f"/projects/{project.id}/leave-requests",
+        headers=headers["member"],
+        json={
+            "member_id": str(ids["member"]),
+            "start_date": str(week()),
+            "end_date": str(week()),
+            "reason": "Private appointment",
+        },
+    )
+
+    assert response.status_code == 409
+    assert "disabled" in response.json()["detail"]
+    assert store.get_project_leave_requests(project.id) == []
+
+
+def test_disabling_leave_requests_preserves_exact_retry_of_existing_request(organization):
+    client, org, project, _, ids, headers = organization
+    manager(project, ids)
+    configure(client, org, headers["admin"], leave_requests_enabled=True)
+    body = {
+        "id": str(uuid4()),
+        "member_id": str(ids["member"]),
+        "start_date": str(week()),
+        "end_date": str(week()),
+        "reason": "Private appointment",
+    }
+    path = f"/projects/{project.id}/leave-requests"
+    created = client.post(path, headers=headers["member"], json=body)
+    configure(client, org, headers["admin"], leave_requests_enabled=False)
+
+    retried = client.post(path, headers=headers["member"], json=body)
+    blocked = client.post(path, headers=headers["member"], json={**body, "id": str(uuid4())})
+
+    assert retried.status_code == 201 and retried.json() == created.json()
+    assert blocked.status_code == 409
+
+
 def test_leave_allowances_reservations_accrual_and_duplicate_ranges(organization):
     client, org, project, _, ids, headers = organization
     manager(project, ids)
-    configure(client, org, headers["admin"], leave_enabled=True, annual_leave_days="2")
+    configure(
+        client,
+        org,
+        headers["admin"],
+        leave_requests_enabled=True,
+        leave_enabled=True,
+        annual_leave_days="2",
+    )
     day = week()
     base = f"/projects/{project.id}/leave-requests"
     body = {
@@ -398,6 +448,32 @@ def test_leave_allowances_reservations_accrual_and_duplicate_ranges(organization
         ).status_code
         == 404
     )
+
+
+def test_timesheet_reminders_require_time_entry_to_be_enabled(organization):
+    client, org, _, _, _, headers = organization
+    current = client.get(f"/organizations/{org.id}/company", headers=headers["admin"]).json()[
+        "policy"
+    ]
+    payload = {
+        key: value
+        for key, value in current.items()
+        if key not in ("id", "organization_id", "version", "updated_at")
+    }
+
+    response = client.put(
+        f"/organizations/{org.id}/company-policy",
+        headers=headers["admin"],
+        json={
+            **payload,
+            **command(current["version"]),
+            "timesheet_enabled": False,
+            "timesheet_reminders": True,
+        },
+    )
+
+    assert response.status_code == 422
+    assert "Enable weekly time entry" in response.json()["detail"]
 
 
 def test_company_invites_and_onboarding_need_no_project_and_cannot_escalate(organization):
@@ -511,6 +587,7 @@ def test_offboarding_rejects_owner_and_requires_pending_reviewer_handover(organi
 
 def test_timer_preview_is_read_only_owned_and_imports_cannot_duplicate(organization):
     client, org, project, _, ids, headers = organization
+    enable_timesheets(org)
     sprint = store.add_sprint(
         Sprint(
             project_id=project.id,
@@ -564,6 +641,7 @@ def test_timer_preview_is_read_only_owned_and_imports_cannot_duplicate(organizat
 
 def test_overlapping_clock_entries_are_drafts_not_submittable(organization):
     client, org, _, _, ids, headers = organization
+    enable_timesheets(org)
     entries = [
         {"day": str(week()), "minutes": 60, "start_minute": 540, "end_minute": 600},
         {"day": str(week()), "minutes": 60, "start_minute": 570, "end_minute": 630},
@@ -733,7 +811,13 @@ def test_overdue_approvals_and_missing_time_reminders_remain_permission_scoped(o
     from app.routers.workspace import actions
 
     client, org, _, _, ids, headers = organization
-    configure(client, org, headers["admin"], timesheet_reminders=True)
+    configure(
+        client,
+        org,
+        headers["admin"],
+        timesheet_enabled=True,
+        timesheet_reminders=True,
+    )
     saved = sheet(client, org, headers["member"]).json()
     submit(client, f"/organizations/{org.id}/timesheets", saved, ids["admin"], headers["member"])
     row = store.workspace_records("time_sheets")[0]

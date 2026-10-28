@@ -82,7 +82,16 @@ def test_directory_is_admin_only_org_scoped_and_independent_of_project_membershi
     client, org, project, other, ids, headers = organization
     assert ids["admin"] not in project.member_ids
     listing = client.get("/organizations", headers=headers["admin"]).json()
-    assert listing == [{"id": str(org.id), "name": "Northstar", "admin": True}]
+    assert listing == [
+        {
+            "id": str(org.id),
+            "name": "Northstar",
+            "admin": True,
+            "timesheet_enabled": False,
+            "expense_enabled": False,
+            "leave_requests_enabled": False,
+        }
+    ]
     result = client.get(f"/organizations/{org.id}/dashboard", headers=headers["admin"])
     assert result.status_code == 200
     data = result.json()

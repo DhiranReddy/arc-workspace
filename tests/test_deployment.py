@@ -7,7 +7,7 @@ from app.deployment import deployment_report, ensure_production_ready
 def configured(**changes) -> Settings:
     values = {
         "environment": "production",
-        "auth_secret": "a" * 48,
+        "auth_secret": "A7v!mQ2#zL9@pR4$xT8&cN5*eK1-wY6_uI3+sD0=fH2%jB9X",
         "database_url": "postgresql://arc@db.example.com/arc?sslmode=require",
         "database_auto_migrate": False,
         "public_url": "https://arc.example.com",
@@ -16,6 +16,8 @@ def configured(**changes) -> Settings:
         "smtp_password": "secret",
         "email_from": "Arc <mail@arc.example.com>",
         "desktop_download_url": "https://downloads.example.com",
+        "desktop_macos_url": "https://downloads.example.com/Arc-macOS.dmg",
+        "desktop_windows_url": "https://downloads.example.com/Arc-Windows.exe",
         "sentry_dsn": "https://key@sentry.example.com/1",
         "log_format": "json",
         "app_version": "2026.10.25",
@@ -42,6 +44,8 @@ def test_report_rejects_unsafe_production_defaults_without_echoing_secrets() -> 
             smtp_password=None,
             email_from="Arc <mail@example.com>",
             desktop_download_url="",
+            desktop_macos_url="",
+            desktop_windows_url="",
             sentry_dsn="",
             log_format="text",
             app_version="dev",
@@ -56,6 +60,8 @@ def test_report_rejects_unsafe_production_defaults_without_echoing_secrets() -> 
     assert secret not in rendered
     assert "durable storage" in rendered
     assert "PUBLIC_URL" in rendered
+    assert "DESKTOP_MACOS_URL" in rendered
+    assert "DESKTOP_WINDOWS_URL" in rendered
     assert "CALENDAR_ENCRYPTION_KEY" in rendered
 
 
@@ -69,6 +75,72 @@ def test_partial_oauth_pair_and_two_databases_are_blockers() -> None:
     )
     assert any("only one durable database" in item for item in report.blockers)
     assert any("GitHub OAuth" in item for item in report.blockers)
+
+
+def test_production_databases_require_encrypted_transaction_capable_connections() -> None:
+    postgres = deployment_report(
+        configured(database_url="postgresql://arc:secret@db.example.com/arc")
+    )
+    mongo = deployment_report(
+        configured(
+            database_url=None,
+            mongodb_url="mongodb://arc:secret@mongo.example.com/arc?replicaSet=arc",
+        )
+    )
+    secure_mongo = deployment_report(
+        configured(
+            database_url=None,
+            mongodb_url=(
+                "mongodb://arc:secret@mongo.example.com/arc?replicaSet=arc&tls=true"
+            ),
+        )
+    )
+    srv_mongo = deployment_report(
+        configured(database_url=None, mongodb_url="mongodb+srv://arc:secret@cluster.example.com/arc")
+    )
+
+    assert any("PostgreSQL TLS" in item for item in postgres.blockers)
+    assert any("TLS and a replica set" in item for item in mongo.blockers)
+    assert not any("MONGODB_URL" in item for item in secure_mongo.blockers)
+    assert not any("MONGODB_URL" in item for item in srv_mongo.blockers)
+
+
+def test_platform_downloads_must_point_to_expected_installer_types() -> None:
+    report = deployment_report(
+        configured(
+            desktop_macos_url="https://downloads.example.com/releases/latest",
+            desktop_windows_url="https://downloads.example.com/Arc-Windows.msi",
+        )
+    )
+
+    assert any("HTTPS .dmg" in item for item in report.blockers)
+    assert any("HTTPS .exe" in item for item in report.blockers)
+
+
+def test_sentry_dsn_requires_host_public_key_and_project() -> None:
+    for dsn in ("https://", "https://sentry.example.com/1", "https://key@sentry.example.com"):
+        report = deployment_report(configured(sentry_dsn=dsn))
+        assert any("complete HTTPS SENTRY_DSN" in item for item in report.blockers)
+
+    report = deployment_report(configured(sentry_dsn="https://key@sentry.example.com/1"))
+    assert not any("SENTRY_DSN" in item for item in report.blockers)
+
+
+def test_production_rejects_predictable_session_signing_secrets_without_echoing_them() -> None:
+    weak = "do-not-echo-" + "x" * 60
+    report = deployment_report(configured(auth_secret=weak))
+    rendered = " ".join(report.blockers)
+
+    assert "AUTH_SECRET" in rendered
+    assert weak not in rendered
+
+
+def test_trusted_hosts_accept_exact_names_only() -> None:
+    valid = deployment_report(configured(trusted_hosts="probe.internal,api.internal"))
+    invalid = deployment_report(configured(trusted_hosts="*.example.com,https://probe.internal"))
+
+    assert not any("TRUSTED_HOSTS" in item for item in valid.blockers)
+    assert any("TRUSTED_HOSTS" in item for item in invalid.blockers)
 
 
 def test_calendar_providers_require_a_valid_encryption_key() -> None:

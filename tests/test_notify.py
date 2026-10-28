@@ -125,6 +125,14 @@ def test_a_slack_webhook_must_be_slacks_and_never_leaves_the_server() -> None:
 
     assert client.put(f'{base}/integrations/slack', headers=ada,
                       json={'webhook_url': 'http://169.254.169.254/latest'}).status_code == 422
+    for deceptive in (
+        'https://hooks.slack.com.evil.example/services/T/B/S',
+        'https://hooks.slack.com@evil.example/services/T/B/S',
+        'https://hooks.slack.com/services/T/B/S?redirect=https://evil.example',
+        'https://hooks.slack.com/services/T/B/S/extra',
+    ):
+        assert client.put(f'{base}/integrations/slack', headers=ada,
+                          json={'webhook_url': deceptive}).status_code == 422
     assert client.put(f'{base}/integrations/slack', headers=grace,
                       json={'webhook_url': WEBHOOK}).status_code == 403
     connected = client.put(f'{base}/integrations/slack', headers=ada, json={'webhook_url': WEBHOOK})

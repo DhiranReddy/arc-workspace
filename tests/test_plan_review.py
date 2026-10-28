@@ -51,6 +51,7 @@ def test_a_fresh_reviewed_plan_assigns_the_expected_versions():
                 "issue_id": story["id"],
                 "suggested_owner_id": project["owner_id"],
                 "suggested_points": proposal["assignments"][0]["story_points"],
+                "confidence": "medium",
                 "applied_owner_id": project["owner_id"],
                 "applied_points": proposal["assignments"][0]["story_points"],
             }

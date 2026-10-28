@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.company_models import Policy
 from app.store import store
 from tests.test_organization import organization as organization
 
@@ -19,14 +20,43 @@ def command(version=0, **changes):
     return {"operation_id": str(uuid4()), "expected_version": version, **changes}
 
 
+def enable_timesheets(org):
+    rows = store.workspace_records("company_policies", id=org.id)
+    config = rows[0] if rows else Policy(id=org.id, organization_id=org.id)
+    if not config.timesheet_enabled:
+        config.timesheet_enabled = True
+        config.version += 1
+        store.save_workspace_record("company_policies", config)
+
+
 def sheet(client, org, headers, version=0, **changes):
+    enable_timesheets(org)
     payload = command(
         version, entries=[{"day": str(week()), "minutes": 480, "note": "Company work"}], **changes
     )
     return client.put(f"/organizations/{org.id}/timesheets/{week()}", headers=headers, json=payload)
 
 
+def test_time_entry_stays_disabled_until_policy_is_configured(organization):
+    client, org, _, _, _, headers = organization
+    payload = command(entries=[{"day": str(week()), "minutes": 60, "note": "Company work"}])
+
+    response = client.put(
+        f"/organizations/{org.id}/timesheets/{week()}", headers=headers["member"], json=payload
+    )
+
+    assert response.status_code == 409
+    assert "disabled" in response.json()["detail"]
+    assert store.workspace_records("time_sheets") == []
+
+
 def expense(client, org, headers):
+    rows = store.workspace_records("company_policies", id=org.id)
+    config = rows[0] if rows else Policy(id=org.id, organization_id=org.id)
+    if not config.expense_enabled:
+        config.expense_enabled = True
+        config.version += 1
+        store.save_workspace_record("company_policies", config)
     claim_id = str(uuid4())
     payload = command(
         id=claim_id,
@@ -41,6 +71,27 @@ def expense(client, org, headers):
     )
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_expenses_stay_disabled_until_policy_is_configured(organization):
+    client, org, _, _, _, headers = organization
+    claim_id = str(uuid4())
+    payload = command(
+        id=claim_id,
+        title="Train to client",
+        expense_date=str(week()),
+        amount="42.10",
+        currency="INR",
+        category="travel",
+    )
+
+    response = client.put(
+        f"/organizations/{org.id}/expenses/{claim_id}", headers=headers["member"], json=payload
+    )
+
+    assert response.status_code == 409
+    assert "disabled" in response.json()["detail"]
+    assert store.workspace_records("expense_claims") == []
 
 
 def submit(client, base, record, reviewer, headers):
@@ -101,6 +152,7 @@ def test_weekly_time_all_users_role_scope_and_locking(organization):
 )
 def test_time_validation(organization, changes):
     client, org, _, _, _, headers = organization
+    enable_timesheets(org)
     payload = {**command(entries=[]), **changes}
     assert (
         client.put(
@@ -113,6 +165,7 @@ def test_time_validation(organization, changes):
 
 def test_week_time_idempotency_cas_and_transaction_rollback(organization, monkeypatch):
     client, org, _, _, _, headers = organization
+    enable_timesheets(org)
     path = f"/organizations/{org.id}/timesheets/{week()}"
     payload = command(entries=[{"day": str(week()), "minutes": 120}])
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -297,6 +350,7 @@ def test_money_is_positive_exact_decimal(organization, amount):
 
 def test_private_receipt_types_limits_and_csv_formula_safety(organization):
     client, org, _, _, _, headers = organization
+    enable_timesheets(org)
     claim = expense(client, org, headers["member"])
     path = f"/organizations/{org.id}/expenses/{claim['id']}/receipt?expected_version=1"
     assert (

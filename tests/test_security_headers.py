@@ -1,5 +1,8 @@
+from unittest.mock import patch
+
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.main import app
 from app.security_headers import CONTENT_SECURITY_POLICY
 
@@ -30,3 +33,21 @@ def test_content_policy_blocks_active_third_party_content() -> None:
     assert "object-src 'none'" in policy
     assert "frame-ancestors 'none'" in policy
     assert "script-src 'self' 'unsafe-inline'" not in policy
+
+
+def test_production_rejects_unexpected_hosts_and_allows_explicit_probe_host() -> None:
+    with patch.multiple(
+        settings,
+        environment="production",
+        public_url="https://arc.example.com",
+        trusted_hosts="probe.internal",
+    ):
+        public = TestClient(app, base_url="https://arc.example.com").get("/health")
+        probe = TestClient(app, base_url="http://probe.internal").get("/health/live")
+        unexpected = TestClient(app, base_url="https://evil.example").get("/health")
+
+    assert public.status_code == 200
+    assert probe.status_code == 200
+    assert unexpected.status_code == 400
+    assert unexpected.text == "Invalid host header"
+    assert unexpected.headers["x-content-type-options"] == "nosniff"

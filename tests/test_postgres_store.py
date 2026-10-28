@@ -89,7 +89,13 @@ def test_company_policy_finance_lifecycle_and_retry_are_durable(pg, pg_client):
         )
     )
     headers = {"Authorization": f"Bearer {create_access_token(admin)}"}
-    body = command(leave_enabled=True, annual_leave_days="24", cost_centres=["Engineering"])
+    body = command(
+        timesheet_enabled=True,
+        leave_requests_enabled=True,
+        leave_enabled=True,
+        annual_leave_days="24",
+        cost_centres=["Engineering"],
+    )
     path = f"/organizations/{org.id}/company-policy"
     saved = pg_client.put(path, headers=headers, json=body)
     assert saved.status_code == 200, saved.text
@@ -141,7 +147,12 @@ def test_company_policy_finance_lifecycle_and_retry_are_durable(pg, pg_client):
         fields = connection.execute(
             "SELECT changed_fields FROM arc_audit_log WHERE collection='company_policies'"
         ).fetchone()[0]
-        assert "annual_leave_days" in fields and "cost_centres" in fields
+        assert {
+            "timesheet_enabled",
+            "leave_requests_enabled",
+            "annual_leave_days",
+            "cost_centres",
+        } <= set(fields)
 
 
 def test_company_time_expenses_receipts_and_approval_history_are_durable(pg, pg_client):

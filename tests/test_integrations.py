@@ -16,7 +16,8 @@ def test_members_can_read_connection_status_but_never_secrets_or_change_connecti
     project, ada, grace, _ = team(client)
     base = f"/projects/{project['id']}/integrations"
     connected = client.put(
-        f"{base}/slack", headers=ada,
+        f"{base}/slack",
+        headers=ada,
         json={"webhook_url": "https://hooks.slack.com/services/T123/B123/private-secret"},
     )
     assert connected.status_code == 200
@@ -24,38 +25,48 @@ def test_members_can_read_connection_status_but_never_secrets_or_change_connecti
     assert status.status_code == 200
     assert status.json()["slack_connected"] is True
     assert set(status.json()) == {
-        "slack_connected", "github_connected", "sentry_connected", "slack_command_connected",
+        "slack_connected",
+        "github_connected",
+        "sentry_connected",
+        "slack_command_connected",
     }
     assert "private-secret" not in status.text
     assert client.delete(f"{base}/slack", headers=grace).status_code == 403
 
-JIRA = '''Summary,Description,Issue Type,Story Points,Status,Assignee
-Rebuild checkout,"Cards, wallets and retries",Story,5,To Do,grace@example.com
-Fix refund rounding,,Bug,2,In Progress,Grace
-Delete dead flags,,Task,huge,Backlog,someone@elsewhere.com
-Old work,,Story,8,Done,
-,Nothing here,Story,3,To Do,
-'''
+
+JIRA = """Summary,Description,Issue Type,Story Points,Status,Assignee,Labels
+Rebuild checkout,"Cards, wallets and retries",Story,5,To Do,grace@example.com,"Payments, Launch"
+Fix refund rounding,,Bug,2,In Progress,Grace,Payments|Bug
+Delete dead flags,,Task,huge,Backlog,someone@elsewhere.com,cleanup
+Old work,,Story,8,Done,,legacy
+,Nothing here,Story,3,To Do,,ignored
+"""
 
 
-def merged_pull(title='Ship it', body='', branch='main', login='gracehopper'):
+def merged_pull(title="Ship it", body="", branch="main", login="gracehopper"):
     return {
-        'action': 'closed',
-        'pull_request': {
-            'title': title, 'body': body, 'merged': True,
-            'head': {'ref': branch}, 'user': {'login': login},
+        "action": "closed",
+        "pull_request": {
+            "title": title,
+            "body": body,
+            "merged": True,
+            "head": {"ref": branch},
+            "user": {"login": login},
         },
     }
 
 
-def signed(client, project_id, secret, payload, event='pull_request'):
+def signed(client, project_id, secret, payload, event="pull_request"):
     body = json.dumps(payload).encode()
-    signature = 'sha256=' + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    signature = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return client.post(
-        f'/integrations/github/{project_id}',
+        f"/integrations/github/{project_id}",
         content=body,
-        headers={'X-Hub-Signature-256': signature, 'X-GitHub-Event': event,
-                 'Content-Type': 'application/json'},
+        headers={
+            "X-Hub-Signature-256": signature,
+            "X-GitHub-Event": event,
+            "Content-Type": "application/json",
+        },
     )
 
 
@@ -63,23 +74,29 @@ def test_a_merged_pull_request_finishes_the_story_it_names() -> None:
     client = TestClient(app)
     project, ada, grace, grace_id = team(client)
     base = f"/projects/{project['id']}"
-    client.patch(f'{base}/members/{grace_id}', headers=ada, json={'github_login': 'gracehopper'})
-    sprint = make_sprint(client, ada, project, 'Sprint 5', '2026-09-14', '2026-09-25')
-    story = make_issue(client, ada, project, sprint, 'Refund webhooks', 5)
-    secret = client.post(f'{base}/integrations/github', headers=ada).json()
+    client.patch(f"{base}/members/{grace_id}", headers=ada, json={"github_login": "gracehopper"})
+    sprint = make_sprint(client, ada, project, "Sprint 5", "2026-09-14", "2026-09-25")
+    story = make_issue(client, ada, project, sprint, "Refund webhooks", 5)
+    secret = client.post(f"{base}/integrations/github", headers=ada).json()
 
-    assert secret['webhook_path'] == f"/integrations/github/{project['id']}"
-    sent = signed(client, project['id'], secret['secret'],
-                  merged_pull(branch=f"feature/{project['key']}-1-refunds"))
+    assert secret["webhook_path"] == f"/integrations/github/{project['id']}"
+    sent = signed(
+        client,
+        project["id"],
+        secret["secret"],
+        merged_pull(branch=f"feature/{project['key']}-1-refunds"),
+    )
 
     assert sent.status_code == 204
-    stories = client.get(f'{base}/issues', headers=ada).json()
-    [issue] = [story_json for story_json in stories if story_json['id'] == story['id']]
-    assert issue['status'] == 'done' and issue['number'] == 1
+    stories = client.get(f"{base}/issues", headers=ada).json()
+    [issue] = [story_json for story_json in stories if story_json["id"] == story["id"]]
+    assert issue["status"] == "done" and issue["number"] == 1
     # Nobody owned it, so the person who merged it does.
-    assert issue['assignee_id'] == grace_id
-    assert client.get(f'{base}/activity', headers=ada).json()[0]['message'].startswith(
-        f"{project['key']}-1 Refund webhooks was finished by @gracehopper"
+    assert issue["assignee_id"] == grace_id
+    assert (
+        client.get(f"{base}/activity", headers=ada)
+        .json()[0]["message"]
+        .startswith(f"{project['key']}-1 Refund webhooks was finished by @gracehopper")
     )
 
 
@@ -87,28 +104,32 @@ def test_an_event_without_a_matching_signature_changes_nothing() -> None:
     client = TestClient(app)
     project, ada, grace, grace_id = team(client)
     base = f"/projects/{project['id']}"
-    sprint = make_sprint(client, ada, project, 'Sprint 5', '2026-09-14', '2026-09-25')
-    make_issue(client, ada, project, sprint, 'Refund webhooks', 5)
-    secret = client.post(f'{base}/integrations/github', headers=ada).json()['secret']
+    sprint = make_sprint(client, ada, project, "Sprint 5", "2026-09-14", "2026-09-25")
+    make_issue(client, ada, project, sprint, "Refund webhooks", 5)
+    secret = client.post(f"{base}/integrations/github", headers=ada).json()["secret"]
     body = json.dumps(merged_pull(title=f"{project['key']}-1 done")).encode()
 
     forged = client.post(
         f"/integrations/github/{project['id']}",
         content=body,
-        headers={'X-Hub-Signature-256': 'sha256=' + 'f' * 64, 'X-GitHub-Event': 'pull_request'},
+        headers={"X-Hub-Signature-256": "sha256=" + "f" * 64, "X-GitHub-Event": "pull_request"},
     )
     other_project = client.post(
-        '/integrations/github/00000000-0000-0000-0000-000000000000', content=body
+        "/integrations/github/00000000-0000-0000-0000-000000000000", content=body
     )
-    ignored_event = signed(client, project['id'], secret, merged_pull(title=f"{project['key']}-1"),
-                           event='push')
-    unmerged = signed(client, project['id'], secret,
-                      {'action': 'closed', 'pull_request': {'title': f"{project['key']}-1",
-                                                            'merged': False}})
+    ignored_event = signed(
+        client, project["id"], secret, merged_pull(title=f"{project['key']}-1"), event="push"
+    )
+    unmerged = signed(
+        client,
+        project["id"],
+        secret,
+        {"action": "closed", "pull_request": {"title": f"{project['key']}-1", "merged": False}},
+    )
 
     assert (forged.status_code, other_project.status_code) == (401, 404)
     assert (ignored_event.status_code, unmerged.status_code) == (204, 204)
-    assert [i['status'] for i in client.get(f'{base}/issues', headers=ada).json()] == ['todo']
+    assert [i["status"] for i in client.get(f"{base}/issues", headers=ada).json()] == ["todo"]
 
 
 def test_a_jira_export_comes_in_as_a_backlog_with_its_problems_named() -> None:
@@ -116,28 +137,36 @@ def test_a_jira_export_comes_in_as_a_backlog_with_its_problems_named() -> None:
     project, ada, grace, grace_id = team(client)
     base = f"/projects/{project['id']}"
 
-    preview = client.post(f'{base}/import', headers=ada, json={'csv': JIRA}).json()
+    preview = client.post(f"{base}/import", headers=ada, json={"csv": JIRA}).json()
 
-    assert [(row['title'], row['story_points'], row['issue_type'], row['assignee_name'])
-            for row in preview['rows']] == [
-        ('Rebuild checkout', 5, 'story', 'Grace'),
-        ('Fix refund rounding', 2, 'bug', 'Grace'),
-        ('Delete dead flags', 0, 'task', 'someone@elsewhere.com'),
+    assert [
+        (row["title"], row["story_points"], row["issue_type"], row["assignee_name"])
+        for row in preview["rows"]
+    ] == [
+        ("Rebuild checkout", 5, "story", "Grace"),
+        ("Fix refund rounding", 2, "bug", "Grace"),
+        ("Delete dead flags", 0, "task", "someone@elsewhere.com"),
     ]
-    assert preview['imported'] == 0
-    assert client.get(f'{base}/backlog', headers=ada).json() == []
-    warnings = ' '.join(preview['warnings'])
-    assert '1 rows had no title' in warnings
-    assert '1 finished stories were left out' in warnings
-    assert 'not a number' in warnings and 'someone@elsewhere.com' in warnings
+    assert preview["imported"] == 0
+    assert preview["rows"][0]["labels"] == ["payments", "launch"]
+    assert client.get(f"{base}/backlog", headers=ada).json() == []
+    warnings = " ".join(preview["warnings"])
+    assert "1 rows had no title" in warnings
+    assert "1 finished stories were left out" in warnings
+    assert "not a number" in warnings and "someone@elsewhere.com" in warnings
 
-    done = client.post(f'{base}/import', headers=ada, json={'csv': JIRA, 'dry_run': False}).json()
-    backlog = client.get(f'{base}/backlog', headers=ada).json()
+    done = client.post(f"{base}/import", headers=ada, json={"csv": JIRA, "dry_run": False}).json()
+    backlog = client.get(f"{base}/backlog", headers=ada).json()
 
-    assert done['imported'] == 3
-    assert [story['title'] for story in backlog] == [row['title'] for row in preview['rows']]
-    assert [story['number'] for story in backlog] == [1, 2, 3]
-    assert backlog[0]['assignee_id'] == grace_id
+    assert done["imported"] == 3
+    assert [story["title"] for story in backlog] == [row["title"] for row in preview["rows"]]
+    assert [story["number"] for story in backlog] == [1, 2, 3]
+    assert backlog[0]["assignee_id"] == grace_id
+    assert [story["labels"] for story in backlog] == [
+        ["payments", "launch"],
+        ["payments", "bug"],
+        ["cleanup"],
+    ]
 
 
 def test_an_unreadable_file_is_refused_before_anything_is_written() -> None:
@@ -145,42 +174,86 @@ def test_an_unreadable_file_is_refused_before_anything_is_written() -> None:
     project, ada, grace, grace_id = team(client)
     base = f"/projects/{project['id']}"
 
-    nonsense = client.post(f'{base}/import', headers=ada,
-                           json={'csv': 'a,b\\n1,2', 'dry_run': False}).json()
+    nonsense = client.post(
+        f"{base}/import", headers=ada, json={"csv": "a,b\\n1,2", "dry_run": False}
+    ).json()
 
-    assert nonsense['rows'] == [] and nonsense['imported'] == 0
-    assert 'No title column found' in nonsense['warnings'][0]
-    assert client.post(f'{base}/import', headers=grace, json={'csv': JIRA}).status_code == 403
+    assert nonsense["rows"] == [] and nonsense["imported"] == 0
+    assert "No title column found" in nonsense["warnings"][0]
+    assert client.post(f"{base}/import", headers=grace, json={"csv": JIRA}).status_code == 403
+
+
+def test_finished_csv_work_is_restored_only_with_verified_sprint_dates() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    sprint = make_sprint(client, ada, project, "Sprint 5", "2026-09-14", "2026-09-25")
+    csv = """Summary,Status,Sprint,Resolution Date,Story Points
+Shipped checkout,Done,Sprint 5,18/Sep/26 04:30 PM,8
+Outside window,Done,Sprint 5,2026-09-30,3
+Unknown sprint,Done,Sprint 4,2026-09-18,2
+"""
+
+    preview = client.post(f"{base}/import", headers=ada, json={"csv": csv}).json()
+    assert len(preview["rows"]) == 1
+    row = preview["rows"][0]
+    assert (row["title"], row["status"], row["completed_on"]) == (
+        "Shipped checkout",
+        "done",
+        "2026-09-18",
+    )
+    assert (row["sprint_id"], row["sprint_name"]) == (sprint["id"], "Sprint 5")
+    assert "2 finished stories were left out" in " ".join(preview["warnings"])
+
+    saved = client.post(f"{base}/import", headers=ada, json={"csv": csv, "dry_run": False}).json()
+    assert saved["imported"] == 1
+    [issue] = client.get(f"{base}/issues", headers=ada).json()
+    assert (issue["sprint_id"], issue["status"], issue["completed_on"]) == (
+        sprint["id"],
+        "done",
+        "2026-09-18",
+    )
 
 
 def test_a_pull_request_shows_on_its_story_as_it_moves_along() -> None:
     client = TestClient(app)
     project, ada, *_ = team(client)
     base = f"/projects/{project['id']}"
-    sprint = make_sprint(client, ada, project, 'Sprint 5', '2026-09-14', '2026-09-25')
-    story = make_issue(client, ada, project, sprint, 'Refund webhooks', 5)
-    secret = client.post(f'{base}/integrations/github', headers=ada).json()['secret']
+    sprint = make_sprint(client, ada, project, "Sprint 5", "2026-09-14", "2026-09-25")
+    story = make_issue(client, ada, project, sprint, "Refund webhooks", 5)
+    secret = client.post(f"{base}/integrations/github", headers=ada).json()["secret"]
     key = f"{project['key']}-1"
 
     def event(action, **pull):
-        payload = merged_pull(title=f'{key}: refunds', login='grace')
-        payload['action'] = action
-        payload['pull_request'].update(
-            {'html_url': 'https://github.com/acme/app/pull/7', 'number': 7, 'merged': False,
-             'state': 'open', **pull}
+        payload = merged_pull(title=f"{key}: refunds", login="grace")
+        payload["action"] = action
+        payload["pull_request"].update(
+            {
+                "html_url": "https://github.com/acme/app/pull/7",
+                "number": 7,
+                "merged": False,
+                "state": "open",
+                **pull,
+            }
         )
-        signed(client, project['id'], secret, payload)
-        [shown] = [i for i in client.get(f'{base}/issues', headers=ada).json()
-                   if i['id'] == story['id']]
+        signed(client, project["id"], secret, payload)
+        [shown] = [
+            i for i in client.get(f"{base}/issues", headers=ada).json() if i["id"] == story["id"]
+        ]
         return shown
 
-    opened = event('opened')
-    assert opened['pull_requests'] == [{
-        'url': 'https://github.com/acme/app/pull/7', 'number': 7,
-        'title': f'{key}: refunds', 'state': 'open', 'author': 'grace',
-    }]
-    assert opened['status'] == 'todo' and opened['version'] == story['version']
+    opened = event("opened")
+    assert opened["pull_requests"] == [
+        {
+            "url": "https://github.com/acme/app/pull/7",
+            "number": 7,
+            "title": f"{key}: refunds",
+            "state": "open",
+            "author": "grace",
+        }
+    ]
+    assert opened["status"] == "todo" and opened["version"] == story["version"]
 
-    merged = event('closed', merged=True, state='closed')
-    assert [pr['state'] for pr in merged['pull_requests']] == ['merged']  # one PR, updated
-    assert merged['status'] == 'done'
+    merged = event("closed", merged=True, state="closed")
+    assert [pr["state"] for pr in merged["pull_requests"]] == ["merged"]  # one PR, updated
+    assert merged["status"] == "done"
