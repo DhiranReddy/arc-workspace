@@ -64,10 +64,16 @@ import {
   ensureOrganization,
   refreshOrganization,
 } from './modules/organization.js';
-import { readJournalDraft, removeJournalDraft, writeJournalDraft } from './modules/drafts.js';
+import {
+  mergeJournalDraft,
+  readJournalDraft,
+  removeJournalDraft,
+  writeJournalDraft,
+} from './modules/drafts.js';
 import {
   beginCommentPost,
   hasCommentDrafts,
+  mergeCommentDraft,
   readCommentDraft,
   removeCommentDraft,
   settleCommentPost,
@@ -178,13 +184,13 @@ document.addEventListener('dragend', () => {
 // A browser's errors reach the server's logs, a few a page at most: otherwise
 // a bug in one person's browser is heard of only if they think to say.
 let reported = 0;
-const reportError = (message, where) => {
-  if (reported >= 5 || !message) return;
+const reportError = (kind) => {
+  if (reported >= 5 || !kind) return;
   reported += 1;
   try {
     navigator.sendBeacon?.(
       '/client-errors',
-      new Blob([JSON.stringify({ message: String(message).slice(0, 500), where })], {
+      new Blob([JSON.stringify({ kind: String(kind).slice(0, 80), route: location.pathname })], {
         type: 'application/json',
       }),
     );
@@ -192,11 +198,9 @@ const reportError = (message, where) => {
     /* Reporting must never be the next error. */
   }
 };
-window.addEventListener('error', (event) =>
-  reportError(event.message, `${event.filename}:${event.lineno}:${event.colno}`),
-);
+window.addEventListener('error', (event) => reportError(event.error?.name || 'window-error'));
 window.addEventListener('unhandledrejection', (event) =>
-  reportError(event.reason?.stack || event.reason?.message || event.reason, 'promise'),
+  reportError(event.reason?.name || 'unhandled-promise'),
 );
 
 let renderedEpoch = state.workspaceEpoch;
@@ -216,6 +220,69 @@ const commentScope = (issueId = state.openIssue) => ({ ...journalScope(), issueI
 const commentSends = new Set();
 const commentKey = (scope) => JSON.stringify(scope);
 let discussionContext = '';
+let hydratedCommentScope = '';
+const commentSyncTimers = new Map();
+const pushCommentDraft = (scope, draft, settledOperation) => {
+  if (!state.token || !scope.issueId || !draft) return;
+  const key = commentKey(scope);
+  const send = () => {
+    commentSyncTimers.delete(key);
+    if (commentKey(commentScope()) !== key) return;
+    apiRequest(
+      `/projects/${scope.projectId}/issues/${scope.issueId}/comment-draft`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...draft, settled_operation: settledOperation || null }),
+      },
+      state.token,
+    ).catch(() => {});
+  };
+  clearTimeout(commentSyncTimers.get(key));
+  if (draft.pending) send();
+  else commentSyncTimers.set(key, setTimeout(send, 350));
+};
+const discardCommentDraft = (scope, draft) => {
+  if (!removeCommentDraft(scope, draft?.revision)) return false;
+  if (state.token && draft)
+    apiRequest(
+      `/projects/${scope.projectId}/issues/${scope.issueId}/comment-draft?revision=${encodeURIComponent(draft.revision)}`,
+      { method: 'DELETE' },
+      state.token,
+    ).catch(() => {});
+  return true;
+};
+const syncSettledCommentDraft = (scope, pending, result, serverRevision) => {
+  if (result.draft) pushCommentDraft(scope, result.draft, pending.id);
+  else if (state.token)
+    apiRequest(
+      `/projects/${scope.projectId}/issues/${scope.issueId}/comment-draft?revision=${encodeURIComponent(serverRevision)}`,
+      { method: 'DELETE' },
+      state.token,
+    ).catch(() => {});
+};
+const hydrateCommentDraft = async (scope) => {
+  const key = commentKey(scope);
+  if (!state.token || !scope.issueId || hydratedCommentScope === key) return;
+  hydratedCommentScope = key;
+  const here = workspaceContext();
+  try {
+    const draft = await apiRequest(
+      `/projects/${scope.projectId}/issues/${scope.issueId}/comment-draft`,
+      {},
+      state.token,
+    );
+    if (!here() || commentKey(commentScope()) !== key) return;
+    if (draft) mergeCommentDraft(scope, draft);
+    const local = readCommentDraft(scope);
+    if (local.draft && (!draft || local.draft.updatedAt > draft.updatedAt))
+      pushCommentDraft(scope, local.draft);
+    state.commentRecovery = local.draft ? local : null;
+    state.commentDraft = local.draft?.text || '';
+    render({ keepTyped: true });
+  } catch {
+    // Keep the local draft; a repaint must not create a retry loop.
+  }
+};
 const restoreCommentDraft = () => {
   const scope = commentScope();
   const context = JSON.stringify([scope, state.workspaceEpoch]);
@@ -228,10 +295,13 @@ const restoreCommentDraft = () => {
   state.commentRecovery = saved.draft ? saved : null;
   state.commentDraft = saved.draft?.text || '';
   state.commentBusy = commentSends.has(commentKey(scope));
+  hydrateCommentDraft(scope);
 };
 const storeCommentDraft = () => {
-  const saved = writeCommentDraft(commentScope(), state.commentDraft);
+  const scope = commentScope();
+  const saved = writeCommentDraft(scope, state.commentDraft);
   state.commentRecovery = saved.draft ? saved : null;
+  if (saved.draft) pushCommentDraft(scope, saved.draft);
 };
 const journalSnapshot = () => ({
   text: state.journalDraft,
@@ -240,6 +310,62 @@ const journalSnapshot = () => ({
 });
 const sameNote = (a, b) => a?.text === b?.text && a?.day === b?.day && a?.shared === b?.shared;
 let draftContext = '';
+let hydratedJournalScope = '';
+let journalSyncTimer;
+const pushJournalDraft = (draft, settledRevision) => {
+  if (!draft || !state.token || !state.project?.id) return;
+  const scope = `${state.user?.id}:${state.project.id}`;
+  const send = () => {
+    if (`${state.user?.id}:${state.project?.id}` !== scope) return;
+    apiRequest(
+      `/projects/${state.project.id}/work-entry-draft`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...draft, settled_revision: settledRevision || null }),
+      },
+      state.token,
+    ).catch(() => {});
+  };
+  clearTimeout(journalSyncTimer);
+  if (draft.pending) send();
+  else journalSyncTimer = setTimeout(send, 350);
+};
+const discardJournalDraft = (revision) => {
+  if (!revision) return false;
+  if (!removeJournalDraft(journalScope(), revision)) return false;
+  if (state.token && state.project?.id)
+    apiRequest(
+      `/projects/${state.project.id}/work-entry-draft?revision=${encodeURIComponent(revision)}`,
+      { method: 'DELETE' },
+      state.token,
+    ).catch(() => {});
+  return true;
+};
+const hydrateJournalDraft = async () => {
+  const scope = `${state.user?.id}:${state.project?.id}`;
+  if (!state.token || !state.project?.id || hydratedJournalScope === scope) return;
+  hydratedJournalScope = scope;
+  const here = workspaceContext();
+  try {
+    const remote = await apiRequest(
+      `/projects/${state.project.id}/work-entry-draft`,
+      {},
+      state.token,
+    );
+    if (!here() || `${state.user?.id}:${state.project?.id}` !== scope) return;
+    if (remote && !Array.isArray(remote)) mergeJournalDraft(journalScope(), remote);
+    const local = readJournalDraft(journalScope());
+    if (
+      local.draft &&
+      (!remote || Array.isArray(remote) || local.draft.updatedAt > remote.updatedAt)
+    )
+      pushJournalDraft(local.draft);
+    draftContext = '';
+    render({ keepTyped: true });
+  } catch {
+    // Keep the private local draft and avoid a repaint retry loop.
+  }
+};
 const restoreJournalDraft = () => {
   const context = JSON.stringify([state.user?.id, state.project?.id, state.workspaceEpoch]);
   if (context === draftContext) return;
@@ -256,11 +382,13 @@ const restoreJournalDraft = () => {
     pending: draft?.pending || null,
     revision: draft?.revision,
   };
+  hydrateJournalDraft();
 };
-const saveJournalDraft = () => {
+const saveJournalDraft = (settledRevision) => {
   const pending = state.journalRecovery?.pending || null;
   if (!state.journalDraft && !pending) {
-    removeJournalDraft(journalScope(), state.journalRecovery?.revision);
+    const revision = state.journalRecovery?.revision;
+    if (revision) discardJournalDraft(revision);
     state.journalRecovery = null;
     return;
   }
@@ -273,6 +401,7 @@ const saveJournalDraft = () => {
     persistent,
     revision: draft?.revision,
   };
+  if (draft) pushJournalDraft(draft, settledRevision);
 };
 const paintJournalDraftStatus = () => {
   const status = document.querySelector('#journal-draft-status');
@@ -291,7 +420,7 @@ const paintJournalDraftStatus = () => {
     const approved = await confirmAction({
       title: 'Discard this draft?',
       description:
-        'This removes the unsent note from this device. Posted journal entries stay in your workspace.',
+        'This removes the synced unsent note. Posted journal entries stay in your workspace.',
       details: state.journalRecovery?.pending
         ? ['The previous save may already have posted. Discarding this draft does not undo it.']
         : [],
@@ -300,7 +429,7 @@ const paintJournalDraftStatus = () => {
       icon: icon('delete', 24),
     });
     if (!approved || !here() || revision !== state.journalRecovery?.revision) return;
-    if (!removeJournalDraft(journalScope(), revision)) {
+    if (!discardJournalDraft(revision)) {
       notify('This draft changed in another tab. Reload to review it before discarding.');
       return;
     }
@@ -1531,6 +1660,13 @@ const MODALS = {
     },
     run: async (data) => {
       const request = state.project?.access_policy === 2 && !isOrgAdmin();
+      const organization = state.organizations?.find(
+        (item) => item.id === state.project?.organization_id,
+      );
+      if (request && organization?.leave_requests_enabled === false)
+        throw new Error(
+          'Leave requests are not enabled. Ask an organization admin to configure the policy.',
+        );
       await apiRequest(
         `/projects/${state.project.id}/${request ? 'leave-requests' : 'holidays'}`,
         {
@@ -1600,7 +1736,7 @@ const MODALS = {
     submit: 'Read the file',
     fields: () => `
       <label>CSV file<input type="file" id="import-file" accept=".csv,text/csv" /></label>
-      <label>…or paste it<textarea name="csv" placeholder="Summary,Status,Story Points,Assignee"></textarea></label>`,
+      <label>…or paste it<textarea name="csv" placeholder="Summary,Status,Story Points,Assignee,Labels"></textarea></label>`,
     run: async (data) => {
       const csv = (data.csv || '').trim();
       if (!csv) throw new Error('Choose a file or paste the CSV first.');
@@ -1792,22 +1928,27 @@ const MODALS = {
     eyebrow: 'Backlog',
     title: 'Stories from meeting notes',
     blurb:
-      'Paste the notes. The work they ask for comes back as draft stories to tick; nothing is added until you do.',
+      'Paste permitted notes. Arc separates explicit decisions, follow-ups and draft stories; nothing is shared or added automatically.',
     submit: 'Read the notes',
     fields: () =>
-      '<label>Notes<textarea name="notes" rows="10" required maxlength="20000" placeholder="Refinement, 26 Sept: support wants failed webhooks retried…"></textarea></label>',
+      '<label>Meeting type<select name="context"><option value="team">Team meeting</option><option value="private_1on1">Private 1-on-1</option></select></label><p class="muted-note">Private 1-on-1 output stays in this review. Arc excludes personal coaching and sensitive discussion from team work proposals.</p><label>Notes<textarea name="notes" rows="10" required maxlength="20000" placeholder="Refinement, 26 Sept: support wants failed webhooks retried…"></textarea></label>',
     run: async (data) => {
       const here = workspaceContext();
       const drafts = await apiRequest(
         `/projects/${state.project.id}/stories/from-notes`,
-        { method: 'POST', body: JSON.stringify({ notes: data.notes }) },
+        {
+          method: 'POST',
+          body: JSON.stringify({ notes: data.notes, context: data.context || 'team' }),
+        },
         state.token,
       );
       if (!here()) return;
       state.fromNotes = { data: drafts };
       state.view = 'backlog';
-      return drafts.stories.length
-        ? `${drafts.stories.length} draft ${drafts.stories.length === 1 ? 'story' : 'stories'} to look over.`
+      const found =
+        drafts.stories.length + (drafts.decisions || []).length + (drafts.follow_ups || []).length;
+      return found
+        ? `${found} review ${found === 1 ? 'item' : 'items'} found. Nothing has been applied.`
         : drafts.note || 'Nothing to add.';
     },
   },
@@ -2129,7 +2270,7 @@ const modal = (type, options = {}) => {
         ? '<section class="story-conflict-note" role="status"><b>This report is no longer waiting for review.</b><p>It may have been accepted or dismissed. Your edits are preserved; check the backlog before discarding them.</p></section>'
         : options.conflict && !options.request
           ? `<section class="story-conflict-note" role="status"><b>The report draft changed.</b><p>Your edits are preserved. Compare the current report, then choose whether to keep your review.</p><details><summary>Latest report draft</summary><h3>${html(latest.title)}</h3><p class="recovery-description">${html(latest.description)}</p><p>${html(latest.story_points)} points · ${html(latest.issue_type)}</p><pre>${html(latest.acceptance)}</pre></details><button type="button" class="button small" id="review-use-latest">Keep my review on this version</button></section>`
-          : `<p class="review-device-note" role="status">${options.persistent ? 'Review saved on this device. Cleared on sign-out.' : 'Review is only held in this tab; a reload may lose it.'}</p>`;
+          : `<p class="review-device-note" role="status">${options.persistent ? 'Review saved. It syncs while you are connected.' : 'Review is only held in this tab; a reload may lose it.'}</p>`;
     if (status.arcReviewMarkup !== markup) {
       status.innerHTML = markup;
       status.arcReviewMarkup = markup;
@@ -2406,9 +2547,29 @@ const bind = () => {
       openStory(button.dataset.openStory);
     };
   });
-  document.querySelectorAll('[data-apply]').forEach((button) => {
+  const proposalAt = (reference) => {
+    const [turn, at] = reference.split(':').map(Number);
+    return { turn, at, action: state.askThread[turn]?.actions?.[at] };
+  };
+  document.querySelectorAll('[data-review-proposal]').forEach((button) => {
     button.onclick = () => {
-      const [turn, at] = button.dataset.apply.split(':').map(Number);
+      const { action } = proposalAt(button.dataset.reviewProposal);
+      if (!action || action.applied) return;
+      action.reviewing = true;
+      render();
+    };
+  });
+  document.querySelectorAll('[data-cancel-proposal]').forEach((button) => {
+    button.onclick = () => {
+      const { action } = proposalAt(button.dataset.cancelProposal);
+      if (!action) return;
+      action.reviewing = false;
+      render();
+    };
+  });
+  document.querySelectorAll('[data-confirm-proposal]').forEach((button) => {
+    button.onclick = () => {
+      const { turn, at } = proposalAt(button.dataset.confirmProposal);
       applyProposal(turn, at);
     };
   });
@@ -2558,6 +2719,29 @@ const bind = () => {
       if (!owner || state.applyingPlan) return;
       owner.value = button.dataset.planAlternative;
       owner.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+  document.querySelectorAll('[data-plan-split]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      if (state.applyingPlan) return;
+      const issueId = button.dataset.planSplit;
+      button.disabled = true;
+      try {
+        let story = allStories().find((item) => item.id === issueId);
+        if (!story) {
+          story = toIssue(await apiRequest(`/issues/${issueId}`, {}, state.token));
+          state.found = [
+            ...new Map([story, ...state.found].map((item) => [item.id, item])).values(),
+          ];
+        }
+        state.openIssue = issueId;
+        state.view = inBacklog(story) ? 'backlog' : 'work';
+        render();
+        queueMicrotask(() => document.querySelector('#split-issue')?.click());
+      } catch (error) {
+        notify(error.message || 'Could not open that story for splitting.');
+        render();
+      }
     });
   });
   bindPlanApproval();
@@ -2784,6 +2968,39 @@ const bind = () => {
   document.querySelector('#notes-close')?.addEventListener('click', () => {
     state.fromNotes = null;
     render();
+  });
+  document.querySelector('#notes-remember')?.addEventListener('click', async (event) => {
+    const decisions = [...document.querySelectorAll('[data-meeting-decision]:checked')].map(
+      (box) => ({
+        kind: 'decision',
+        summary: state.fromNotes.data.decisions[Number(box.dataset.meetingDecision)],
+      }),
+    );
+    const followUps = [...document.querySelectorAll('[data-meeting-follow-up]:checked')].map(
+      (box) => ({
+        kind: 'event',
+        summary: state.fromNotes.data.follow_ups[Number(box.dataset.meetingFollowUp)],
+      }),
+    );
+    const selected = [...decisions, ...followUps];
+    if (!selected.length) return notify('Select at least one outcome to remember.');
+    event.currentTarget.disabled = true;
+    try {
+      const saved = await apiRequest(
+        `/projects/${state.project.id}/memories`,
+        { method: 'POST', body: JSON.stringify(selected) },
+        state.token,
+      );
+      state.memories = [...(saved || []), ...state.memories];
+      state.fromNotes.data.memorySaved = true;
+      notify(
+        `${selected.length} ${selected.length === 1 ? 'outcome' : 'outcomes'} saved to decision memory.`,
+      );
+      render();
+    } catch (error) {
+      event.currentTarget.disabled = false;
+      notify(error.message || 'Could not save those outcomes.');
+    }
   });
   document.querySelector('#notes-add')?.addEventListener('click', async (event) => {
     event.currentTarget.disabled = true;
@@ -3647,10 +3864,10 @@ const bind = () => {
     if (lines.length > 30) return notify('That is more than 30 lines. Add them in two goes.');
     if (state.journalRecovery?.pending) {
       const approved = await confirmAction({
-        title: 'Post another entry?',
+        title: 'Retry this journal entry?',
         description:
-          'The previous save may already be in your journal. Check your entries first to avoid posting the same work twice.',
-        confirmLabel: 'Post anyway',
+          'The previous response was not confirmed. Arc will retry the exact operation, so it cannot record the same work twice.',
+        confirmLabel: 'Retry safely',
         cancelLabel: 'Check my journal',
         icon: icon('warning', 24),
       });
@@ -3659,9 +3876,15 @@ const bind = () => {
     state.journalDraft = draft;
     state.journalDay = day;
     state.journalShared = shared;
-    const submitted = { text: draft, day, shared };
+    const submitted = {
+      text: draft,
+      day,
+      shared,
+      operationId: state.journalRecovery?.pending?.operationId || crypto.randomUUID(),
+    };
     state.journalRecovery = { ...state.journalRecovery, pending: submitted };
     saveJournalDraft();
+    const pendingRevision = state.journalRecovery.revision;
     const button = event.target.querySelector('[type="submit"]');
     button.disabled = true;
     state.journalSaving = true;
@@ -3669,14 +3892,18 @@ const bind = () => {
     try {
       const added = await apiRequest(
         `/projects/${state.project.id}/work-entries`,
-        { method: 'POST', body: JSON.stringify(lines.map((text) => ({ day, text, shared }))) },
+        {
+          method: 'POST',
+          headers: { 'X-Operation-ID': submitted.operationId },
+          body: JSON.stringify(lines.map((text) => ({ day, text, shared }))),
+        },
         state.token,
       );
       if (!here()) return;
       if (sameNote(journalSnapshot(), submitted)) state.journalDraft = '';
       state.journalSaving = false;
       state.journalRecovery = { ...state.journalRecovery, pending: null };
-      saveJournalDraft();
+      saveJournalDraft(pendingRevision);
       // Newest day first, and in the order written within a day.
       state.journal = [...added, ...state.journal].sort(
         (a, b) => b.day.localeCompare(a.day) || a.created_at.localeCompare(b.created_at),
@@ -3691,7 +3918,7 @@ const bind = () => {
       button.disabled = false;
       if (error.status && error.status < 500 && error.status !== 408)
         state.journalRecovery = { ...state.journalRecovery, pending: null };
-      saveJournalDraft();
+      saveJournalDraft(state.journalRecovery?.pending ? undefined : pendingRevision);
       paintJournalDraftStatus();
       notify(error.message || 'Could not add that to your journal.');
     }
@@ -4161,6 +4388,37 @@ const bind = () => {
     render();
     syncProjectFromApi();
   });
+  document.querySelectorAll('[data-completion-repair]').forEach((button) => {
+    button.onclick = async () => {
+      const gap = state.completionGaps.find(
+        (row) => row.issue_id === button.dataset.completionRepair,
+      );
+      const completedOn = document.querySelector(
+        `[data-completion-date="${button.dataset.completionRepair}"]`,
+      )?.value;
+      if (!gap || !completedOn) return;
+      button.disabled = true;
+      try {
+        await apiRequest(
+          `/projects/${state.project.id}/completion-gaps/${gap.issue_id}`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              completed_on: completedOn,
+              expected_version: gap.version,
+            }),
+          },
+          state.token,
+        );
+        state.completionGaps = state.completionGaps.filter((row) => row.issue_id !== gap.issue_id);
+        commit();
+        notify('Completion date restored. Burndown history has been updated.');
+      } catch (error) {
+        notify(error.message || 'Could not restore that completion date.');
+        render({ keepTyped: true });
+      }
+    };
+  });
   document.querySelectorAll('#clear-filters, [data-clear-filters]').forEach(
     (button) =>
       (button.onclick = () => {
@@ -4433,6 +4691,96 @@ const bind = () => {
   document.querySelectorAll('[data-retro]').forEach((button) => {
     button.onclick = () => openRetro(button.dataset.retro);
   });
+  document.querySelectorAll('[data-sprint-review]').forEach((button) => {
+    button.onclick = async () => {
+      const sprintId = button.dataset.sprintReview;
+      const sprint = state.sprints.find((item) => item.id === sprintId);
+      const here = workspaceContext();
+      const review = { sprintId, stories: [], draft: '', loading: true };
+      state.sprintReview = review;
+      render();
+      try {
+        const source = sprint?.closed_at
+          ? await apiRequest(
+              `/projects/${state.project.id}/sprints/${sprintId}/issues`,
+              {},
+              state.token,
+            )
+          : state.issues.filter((issue) => issue.sprintId === sprintId);
+        if (!here() || state.sprintReview !== review) return;
+        const stories = source.map(toIssue).filter((issue) => issue.status === 'done');
+        const points = stories.reduce((sum, story) => sum + Number(story.points || 0), 0);
+        review.stories = stories;
+        review.draft = [
+          `${sprint?.name || 'Sprint'} review`,
+          sprint?.goal ? `Goal: ${sprint.goal}` : 'Goal: no sprint goal was recorded.',
+          `Delivered: ${stories.length} ${stories.length === 1 ? 'story' : 'stories'}, ${points} points.`,
+          '',
+          ...stories.map((story) => `• ${story.title} — demonstrate the verified outcome.`),
+          '',
+          'Close with: what the team learned, what remains, and the decision needed next.',
+        ].join('\n');
+        review.loading = false;
+        state.found = [
+          ...new Map([...stories, ...state.found].map((issue) => [issue.id, issue])).values(),
+        ];
+      } catch (error) {
+        if (!here() || state.sprintReview !== review) return;
+        state.sprintReview = null;
+        notify(error.message || 'Could not prepare the sprint review story.');
+      }
+      render();
+    };
+  });
+  document.querySelector('#sprint-review-draft')?.addEventListener('input', (event) => {
+    if (state.sprintReview) state.sprintReview.draft = event.target.value;
+  });
+  document.querySelector('#sprint-review-copy')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(state.sprintReview?.draft || '');
+      notify('Sprint review talking points copied.');
+    } catch {
+      notify('Could not copy the talking points.');
+    }
+  });
+  document.querySelector('#sprint-review-close')?.addEventListener('click', () => {
+    state.sprintReview = null;
+    render();
+  });
+  document.querySelectorAll('[data-sprint-ledger]').forEach((button) => {
+    button.onclick = async () => {
+      const sprintId = button.dataset.sprintLedger;
+      const here = workspaceContext();
+      state.sprintLedger = { sprintId, issues: [], loading: true, error: '' };
+      render();
+      try {
+        const issues = await apiRequest(
+          `/projects/${state.project.id}/sprints/${sprintId}/issues`,
+          {},
+          state.token,
+        );
+        if (!here() || state.sprintLedger?.sprintId !== sprintId) return;
+        const mapped = issues.map(toIssue);
+        state.sprintLedger = { sprintId, issues: mapped, loading: false, error: '' };
+        state.found = [
+          ...new Map([...mapped, ...state.found].map((issue) => [issue.id, issue])).values(),
+        ];
+      } catch (error) {
+        if (!here() || state.sprintLedger?.sprintId !== sprintId) return;
+        state.sprintLedger = {
+          sprintId,
+          issues: [],
+          loading: false,
+          error: error.message || 'Could not load this sprint ledger.',
+        };
+      }
+      render();
+    };
+  });
+  document.querySelector('#close-sprint-ledger')?.addEventListener('click', () => {
+    state.sprintLedger = null;
+    render();
+  });
   document.querySelector('#retro-close')?.addEventListener('click', () => {
     state.retro = null;
     render();
@@ -4691,10 +5039,10 @@ const bind = () => {
       }
       if (draft.pending) {
         const approved = await confirmAction({
-          title: 'Send another comment?',
+          title: 'Retry this comment?',
           description:
-            'The previous send wasn’t confirmed. Refresh and read the discussion first to avoid posting it twice. Arc will not resend it automatically.',
-          confirmLabel: 'Send anyway',
+            'The previous response was not confirmed. Arc will retry the exact same operation, so it cannot create a duplicate comment.',
+          confirmLabel: 'Retry safely',
           cancelLabel: 'Review discussion',
           icon: icon('warning', 24),
         });
@@ -4707,12 +5055,19 @@ const bind = () => {
       }
       const pending = begun.draft.pending;
       state.commentRecovery = begun;
+      pushCommentDraft(scope, begun.draft);
       render({ keepTyped: true });
       let comment;
       try {
         comment = await apiRequest(
           `/projects/${scope.projectId}/issues/${scope.issueId}/comments`,
-          { method: 'POST', body: JSON.stringify({ text: pending.text.trim() }) },
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              text: pending.text.trim(),
+              operation_id: pending.id,
+            }),
+          },
           state.token,
         );
         if (
@@ -4728,12 +5083,22 @@ const bind = () => {
       } catch (error) {
         if (!here()) return;
         if (!error.retryable && ![408].includes(error.status))
-          settleCommentPost(scope, pending, false);
+          syncSettledCommentDraft(
+            scope,
+            pending,
+            settleCommentPost(scope, pending, false),
+            begun.draft.revision,
+          );
         notify(error.message || 'The comment could not be confirmed.');
         return;
       }
       if (!here()) return;
-      settleCommentPost(scope, pending, true);
+      syncSettledCommentDraft(
+        scope,
+        pending,
+        settleCommentPost(scope, pending, true),
+        begun.draft.revision,
+      );
       if (state.comments?.issueId === scope.issueId && state.comments.loading) {
         state.comments.read += 1;
         state.comments.loading = false;
@@ -4767,14 +5132,14 @@ const bind = () => {
     const approved = await confirmAction({
       title: 'Discard this comment draft?',
       description: draft?.pending
-        ? 'This clears the draft and its unconfirmed send from this device. If it posted, this does not delete the saved comment. Read the discussion first.'
-        : 'This clears the unsent comment from this device. Saved comments are unchanged.',
+        ? 'This clears the synced draft and its unconfirmed send. If it posted, this does not delete the saved comment. Read the discussion first.'
+        : 'This clears the synced unsent comment. Saved comments are unchanged.',
       confirmLabel: 'Discard draft',
       cancelLabel: 'Keep writing',
       icon: icon('warning', 24),
     });
     if (!approved || !here() || state.openIssue !== scope.issueId) return;
-    if (!removeCommentDraft(scope, draft?.revision))
+    if (!discardCommentDraft(scope, draft))
       notify('The draft changed. Review it before discarding.');
     state.mention = null;
     render({ keepTyped: true });
@@ -4804,7 +5169,7 @@ const bind = () => {
     const status = document.querySelector('#comment-device-status');
     if (status)
       status.textContent = state.commentRecovery?.persistent
-        ? 'Draft saved on this device · cleared on sign-out'
+        ? 'Draft saved · syncs while connected · expires after 7 days'
         : 'Draft held in this tab · device storage unavailable';
     const discard = document.querySelector('#comment-discard');
     if (discard) discard.hidden = !state.commentRecovery;
@@ -4982,6 +5347,58 @@ const bind = () => {
       document.querySelector('[data-check-new]')?.focus(),
     );
   });
+  document.querySelector('#acceptance-review')?.addEventListener('click', async () => {
+    const issue = allStories().find((item) => item.id === state.openIssue);
+    if (!issue || state.acceptanceReview?.loading) return;
+    const review = { issueId: issue.id, loading: true, criteria: [], note: '' };
+    state.acceptanceReview = review;
+    render({ keepTyped: true });
+    try {
+      const draft = await apiRequest(
+        `/projects/${state.project.id}/stories/draft`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            idea: `${issue.title}. ${issue.description || ''} Propose testable acceptance criteria and important edge cases only.`,
+          }),
+        },
+        state.token,
+      );
+      if (state.acceptanceReview !== review || state.openIssue !== issue.id) return;
+      review.loading = false;
+      review.criteria = (draft.acceptance || []).filter(
+        (criterion) =>
+          !(issue.checklist || []).some(
+            (item) => item.text.trim().toLowerCase() === criterion.trim().toLowerCase(),
+          ),
+      );
+      review.note =
+        draft.generated_by === 'rules'
+          ? 'A model is needed to propose story-specific criteria.'
+          : `Proposed by ${draft.generated_by}; review product intent before adding.`;
+    } catch (error) {
+      if (state.acceptanceReview !== review) return;
+      review.loading = false;
+      review.note = error.message || 'Could not review acceptance quality.';
+    }
+    render({ keepTyped: true });
+  });
+  document.querySelector('#acceptance-cancel')?.addEventListener('click', () => {
+    state.acceptanceReview = null;
+    render({ keepTyped: true });
+  });
+  document.querySelector('#acceptance-add')?.addEventListener('click', async (event) => {
+    const review = state.acceptanceReview;
+    if (!review || review.issueId !== state.openIssue) return;
+    const selected = [...document.querySelectorAll('[data-acceptance-proposal]:checked')].map(
+      (box) => review.criteria[Number(box.dataset.acceptanceProposal)],
+    );
+    if (!selected.length) return notify('Select at least one criterion to add.');
+    event.currentTarget.disabled = true;
+    await saveChecklist((items) => [...items, ...selected.map((text) => ({ text }))]);
+    state.acceptanceReview = null;
+    render({ keepTyped: true });
+  });
   document.querySelector('#edit-description')?.addEventListener('click', () => {
     state.editingDescription = state.openIssue;
     render();
@@ -5074,7 +5491,10 @@ const bind = () => {
         render();
         return;
       }
-      await apiRequest(
+      const projectId = state.project.id;
+      const token = state.token;
+      const issueId = button.dataset.issue;
+      const saved = await apiRequest(
         `/projects/${state.project.id}/issues/${button.dataset.issue}`,
         // The version this drawer was opened with. If someone has saved since,
         // the server refuses rather than quietly burying their edit.
@@ -5087,9 +5507,28 @@ const bind = () => {
         },
         state.token,
       );
+      const reverse = Object.fromEntries(
+        Object.keys(changes).map((field) => [field, before[field]]),
+      );
       state.openIssue = null;
       commit();
-      notify('Story updated.');
+      notify('Story updated.', async () => {
+        try {
+          await apiRequest(
+            `/projects/${projectId}/issues/${issueId}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ ...reverse, expected_version: saved.version }),
+            },
+            token,
+          );
+          if (state.project?.id === projectId) commit();
+          notify('Story changes undone.');
+        } catch (error) {
+          notify(error.message || 'Could not undo those story changes.');
+          if (state.project?.id === projectId) commit();
+        }
+      });
     } catch (error) {
       notify(error.message || 'Could not save that story.');
       if (/changed this story/.test(error.message || '')) {
@@ -5895,6 +6334,7 @@ const applyProposal = async (turn, at) => {
       );
     }
     action.applied = true;
+    action.reviewing = false;
     notify('Applied.');
     commit();
   } catch (error) {

@@ -60,11 +60,11 @@ const accessible = async (page) => {
 test('the public story leads into a separate product sign-up', async ({ page }) => {
   await page.goto('/');
   await expect(
-    page.getByRole('heading', { name: 'The calm way to turn a backlog into a credible plan.' }),
+    page.getByRole('heading', { name: 'Know the work. Know who should own it.' }),
   ).toBeVisible();
-  await expect(page.getByText('A thoughtful plan in three moves.')).toBeVisible();
+  await expect(page.getByText('Watch a decision move from signal to action.')).toBeVisible();
   await accessible(page);
-  await page.getByRole('link', { name: 'Start your workspace' }).first().click();
+  await page.getByRole('link', { name: 'Start free' }).click();
   await expect(page).toHaveURL(/\/login\?mode=signup/);
   await expect(page.getByRole('heading', { name: 'Create your account.' })).toBeVisible();
 
@@ -78,6 +78,22 @@ test('the public story leads into a separate product sign-up', async ({ page }) 
       true,
     );
   }
+});
+
+test('unpublished desktop installers are shown honestly', async ({ page }) => {
+  await page.goto('/download');
+
+  const mac = page.locator('[data-download="macos"]');
+  const windows = page.locator('[data-download="windows"]');
+  await expect(mac).toHaveText('Coming soon');
+  await expect(windows).toHaveText('Coming soon');
+  await expect(mac).toHaveAttribute('aria-disabled', 'true');
+  await expect(windows).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByText('Signed installer has not been published yet')).toHaveCount(2);
+  await accessible(page);
+
+  await mac.click({ force: true });
+  await expect(page).toHaveURL(/\/download$/);
 });
 
 for (const colorScheme of ['light', 'dark']) {

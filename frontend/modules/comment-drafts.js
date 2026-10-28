@@ -1,5 +1,5 @@
 // Unsent discussions belong to one origin, account, workspace and story.
-// Pending sends are evidence, not retry receipts: the comment API is not idempotent.
+// Pending sends preserve the exact operation id, so a deliberate retry cannot duplicate a comment.
 import { uid } from './format.js';
 
 const PREFIX = 'arc_comment_draft_v1:';
@@ -92,6 +92,12 @@ const put = (key, draft) => {
     return { draft, persistent: false };
   }
 };
+export const mergeCommentDraft = (scope, draft) => {
+  const key = keyFor(scope);
+  if (!key || !valid(draft)) return null;
+  const current = read(key).draft;
+  return current && current.updatedAt >= draft.updatedAt ? read(key) : put(key, draft);
+};
 // Editing in this tab must never erase another tab's unconfirmed request.
 export const writeCommentDraft = (scope, text) => {
   const key = keyFor(scope);
@@ -113,9 +119,10 @@ export const beginCommentPost = (scope, revision) => {
   const key = keyFor(scope);
   const current = read(key).draft;
   if (!current?.text.trim() || current.revision !== revision) return null;
+  if (current.pending) return { draft: current, persistent: read(key).persistent };
   return put(key, {
     ...current,
-    pending: { id: uid('send'), text: current.text },
+    pending: { id: crypto.randomUUID(), text: current.text },
     revision: uid('comment'),
     updatedAt: Date.now(),
   });

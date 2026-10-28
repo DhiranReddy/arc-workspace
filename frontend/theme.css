@@ -6985,6 +6985,54 @@ input[type='checkbox'] {
   padding-top: 14px;
 }
 
+.confidence-calibration {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(0, 2fr);
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  padding: 14px 0;
+}
+
+.confidence-calibration h3,
+.confidence-calibration p {
+  margin: 0;
+}
+
+.confidence-calibration > div > p {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.confidence-bands {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.confidence-bands p {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 10px;
+}
+
+.confidence-bands b,
+.confidence-bands small {
+  display: block;
+}
+
+.confidence-bands b {
+  font-size: 0.83rem;
+}
+
+.confidence-bands small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
 .planning-calibration h3,
 .planning-calibration p {
   margin: 0;
@@ -7025,6 +7073,11 @@ input[type='checkbox'] {
   .planning-calibration {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .confidence-calibration,
+  .confidence-bands {
+    grid-template-columns: 1fr;
   }
 }
 .simulator-fields {

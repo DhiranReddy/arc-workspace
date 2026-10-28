@@ -89,7 +89,7 @@ test('a lost journal response never silently reposts on reload or on an unapprov
     'previous save wasn’t confirmed',
   );
   await page.locator('#journal-form [type="submit"]').click();
-  await expect(page.locator('#confirmation')).toContainText('avoid posting the same work twice');
+  await expect(page.locator('#confirmation')).toContainText('cannot record the same work twice');
   await page.locator('#confirmation-cancel').click();
   expect(writes).toBe(1);
   await page.locator('#journal-draft-status summary').click();

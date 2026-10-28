@@ -129,6 +129,7 @@ export const ensureCompany = () => {
 };
 
 const policyFields = [
+  'timesheet_enabled',
   'expense_enabled',
   'currencies',
   'expense_limits',
@@ -137,6 +138,7 @@ const policyFields = [
   'receipt_required',
   'allow_receipt_exception',
   'receipt_quota_mb',
+  'leave_requests_enabled',
   'leave_enabled',
   'annual_leave_days',
   'leave_accrual',
@@ -154,13 +156,14 @@ const policyEditor = (data) => {
     { currency: 'INR', category: 'other', amount: '' },
   ].slice(0, 35);
   return `<details class="card business-card" id="company-policies"><summary>Company policies</summary><p>Rules are off until you explicitly enable them. Limits apply per claim, in the claim’s currency; no conversion or tax calculation.</p><form id="company-policy-form" data-company-form="policy">
-    <h3>Expense rules</h3><label class="workspace-check"><input name="expense_enabled" type="checkbox" ${checked(value.expense_enabled)} />Enable expense policy enforcement</label>
+    <h3>Time entry</h3><label class="workspace-check"><input name="timesheet_enabled" type="checkbox" ${checked(value.timesheet_enabled)} />Enable weekly time entry and approval</label><p>Keep this off until reviewers, reporting expectations and retention are agreed.</p>
+    <h3>Expense rules</h3><label class="workspace-check"><input name="expense_enabled" type="checkbox" ${checked(value.expense_enabled)} />Enable expense claims and policy enforcement</label>
     <fieldset><legend>Allowed currencies</legend>${checks(Object.fromEntries(['INR', 'USD', 'EUR', 'GBP', 'AUD', 'CAD', 'SGD'].map((c) => [c, c])), 'currencies', value.currencies)}</fieldset>
     <h4>Category limits</h4><p>Leave an amount blank for no limit. Each category/currency combination can appear once.</p><div class="company-limits">${limits.map((limit, i) => `<div class="org-form-pair company-limit"><label>Currency<select name="limit-currency-${i}">${['INR', 'USD', 'EUR', 'GBP', 'AUD', 'CAD', 'SGD'].map((c) => `<option ${c === limit.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label>Category<select name="limit-category-${i}">${['travel', 'meals', 'equipment', 'software', 'other'].map((c) => `<option ${c === limit.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label>Maximum amount<input name="limit-amount-${i}" type="number" min="0.01" max="10000000" step="0.01" value="${html(limit.amount)}" /></label></div>`).join('')}</div>
     <label>Cost centres, one per line<textarea id="company-cost-centres" name="cost_centres" rows="3">${html((value.cost_centres || []).join('\n'))}</textarea></label>
     ${['cost_centre_required', 'receipt_required', 'allow_receipt_exception'].map((key) => `<label class="workspace-check"><input name="${key}" type="checkbox" ${checked(value[key])} />${{ cost_centre_required: 'Require a cost centre', receipt_required: 'Require a receipt', allow_receipt_exception: 'Allow documented receipt exceptions' }[key]}</label>`).join('')}
     ${field('Receipt storage quota (MB)', 'receipt_quota_mb', value.receipt_quota_mb, 'number', 'min="5" max="100000" required')}
-    <button type="button" class="button small" data-company-add-limit>Add another category limit</button><h3>Leave rules</h3><label class="workspace-check"><input name="leave_enabled" type="checkbox" ${checked(value.leave_enabled)} />Enable leave allowance checks</label>${field('Annual allowance (working days)', 'annual_leave_days', value.annual_leave_days, 'number', 'min="0" max="366" step="0.1" required')}
+    <button type="button" class="button small" data-company-add-limit>Add another category limit</button><h3>Leave rules</h3><label class="workspace-check"><input name="leave_requests_enabled" type="checkbox" ${checked(value.leave_requests_enabled)} />Enable employee leave requests and manager approval</label><label class="workspace-check"><input name="leave_enabled" type="checkbox" ${checked(value.leave_enabled)} />Enforce leave allowance and accrual checks</label>${field('Annual allowance (working days)', 'annual_leave_days', value.annual_leave_days, 'number', 'min="0" max="366" step="0.1" required')}
     <label>Accrual<select id="company-leave-accrual" name="leave_accrual"><option value="annual" ${value.leave_accrual === 'annual' ? 'selected' : ''}>Annual allowance</option><option value="monthly_completed" ${value.leave_accrual === 'monthly_completed' ? 'selected' : ''}>Completed months, one twelfth per month</option></select></label><p>Monday–Friday, excluding whole-organization holidays. Half days count as 0.5. No carryover, country-specific rules or automatic legal entitlement.</p>
     <h3>Review and retention</h3>${field('Mark approvals overdue after (days)', 'approval_overdue_days', value.approval_overdue_days, 'number', 'min="1" max="30" required')}<label class="workspace-check"><input name="timesheet_reminders" type="checkbox" ${checked(value.timesheet_reminders)} />Show reminders for the previous week’s missing timesheet</label><label class="workspace-check"><input name="retain_financial_on_deletion" type="checkbox" ${checked(value.retain_financial_on_deletion)} />Require administrator retention review before an account with financial records can be deleted</label><p>Email reminders still require the employee’s opt-in and configured delivery. Retention review is not a legal/compliance policy; agree your company rules first.</p>
     ${value.expected_version !== data.policy.version ? '<p role="status">Policy changed elsewhere. Saving will require you to refresh and review.</p>' : ''}${status('policy')}<div class="org-event-actions"><button class="button dark" type="submit">${pending('policy') ? 'Confirm earlier policy save' : 'Save company policies'}</button><button class="link-quiet" type="button" data-company-reset="policy">Use saved policy</button></div></form></details>`;
@@ -203,16 +206,18 @@ export const companyDashboard = () => {
 };
 
 const readinessPanel = (data) =>
-  `<details class="card business-card" id="company-readiness"><summary>Before a company pilot</summary><p>These are configuration checks, not security or compliance certification. Scanner health, external backups and SSO require operator verification.</p><ul><li>Restricted PostgreSQL runtime: ${data.readiness?.database_runtime_restricted ? 'configured' : 'needs setup'}</li><li>Company HTTPS address: ${data.readiness?.https_configured ? 'configured' : 'needs setup'}</li><li>Required receipt scanning: ${data.readiness?.receipt_scanning_configured ? 'configured; verify daemon health' : 'needs setup'}</li><li>Company SSO/provisioning: not integrated</li><li>Encrypted off-site backups, key retention and restore exercises: operator setup required</li></ul>${data.offboarded?.length ? `<h3>Former employees</h3>${data.offboarded.map((person) => `<p>${html(person.name)} · offboarded ${html(new Date(person.offboarded_at).toLocaleDateString())} · history retained</p>`).join('')}` : ''}</details>`;
+  `<details class="card business-card" id="company-readiness"><summary>Before a company pilot</summary><p>These are configuration checks, not security or compliance certification. Scanner health, external backups and SSO require operator verification.</p><h3>Workflow decisions</h3><ul><li>Weekly time entry: ${data.policy.timesheet_enabled ? 'enabled' : 'disabled'}</li><li>Expense claims: ${data.policy.expense_enabled ? 'enabled' : 'disabled'}</li><li>Employee leave requests: ${data.policy.leave_requests_enabled ? 'enabled' : 'disabled'}</li></ul><h3>Operator checks</h3><ul><li>Restricted PostgreSQL runtime: ${data.readiness?.database_runtime_restricted ? 'configured' : 'needs setup'}</li><li>Company HTTPS address: ${data.readiness?.https_configured ? 'configured' : 'needs setup'}</li><li>Required receipt scanning: ${data.readiness?.receipt_scanning_configured ? 'configured; verify daemon health' : 'needs setup'}</li><li>Company SSO/provisioning: not integrated</li><li>Encrypted off-site backups, key retention and restore exercises: operator setup required</li></ul>${data.offboarded?.length ? `<h3>Former employees</h3>${data.offboarded.map((person) => `<p>${html(person.name)} · offboarded ${html(new Date(person.offboarded_at).toLocaleDateString())} · history retained</p>`).join('')}` : ''}</details>`;
 
 const policyValue = (form, version) => ({
   expected_version: version,
   ...Object.fromEntries(
     [
+      'timesheet_enabled',
       'expense_enabled',
       'cost_centre_required',
       'receipt_required',
       'allow_receipt_exception',
+      'leave_requests_enabled',
       'leave_enabled',
       'timesheet_reminders',
       'retain_financial_on_deletion',

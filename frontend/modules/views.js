@@ -43,9 +43,9 @@ export const journalDraftNotice = () => {
   const status = state.journalSaving
     ? 'Saving your entry… Keep this page open until it’s confirmed.'
     : recovery?.pending
-      ? 'The previous save wasn’t confirmed. Check your journal before posting again.'
+      ? 'The previous save wasn’t confirmed. Review it or safely retry the same operation.'
       : recovery?.persistent
-        ? `${recovery.restored ? 'Draft recovered.' : 'Draft saved on this device.'} Not posted. Cleared on sign-out; expires after 7 days.`
+        ? `${recovery.restored ? 'Draft recovered.' : 'Draft saved.'} Not posted. Syncs while connected; expires after 7 days.`
         : 'Draft is only held in this tab. Device storage is unavailable; a reload may lose it.';
   return `<div class="draft-note${recovery?.pending ? ' uncertain' : ''}"><p role="status">${html(status)}</p>${
     recovery?.pending
@@ -223,6 +223,11 @@ const ASK_STARTERS = [
   'Draft my standup.',
   'Who is over capacity?',
 ];
+const STAKEHOLDER_STARTERS = [
+  'What could delay the release?',
+  'What should leadership know this week?',
+  'Which epic needs attention, and why?',
+];
 
 const ASK_STARTERS_BY_VIEW = {
   work: [
@@ -279,14 +284,20 @@ export const assistantPanel = () => {
         )
         .join('');
       const actions = (turn.actions || [])
-        .map(
-          (action, at) =>
-            `<div class="ask-action"><span>${html(action.summary)}</span>${
-              action.applied
-                ? '<b class="ask-applied">Applied</b>'
-                : `<button type="button" class="button" data-apply="${index}:${at}">Apply</button>`
-            }</div>`,
-        )
+        .map((action, at) => {
+          const reference = `${index}:${at}`;
+          const details =
+            action.kind === 'reassign'
+              ? `<dl><div><dt>Change</dt><dd>Story owner</dd></div><div><dt>Result</dt><dd>${html(action.summary)}</dd></div></dl>`
+              : `<dl><div><dt>Create</dt><dd>${html(action.title || 'Untitled story')}</dd></div><div><dt>Estimate</dt><dd>${Number(action.story_points || 0) || 'Not estimated'}${action.story_points ? ' points' : ''}</dd></div>${action.description ? `<div><dt>Description</dt><dd>${html(action.description)}</dd></div>` : ''}</dl>`;
+          return `<div class="ask-action${action.reviewing ? ' reviewing' : ''}"><div class="ask-action-summary"><span class="ask-action-kind">${action.kind === 'reassign' ? 'Assignment proposal' : 'Story proposal'}</span><b>${html(action.summary)}</b></div>${
+            action.applied
+              ? '<b class="ask-applied">Applied</b>'
+              : action.reviewing
+                ? `<div class="ask-action-review"><p><b>Review before applying</b><span>Arc will make only the change shown below.</span></p>${details}<small>Human approval required · this action has not been applied</small><div><button type="button" class="button" data-cancel-proposal="${reference}">Cancel</button><button type="button" class="button dark" data-confirm-proposal="${reference}">Confirm &amp; apply</button></div></div>`
+                : `<button type="button" class="button" data-review-proposal="${reference}">Review change</button>`
+          }</div>`;
+        })
         .join('');
       if (turn.streaming && !turn.content)
         return '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>';
@@ -301,17 +312,19 @@ export const assistantPanel = () => {
       </div>`;
     })
     .join('');
-  const empty = `<div class="ask-empty"><span class="ask-orbit">${spark(18)}</span><h2>What do you want to know?</h2><p>Arc reads this workspace before it answers. Ask about capacity, risk, progress, or your next standup.</p><div class="ask-starters">${askStarters()
+  const empty = `<div class="ask-empty"><span class="ask-orbit">${spark(18)}</span><h2>Ask, plan or prepare a change.</h2><p>Arc reads this workspace before it answers. Ask about capacity and risk—or describe a story or assignment you want prepared for review.</p><div class="ask-starters">${askStarters()
     .map(
       (question) =>
         `<button type="button" class="ask-starter" data-ask="${html(question)}">${html(question)}</button>`,
     )
-    .join('')}</div></div>`;
+    .join(
+      '',
+    )}</div><div class="stakeholder-ask"><span>FOR STAKEHOLDER QUESTIONS</span>${STAKEHOLDER_STARTERS.map((question) => `<button type="button" class="ask-starter" data-ask="${html(question)}">${html(question)}</button>`).join('')}<small>Answers use delivery facts, forecasts, decisions and cited work—not invented business impact.</small></div></div>`;
   return `<aside class="assistant" id="assistant" aria-label="Ask AI">
     <div class="assistant-head"><div><strong>${spark(15)}Ask Arc</strong><small>Workspace assistant</small></div><span class="assistant-head-actions">${state.askThread.length ? `<button type="button" class="assistant-new" id="ask-new" ${state.asking ? 'disabled' : ''}>New chat</button>` : ''}<button type="button" class="drawer-close" id="ask-close" aria-label="Close">✕</button></span></div>
     <div class="ask-thread" id="ask-thread">${turns || empty}</div>
     <form class="ask-form" id="ask-form">
-      <textarea id="ask-text" rows="2" placeholder="Ask about this workspace…" aria-label="Your question">${html(state.askDraft)}</textarea>
+      <textarea id="ask-text" rows="2" placeholder="Ask a question or describe a change…" aria-label="Your question or requested change">${html(state.askDraft)}</textarea>
       <button class="button dark" type="submit"${state.asking ? ' disabled' : ''}>Ask</button>
     </form>
   </aside>`;
@@ -363,7 +376,7 @@ const reviewRecovery = () => {
       ) && !(record.kind === 'split' && state.split?.issueId === record.entityId),
   );
   if (!records.length) return '';
-  return `<section class="review-recovery" aria-label="Saved reviews"><div class="review-recovery-head"><i class="tile soft">${icon('rule', 20)}</i><div><h2>Pick up your reviews</h2><p>Nothing applies automatically. Drafts are cleared on sign-out.</p></div><span class="tag">${records.length}</span></div><ul>${records.map(({ record, persistent }) => `<li><div><b>${html(record.title || 'Untitled review')}</b><small>${record.kind === 'split' ? 'Story split' : 'Incoming report'} · ${record.request ? 'Needs confirmation' : 'Not applied'}${persistent ? '' : ' · This tab only'}</small></div><button type="button" class="button small" data-resume-review="${html(record.entityId)}" data-review-kind="${record.kind}">${record.request ? 'Check saved result' : 'Continue review'}</button><button type="button" class="icon-button" data-discard-review="${html(record.entityId)}" data-review-kind="${record.kind}" aria-label="Discard review for ${html(record.title)}">${icon('close', 18)}</button></li>`).join('')}</ul></section>`;
+  return `<section class="review-recovery" aria-label="Saved reviews"><div class="review-recovery-head"><i class="tile soft">${icon('rule', 20)}</i><div><h2>Pick up your reviews</h2><p>Nothing applies automatically. Signed-in drafts sync when connected.</p></div><span class="tag">${records.length}</span></div><ul>${records.map(({ record, persistent }) => `<li><div><b>${html(record.title || 'Untitled review')}</b><small>${record.kind === 'split' ? 'Story split' : 'Incoming report'} · ${record.request ? 'Needs confirmation' : 'Not applied'}${persistent ? '' : ' · This tab only'}</small></div><button type="button" class="button small" data-resume-review="${html(record.entityId)}" data-review-kind="${record.kind}">${record.request ? 'Check saved result' : 'Continue review'}</button><button type="button" class="icon-button" data-discard-review="${html(record.entityId)}" data-review-kind="${record.kind}" aria-label="Discard review for ${html(record.title)}">${icon('close', 18)}</button></li>`).join('')}</ul></section>`;
 };
 const verifyBanner = () =>
   syncBanner() +
@@ -903,6 +916,101 @@ const personalFocusCard = () => {
   return `<section class="card personal-focus"><div class="card-head"><div><h2>My work today</h2><p>Your active story, next step, and anything needing attention</p></div><span class="tag mint">${mine.length} open</span></div><div class="focus-stories">${row(active, 'In progress')}${row(next, 'Up next')}${!active && !next ? '<p class="focus-clear">Nothing assigned right now. Check the backlog or ask your lead what is next.</p>' : ''}</div><div class="focus-signals"><button type="button" data-view="work"><b>${blocked.length}</b><span>blocked</span></button><button type="button" data-view="memory" data-memory-tab="journal"><b>${missing.length}</b><span>journal gaps</span></button><button type="button" data-view="work"><b>${mine.reduce((sum, issue) => sum + Number(issue.points || 0), 0)}</b><span>points open</span></button></div></section>`;
 };
 
+/** The lead's daily control centre: verified signals turned into reviewable next moves. */
+const sprintCommander = () => {
+  if (!isLead() || activeSprint().closed_at) return '';
+  const signals = state.narrative?.signals || state.summary?.signals || [];
+  const actionFor = (signal) => {
+    if (['overloaded', 'over_assigned', 'overcommitted', 'behind_pace'].includes(signal.code))
+      return ['Rebalance the plan', 'data-rebalance'];
+    if (['unassigned_work', 'under_scoped'].includes(signal.code))
+      return ['Review sprint plan', 'data-view="plan"'];
+    if (['blocked_work', 'at_risk'].includes(signal.code))
+      return ['Open the board', 'data-view="work"'];
+    if (signal.code === 'no_logged_work') return ['Open standup', 'data-view="standup"'];
+    return ['Inspect analytics', 'data-view="analytics"'];
+  };
+  const priorities = signals.filter((signal) => signal.level !== 'good').slice(0, 4);
+  const cards = priorities.length
+    ? priorities
+        .map((signal, index) => {
+          const [label, action] = actionFor(signal);
+          return `<article class="commander-action ${html(signal.level)}"><span class="commander-rank">${String(index + 1).padStart(2, '0')}</span><div><p>${signal.level === 'risk' ? 'Act today' : 'Review next'}</p><h3>${html(signal.message)}</h3><small>Verified from sprint state · no change is automatic</small></div><button type="button" class="button small" ${action}>${html(label)}</button></article>`;
+        })
+        .join('')
+    : `<div class="commander-clear">${icon('verified', 25)}<div><b>No intervention recommended.</b><p>The sprint has no current risk or watch signals. Arc will keep checking the verified facts.</p></div></div>`;
+  return `<section class="sprint-commander"><div class="commander-head"><div><p class="eyebrow">${spark(13)}AI SPRINT COMMANDER</p><h2>Today’s decisions, in order.</h2><p>${html(state.narrative?.narrative || 'Arc turns delivery signals into a focused review queue. Every action stays under human control.')}</p></div><span class="tag mint">${state.narrative?.generated_by && state.narrative.generated_by !== 'rules' ? html(state.narrative.generated_by) : 'Verified rules'}</span></div><div class="commander-actions">${cards}</div><footer><span>${priorities.length} ${priorities.length === 1 ? 'decision' : 'decisions'} surfaced</span><button type="button" class="link" data-view="analytics">See every signal and source →</button></footer></section>`;
+};
+
+/** Explainable early warnings from saved work, dependencies and the delivery replay. */
+const predictiveRiskPanel = () => {
+  const sprint = activeSprint();
+  const chance = state.summary?.finish_chance;
+  const sprintIssues = state.issues.filter(
+    (issue) => issue.sprintId === sprint.id && issue.status !== 'done' && !issue.splitInto?.length,
+  );
+  const warnings = [];
+  for (const issue of sprintIssues) {
+    const blockers = (issue.blockedBy || []).filter(
+      (id) => state.issues.find((candidate) => candidate.id === id)?.status !== 'done',
+    );
+    let level = '';
+    let reason = '';
+    let evidence = '';
+    if (blockers.length) {
+      level = 'risk';
+      reason = `${blockers.length} unfinished ${blockers.length === 1 ? 'dependency is' : 'dependencies are'} holding this work.`;
+      evidence = 'Dependency graph';
+    } else if (issue.risk) {
+      level = 'risk';
+      reason = issue.risk;
+      evidence = 'Elapsed work vs similar completed stories';
+    } else if (!issue.assignee && Number(issue.points || 0) >= 3) {
+      level = 'watch';
+      reason = `${issue.points} points remain without an owner.`;
+      evidence = 'Sprint scope and ownership';
+    } else if (issue.deliveryRiskReason) {
+      level = 'watch';
+      reason = `Recorded delivery risk: ${String(issue.deliveryRiskReason).replaceAll('_', ' ')}.`;
+      evidence = 'Team risk record';
+    }
+    if (level) warnings.push({ issue, level, reason, evidence });
+  }
+  warnings.sort((a, b) => Number(b.level === 'risk') - Number(a.level === 'risk'));
+  const forecastRisk =
+    chance?.probability != null && chance.probability < 70
+      ? `<article class="prediction ${chance.probability < 45 ? 'risk' : 'watch'}"><span class="prediction-score"><b>${chance.probability}%</b><small>on time</small></span><div><p>${chance.probability < 45 ? 'SPRINT RISK' : 'EARLY WARNING'}</p><h3>${chance.remaining_points} points across ${chance.days_left} working days.</h3><small>Based on 2,000 replays of ${chance.days_sampled} actual delivery days.</small></div><button type="button" class="button small" data-rebalance>Test an intervention</button></article>`
+      : '';
+  const storyWarnings = warnings
+    .slice(0, 4)
+    .map(
+      ({ issue, level, reason, evidence }) =>
+        `<article class="prediction ${level}"><span class="prediction-score">${icon(level === 'risk' ? 'warning' : 'schedule', 20)}</span><div><p>${level === 'risk' ? 'LIKELY TO SLIP' : 'WATCH EARLY'}</p><h3>${html(issue.title)}</h3><span>${html(reason)}</span><small>Evidence: ${html(evidence)}</small></div><button type="button" class="button small" data-open-issue="${issue.id}">Review story</button></article>`,
+    )
+    .join('');
+  const body =
+    forecastRisk || storyWarnings
+      ? `${forecastRisk}${storyWarnings}`
+      : `<div class="prediction-clear">${icon('verified', 24)}<div><b>No early delivery warning.</b><p>The current replay, ownership and dependency facts do not surface an intervention.</p></div></div>`;
+  const rescueTarget =
+    warnings[0]?.issue || sprintIssues.slice().sort((a, b) => b.points - a.points)[0];
+  const scopeTarget = sprintIssues
+    .filter((issue) => issue.status === 'todo')
+    .sort((a, b) => {
+      const rank = { low: 0, medium: 1, high: 2 };
+      return (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1) || b.points - a.points;
+    })[0];
+  const rescuePlans =
+    forecastRisk || storyWarnings
+      ? `<section class="rescue-plans"><div class="rescue-head"><div><p>${spark(12)}AI SPRINT RESCUE</p><h3>Three recovery paths. You choose the trade-off.</h3></div><span>Prepared only · nothing applied</span></div><div class="rescue-grid">
+          <article><header><em>01</em><span class="tag mint">Keep scope</span></header><h4>Rebalance ownership</h4><p>Re-run verified owner matching with current capacity, leave and related-work evidence.</p><dl><div><dt>Best for</dt><dd>Overload and ownership gaps</dd></div><div><dt>Projected impact</dt><dd>Redistributes load; commitment unchanged</dd></div></dl><button type="button" class="button" data-rebalance>Preview rebalance</button></article>
+          <article><header><em>02</em><span class="tag">Protect goal</span></header><h4>Reduce lower-priority scope</h4><p>${scopeTarget ? `Review “${html(scopeTarget.title)}” before moving ${scopeTarget.points || 0} points out of the sprint.` : 'Review the lowest-priority unfinished work before changing commitment.'}</p><dl><div><dt>Best for</dt><dd>Too much work for days remaining</dd></div><div><dt>Projected impact</dt><dd>${scopeTarget ? `${scopeTarget.points || 0} fewer committed points` : 'Depends on the story selected'}</dd></div></dl><button type="button" class="button" ${scopeTarget ? `data-open-issue="${scopeTarget.id}"` : 'data-view="plan"'}>Review scope</button></article>
+          <article><header><em>03</em><span class="tag">Keep intent</span></header><h4>Split the riskiest story</h4><p>${rescueTarget ? `Break “${html(rescueTarget.title)}” into independently reviewable outcomes.` : 'Choose a large story and separate its smallest valuable outcome.'}</p><dl><div><dt>Best for</dt><dd>Large or blocked stories</dd></div><div><dt>Projected impact</dt><dd>Creates smaller delivery checkpoints</dd></div></dl><button type="button" class="button" ${rescueTarget ? `data-open-issue="${rescueTarget.id}"` : 'data-view="work"'}>Review split</button></article>
+        </div><footer>These are decision previews, not promises. Rebalance, scope and split changes each require their own explicit review.</footer></section>`
+      : '';
+  return `<section class="card predictive-risk"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('show_chart', 20)}</i><div><h2>Predictive risk radar</h2><p>What may slip, why, and where to intervene</p></div></div><span class="tag mint">Explainable forecast</span></div><div class="prediction-list">${body}</div>${rescuePlans}<footer>Predictions use delivery history and saved project facts—not sentiment or employee surveillance.</footer></section>`;
+};
+
 /** A rules-based focus brief: real work, not invented AI productivity scores. */
 const sprintFocus = (sprint) => {
   const stories = state.issues.filter(
@@ -975,7 +1083,7 @@ export const overview = () => {
       : sprintRange(sprint),
     action,
     { tag: running ? 'Active run' : '' },
-  )}${organizationFeed()}${updatePanel()}${digestPanel()}${onboarding()}${sprintFocus(sprint)}${statCards(sprint)}<div class="dash-grid">
+  )}${organizationFeed()}${updatePanel()}${digestPanel()}${onboarding()}${sprintFocus(sprint)}${sprintCommander()}${statCards(sprint)}<div class="dash-grid">
     <div class="stack">
       <section class="card days-card"><div class="card-head"><div><h2>Sprint velocity &amp; daily burn</h2><p>Points finished each day against the pace needed</p></div><p class="legend"><span><i class="done"></i>Burned (${sprintPoints('done')} pts)</span><span><i class="todo"></i>Remaining (${sprintPoints('todo') + sprintPoints('in_progress')} pts)</span></p></div>${sprintDays(sprint)}</section>
       ${epicCard()}
@@ -1001,6 +1109,51 @@ const velocityChart = (rows) => {
         `<div class="pair${index === rows.length - 1 ? ' latest' : ''}"><span class="pair-figure">${row.delivered} / ${row.committed}</span><div class="pair-bars"><i class="committed" style="height:${Math.max(6, (row.committed / ceiling) * 100)}%" title="${html(row.name)}: ${row.committed} committed"></i><i class="delivered" style="height:${Math.max(6, (row.delivered / ceiling) * 100)}%" title="${html(row.name)}: ${row.delivered} delivered"></i></div><b>${html(row.name)}</b><small>${row.committed ? `${Math.round((row.delivered / row.committed) * 100)}%` : '—'}</small></div>`,
     )
     .join('')}</div>`;
+};
+
+/** A release evidence review. It can block or request evidence, never authorize deployment. */
+const releaseReadiness = () => {
+  const sprint = activeSprint();
+  const chance = state.summary?.finish_chance;
+  const active = state.issues.filter(
+    (issue) => issue.sprintId === sprint.id && !issue.splitInto?.length,
+  );
+  const unresolved = active.filter((issue) =>
+    (issue.blockedBy || []).some(
+      (id) => allStories().find((candidate) => candidate.id === id)?.status !== 'done',
+    ),
+  );
+  const risky = active.filter((issue) => issue.risk || issue.deliveryRiskReason);
+  const openEpics = state.epics.filter(
+    (epic) => Number(epic.done_stories || 0) < Number(epic.stories || 0),
+  );
+  const releaseDecisions = state.memories.filter(
+    (memory) =>
+      memory.kind === 'decision' &&
+      /\b(release|deploy|production|launch|rollback)\b/i.test(memory.summary),
+  );
+  const pullRequests = active.flatMap((issue) => issue.pullRequests || []);
+  const merged = pullRequests.filter((pr) => pr.state === 'merged').length;
+  const connected = [
+    state.integrations?.github_connected && 'GitHub',
+    state.integrations?.sentry_connected && 'Sentry',
+  ].filter(Boolean);
+  const hardBlocks = unresolved.length + risky.length;
+  const status = hardBlocks
+    ? ['Blockers found', 'risk']
+    : chance?.probability != null && chance.probability < 70
+      ? ['Review required', 'watch']
+      : ['Evidence review', 'mint'];
+  const check = (tone, title, detail, action = '') =>
+    `<li class="${tone}">${icon(tone === 'pass' ? 'check_circle' : tone === 'block' ? 'warning' : 'info', 18)}<div><b>${html(title)}</b><span>${html(detail)}</span></div>${action}</li>`;
+  return `<section class="card release-readiness"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('rocket_launch', 20)}</i><div><h2>Release-readiness review</h2><p>Delivery evidence for a human go/no-go decision</p></div></div><span class="tag ${status[1]}">${status[0]}</span></div><ul class="release-checks">
+    ${check(chance?.probability == null ? 'review' : chance.probability >= 70 ? 'pass' : 'block', 'Delivery forecast', chance?.probability == null ? 'Not enough delivery history for an on-time probability.' : `${chance.probability}% on-time chance · ${chance.remaining_points} points across ${chance.days_left} working days`, '<button type="button" class="link" data-view="analytics">Inspect forecast</button>')}
+    ${check(unresolved.length ? 'block' : 'pass', 'Dependencies', unresolved.length ? `${unresolved.length} ${unresolved.length === 1 ? 'story has' : 'stories have'} unfinished dependencies.` : 'No unfinished dependency blocks active sprint work.', '<button type="button" class="link" data-view="work">Open board</button>')}
+    ${check(risky.length ? 'block' : 'pass', 'Recorded delivery risk', risky.length ? `${risky.length} active ${risky.length === 1 ? 'story needs' : 'stories need'} explicit review.` : 'No active story carries a recorded or running-long risk.', '<button type="button" class="link" data-view="work">Review risks</button>')}
+    ${check(openEpics.length ? 'review' : 'pass', 'Epic completion', openEpics.length ? `${openEpics.length} ${openEpics.length === 1 ? 'epic is' : 'epics are'} still open; confirm whether release scope is smaller.` : state.epics.length ? 'Every tracked epic is complete.' : 'No epic release scope has been recorded.', '<button type="button" class="link" data-view="backlog">Review epics</button>')}
+    ${check(releaseDecisions.length ? 'pass' : 'review', 'Approved release decisions', releaseDecisions.length ? `${releaseDecisions.length} release-related ${releaseDecisions.length === 1 ? 'decision is' : 'decisions are'} available for the reviewer.` : 'No approved release, rollback or production decision is recorded.', '<button type="button" class="link" data-view="memory">Open decisions</button>')}
+    ${check(merged || connected.length ? 'pass' : 'review', 'Operational evidence', `${merged} merged pull ${merged === 1 ? 'request' : 'requests'} visible · ${connected.length ? `${connected.join(' and ')} connected` : 'GitHub and Sentry evidence not connected'}`, '<button type="button" class="link" data-view="settings">Check integrations</button>')}
+  </ul><footer><b>Arc cannot approve or execute a release.</b> This review identifies evidence and blockers; an authorized human owns the final go/no-go decision and deployment controls.</footer></section>`;
 };
 
 export const analytics = () => {
@@ -1061,6 +1214,7 @@ export const analytics = () => {
   const share = total ? Math.round((done / total) * 100) : 0;
   const ceiling = Math.max(1, ...rows.map((row) => Math.max(row.committed, row.delivered)));
   const narrative = state.narrative;
+  const completionGaps = state.completionGaps || [];
   const SIGNAL_ICON = { risk: 'warning', watch: 'error', good: 'verified_user', info: 'info' };
 
   return `${head(
@@ -1097,6 +1251,16 @@ export const analytics = () => {
         note: `${icon('verified', 16)}of what was committed`,
       }),
     ].join('')}</div>
+    ${
+      completionGaps.length
+        ? `<section class="card"><div class="card-head"><div><h2>Repair legacy burndown dates</h2><p>Review when these finished stories completed. The sprint end is suggested, never applied automatically.</p></div><span class="tag">${completionGaps.length} missing</span></div><div class="workspace-list">${completionGaps
+            .map(
+              (gap) =>
+                `<div class="workspace-row"><div><b>${html(state.project?.key || 'ARC')}-${gap.number} · ${html(gap.title)}</b><small>${html(gap.sprint_name)} · ${html(shortDate(gap.start_date))}–${html(shortDate(gap.end_date))}</small></div><label>Completed <input type="date" data-completion-date="${gap.issue_id}" min="${gap.start_date}" max="${gap.end_date}" value="${gap.suggested_on}" /></label><button type="button" class="button small" data-completion-repair="${gap.issue_id}">Apply date</button></div>`,
+            )
+            .join('')}</div></section>`
+        : ''
+    }
     <div class="split-grid">
       <div class="stack">
         <section class="card burndown-panel"><div class="card-head"><div><h2>Burndown &amp; Monte Carlo cone</h2><p>Points outstanding over ${(state.summary?.burndown || []).length} working days, and where the replays finish</p></div><p class="legend"><span><i class="line ideal"></i>Ideal line</span><span><i class="done"></i>Actual burn</span>${chance?.likely_by ? '<span class="cone-key"><i class="moving"></i>P50–P85 Monte Carlo</span>' : ''}</p></div>${burndownChart()}</section>
@@ -1130,6 +1294,8 @@ export const analytics = () => {
         </section>
       </div>
       <div class="stack">
+        ${releaseReadiness()}
+        ${predictiveRiskPanel()}
         <section class="card"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('psychology', 20)}</i><h2>AI risk signals</h2></div><span class="tag mint">${narrative?.generated_by && narrative.generated_by !== 'rules' ? html(narrative.generated_by) : 'From your data'}</span></div>
           ${
             narrative?.signals?.length
@@ -1201,6 +1367,29 @@ export const sprints = () => {
     sprint.start
       ? `${shortDate(sprint.start)} – ${shortDate(sprint.end)}, ${sprint.end.slice(0, 4)}`
       : '';
+  const ledger = state.sprintLedger;
+  const ledgerSprint = state.sprints.find((sprint) => sprint.id === ledger?.sprintId);
+  const ledgerPanel = ledger
+    ? `<section class="card sprint-ledger-detail"><div class="card-head"><div><h2>${html(ledgerSprint?.name || 'Sprint')} story ledger</h2><p>Read-only record of delivered stories and retained split history. Carried work appears in its destination sprint or the backlog.</p></div><button type="button" class="icon-button" id="close-sprint-ledger" aria-label="Close story ledger">${icon('close', 20)}</button></div>${
+        ledger.loading
+          ? '<div class="chart-empty">Loading the story ledger…</div>'
+          : ledger.error
+            ? `<div class="chart-empty">${html(ledger.error)}</div>`
+            : ledger.issues?.length
+              ? `<ul class="review-record">${ledger.issues
+                  .map((issue) => {
+                    const owner = state.members.find((member) => member.id === issue.assignee);
+                    return `<li><button type="button" class="link" data-open-story="${issue.id}">${html(state.project?.key || 'ARC')}-${issue.number} · ${html(issue.title)}</button><small>${issue.points} pts · ${html(issue.status === 'done' ? 'Delivered' : 'Retained history')}${issue.completedOn ? ` ${html(shortDate(issue.completedOn))}` : ''}${owner ? ` · ${html(owner.name)}` : ''}</small></li>`;
+                  })
+                  .join('')}</ul>`
+              : '<div class="chart-empty">No stories were recorded in this sprint.</div>'
+      }</section>`
+    : '';
+  const review = state.sprintReview;
+  const reviewSprint = state.sprints.find((sprint) => sprint.id === review?.sprintId);
+  const reviewPanel = review
+    ? `<section class="card sprint-review-story"><div class="card-head"><div><p class="eyebrow">${spark(12)}SPRINT REVIEW STORY</p><h2>${html(reviewSprint?.name || 'Sprint')} demo narrative</h2><p>Editable talking points grounded in delivered stories</p></div><button type="button" class="icon-button" id="sprint-review-close" aria-label="Close">${icon('close', 18)}</button></div>${review.loading ? '<div class="chart-empty">Preparing verified outcomes…</div>' : `<label>Talking points<textarea id="sprint-review-draft" rows="9" maxlength="6000">${html(review.draft)}</textarea></label><div class="review-evidence"><b>Linked delivery evidence</b>${review.stories.length ? review.stories.map((story) => `<button type="button" data-open-story="${story.id}">${html(state.project?.key || 'ARC')}-${story.number} · ${html(story.title)}</button>`).join('') : '<span>No delivered stories were recorded.</span>'}</div><div class="brief-actions"><button type="button" class="button" id="sprint-review-copy">${icon('content_copy', 16)}Copy talking points</button></div><footer>Arc summarizes verified delivery records. Edit impact claims yourself; nothing is sent, published or presented automatically.</footer>`}</section>`
+    : '';
 
   const row = (sprint) => {
     const totals = historyFor(sprint.id);
@@ -1222,6 +1411,8 @@ export const sprints = () => {
         ${open ? `<span>${icon('pending', 16)}${open} open ${open === 1 ? 'story' : 'stories'}</span>` : ''}
       </div>
       <div class="sprint-card-actions">
+        ${isClosed ? `<button class="button" data-sprint-ledger="${sprint.id}">${icon('inventory_2', 16)}View story ledger</button>` : ''}
+        <button class="button" data-sprint-review="${sprint.id}">${icon('fact_check', 16)}Review story</button>
         <button class="button${isClosed ? ' dark' : ' ai-outline'}" data-retro="${sprint.id}">${spark(13)}${isClosed ? 'Retrospective' : 'Draft retrospective'}</button>
         ${
           isClosed
@@ -1281,6 +1472,8 @@ export const sprints = () => {
         ${inYear.length ? `<div class="sprint-grid">${inYear.map(row).join('')}</div>` : `<div class="chart-empty">No sprints ran in ${state.year}.</div>`}
       </div>
       <div class="stack">
+        ${reviewPanel}
+        ${ledgerPanel}
         ${retroPanel() || `<section class="card"><div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>Retrospectives</h2></div></div><p class="muted-note">Open a sprint’s retrospective to see what went well, what to improve and what to do next, drafted from its data. What you tick is kept in work memory.</p></section>`}
         ${curve}
       </div>
@@ -1794,6 +1987,84 @@ export const team = () => {
     ${missingProfiles.length ? `<p class="owner-gap"><b>Missing profiles:</b> ${missingProfiles.map((member) => html(member.name)).join(', ')}. Add skills before relying on automated owner matching.</p>` : ''}
     ${skillRows || '<p class="chart-empty">No skills recorded yet. Add each teammate’s skills from their profile below.</p>'}
   </section>`;
+  const growthPaths = [...skillMap.values()]
+    .filter((entry) => entry.owners.length === 1)
+    .map((entry) => {
+      const owner = entry.owners[0].member;
+      const candidate = state.members
+        .filter((member) => member.id !== owner.id)
+        .map((member) => {
+          const related = completed.filter(
+            (issue) =>
+              issue.assignee === member.id &&
+              `${issue.title} ${issue.description || ''} ${(issue.labels || []).join(' ')}`
+                .toLowerCase()
+                .includes(entry.skill.toLowerCase()),
+          );
+          const load = memberStats(member).utilization;
+          return { member, related, load };
+        })
+        .filter((candidate) => candidate.related.length && candidate.load < 100)
+        .sort((a, b) => b.related.length - a.related.length || a.load - b.load)[0];
+      return { skill: entry.skill, owner, candidate };
+    })
+    .slice(0, 6);
+  const growthPanel = `<section class="card skill-growth">
+    <div class="card-head"><div><h2>Skill-growth planning</h2><p>Reduce single-owner risk with evidence-backed pairing</p></div><span class="tag ${growthPaths.length ? 'watch' : 'mint'}">${growthPaths.length} ${growthPaths.length === 1 ? 'skill path' : 'skill paths'}</span></div>
+    ${
+      growthPaths.length
+        ? `<div class="growth-paths">${growthPaths
+            .map(
+              ({ skill, owner, candidate }) =>
+                `<article><header><span class="tag">${html(skill)}</span><small>Single-owner knowledge</small></header><div class="growth-owner"><span>${face(owner)}<b>${html(owner.name)}</b><small>Current recorded owner</small></span><i>→</i>${candidate ? `<span>${face(candidate.member)}<b>${html(candidate.member.name)}</b><small>Pairing candidate · ${candidate.related.length} related completed ${candidate.related.length === 1 ? 'story' : 'stories'} · ${candidate.load}% load</small></span>` : '<span class="growth-unknown"><b>No grounded candidate yet</b><small>Arc will not choose someone without related-work evidence and capacity.</small></span>'}</div><p>${candidate ? `Pair ${html(candidate.member.name)} with ${html(owner.name)} on the next ${html(skill)} story; keep the experienced owner accountable while the second owner gains visible delivery evidence.` : `Record adjacent skills or complete a paired ${html(skill)} story before relying on automated succession.`}</p></article>`,
+            )
+            .join('')}</div>`
+        : '<div class="prediction-clear">' +
+          icon('verified', 22) +
+          '<div><b>No single-owner skill risk detected.</b><p>Every recorded skill currently has more than one owner.</p></div></div>'
+    }
+    <footer>Growth suggestions use declared skills, visible completed work and current capacity. They are development opportunities—not performance rankings or automatic assignments.</footer>
+  </section>`;
+  const sustainabilityHistory = state.history?.sustainability || [];
+  const sustainabilityRows = state.members.map((member) => {
+    const past = sustainabilityHistory.filter((row) => row.member_id === member.id);
+    const repeatedOverload = past.filter((row) => row.utilization_percent > 100).length;
+    const mine = state.issues.filter(
+      (issue) => issue.assignee === member.id && issue.status !== 'done',
+    );
+    const workstreams = new Set(
+      mine.map((issue) => (issue.labels?.[0] || issue.type || 'story').toLowerCase()),
+    ).size;
+    const maintenance = mine
+      .filter((issue) => ['bug', 'task'].includes(issue.type))
+      .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+    const points = mine.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
+    const maintenanceShare = points ? Math.round((maintenance / points) * 100) : 0;
+    const signals = [];
+    if (repeatedOverload >= 2) signals.push(`${repeatedOverload} sprints above recorded capacity`);
+    if (mine.length >= 5 && workstreams >= 4)
+      signals.push(`${workstreams} workstreams across ${mine.length} open stories`);
+    if (maintenance >= 5 && maintenanceShare >= 60)
+      signals.push(`${maintenanceShare}% of open points are bugs or maintenance`);
+    return { member, repeatedOverload, workstreams, maintenanceShare, signals };
+  });
+  const pressured = sustainabilityRows.filter((row) => row.signals.length);
+  const sustainabilityPanel = `<section class="card sustainability">
+    <div class="card-head"><div><h2>Workload sustainability</h2><p>Repeated pressure and allocation shape—not an employee score</p></div><span class="tag ${pressured.length ? 'watch' : 'mint'}">${pressured.length ? `${pressured.length} allocation ${pressured.length === 1 ? 'review' : 'reviews'}` : 'No pattern flagged'}</span></div>
+    ${
+      pressured.length
+        ? `<div class="sustainability-list">${pressured
+            .map(
+              ({ member, signals }) =>
+                `<article><div>${face(member)}<span><b>${html(member.name)}</b><small>${signals.map(html).join(' · ')}</small></span></div><p>Consider reducing parallel work, rotating maintenance ownership or rebalancing before adding scope.</p></article>`,
+            )
+            .join(
+              '',
+            )}</div><button type="button" class="button ai-outline" data-rebalance>${spark(12)}Preview a healthier allocation</button>`
+        : `<div class="prediction-clear">${icon('verified', 22)}<div><b>No repeated sustainability pattern detected.</b><p>Arc will distinguish a single busy sprint from repeated pressure as delivery history grows.</p></div></div>`
+    }
+    <footer>Uses visible sprint hours, assigned work types and workstream count. It does not infer burnout, mood, effort or individual performance.</footer>
+  </section>`;
 
   const waiting = pendingInvites();
   // Leads only, because only a lead can read or cancel them -- and only when
@@ -1858,8 +2129,10 @@ export const team = () => {
       <p class="scale"><span>0 pts</span><span>${Math.round(ceiling / 2)} pts</span><span>${ceiling} pts</span></p>
       <p class="segment-key">${state.members.map((member, index) => `<span><i style="background:${SHADES[index % SHADES.length]}"></i>${html(member.name)} (${committedBy(member)} pts)</span>`).join('')}${sprint.commitment > committed ? `<span class="quiet"><i></i>Room left (${sprint.commitment - committed} pts)</span>` : ''}</p>
     </section>
+    ${sustainabilityPanel}
     <div class="section-head"><h2>Active squad roster</h2><span class="tag mint">${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</span><p>${html(sprint.name || '')} individual point load</p></div>
     ${skillMatrix}
+    ${growthPanel}
     ${rows ? `<div class="team-list">${rows}</div>` : '<div class="chart-empty">Invite teammates to plan against their capacity.</div>'}
     ${invited}
     <section class="card">
@@ -1970,12 +2243,12 @@ export const settings = () => {
           'GitHub repository',
           on.github_connected,
           'Webhook verified',
-          `A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12) marks it done; new issues arrive in triage.`,
+          `A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12) marks it done; new issues and unlinked merges arrive in triage.`,
           (on.github_connected
             ? '<button class="link-danger" id="github-disconnect" type="button">Disconnect</button>'
             : '<button class="button" id="github-connect" type="button">Connect GitHub</button>') +
             (state.githubSetup
-              ? `<div class="github-setup"><p><b>Add this webhook to your repository</b>, for pull request and issue events. The secret is shown once.</p><code>${html(location.origin)}${html(state.githubSetup.webhook_path)}</code><code>${html(state.githubSetup.secret)}</code><p class="muted-note">A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12, in its title, body or branch) marks that story done.</p><button class="button" id="github-done" type="button">Done</button></div>`
+              ? `<div class="github-setup"><p><b>Add this webhook to your repository</b>, for pull request and issue events. The secret is shown once.</p><code>${html(location.origin)}${html(state.githubSetup.webhook_path)}</code><code>${html(state.githubSetup.secret)}</code><p class="muted-note">A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12, in its title, body or branch) marks that story done. Unlinked merges wait for review in triage.</p><button class="button" id="github-done" type="button">Done</button></div>`
               : ''),
         )}
         ${integrationRow(
@@ -2236,6 +2509,57 @@ export const work = () => {
         (id) => state.issues.find((other) => other.id === id)?.status !== 'done',
       ),
   );
+  const meaningful = (text) =>
+    (
+      String(text)
+        .toLowerCase()
+        .match(/[a-z0-9]{4,}/g) || []
+    ).filter(
+      (word) =>
+        !['story', 'build', 'create', 'update', 'support', 'before', 'after'].includes(word),
+    );
+  const dependentCounts = new Map();
+  for (const issue of inSprint)
+    for (const blocker of issue.blockedBy || [])
+      dependentCounts.set(blocker, (dependentCounts.get(blocker) || 0) + 1);
+  const dependencyProposals = inSprint
+    .filter(
+      (issue) =>
+        issue.status !== 'done' &&
+        !(issue.blockedBy || []).length &&
+        /\b(requires?|depends? on|waits? (?:for|on)|blocked by|after)\b/i.test(
+          `${issue.title} ${issue.description || ''}`,
+        ),
+    )
+    .map((issue) => {
+      const text = `${issue.title} ${issue.description || ''}`.toLowerCase();
+      const candidates = allStories()
+        .filter((candidate) => candidate.id !== issue.id && candidate.status !== 'done')
+        .map((candidate) => {
+          const terms = meaningful(candidate.title);
+          const matched = terms.filter((word) => text.includes(word));
+          return { candidate, matched };
+        })
+        .filter((row) => row.matched.length)
+        .sort(
+          (a, b) =>
+            b.matched.length - a.matched.length ||
+            b.matched.join('').length - a.matched.join('').length,
+        );
+      return candidates[0] ? { issue, ...candidates[0] } : null;
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+  const dependencyIntelligence = dependencyProposals.length
+    ? `<section class="card dependency-intelligence"><div class="card-head"><div><h2>Dependency intelligence</h2><p>Likely missing links from explicit story language</p></div><span class="tag watch">${dependencyProposals.length} ${dependencyProposals.length === 1 ? 'link' : 'links'} to review</span></div><div class="dependency-proposals">${dependencyProposals
+        .map(
+          ({ issue, candidate, matched }) =>
+            `<article><div><span class="tag">PROPOSED ONLY</span><h3>${html(issue.title)}</h3><p>May depend on <b>${html(candidate.title)}</b></p><small>Evidence: story language matches “${matched.map(html).join(', ')}” · linking it would put ${1 + (dependentCounts.get(candidate.id) || 0)} ${1 + (dependentCounts.get(candidate.id) || 0) === 1 ? 'story' : 'stories'} downstream</small></div><button type="button" class="button small" data-open-issue="${issue.id}">Review dependency</button></article>`,
+        )
+        .join(
+          '',
+        )}</div><footer>Arc proposes the strongest text match only. A person must open the story, verify the relationship and save the dependency; the graph is never changed automatically.</footer></section>`
+    : '';
   const coverage = sprint.commitment ? Math.round((committed / sprint.commitment) * 100) : 0;
   const today = projectDay();
   const left = sprint.end && sprint.end >= today ? workingDaysBetween(today, sprint.end) : 0;
@@ -2333,6 +2657,7 @@ export const work = () => {
         <p class="segment-key">${people.map((row, index) => `<span><i style="background:${SHADES[index % SHADES.length]}"></i>${html(row.member.name.split(' ')[0])} (${row.points}p)</span>`).join('') || '<span>Nobody has work on their name yet.</span>'}</p>
       </div>
     </div>
+    ${dependencyIntelligence}
     <div class="board-tools">
       <div class="board-lens" role="group" aria-label="Work scope"><button type="button" id="board-lens-all" data-board-lens="all" aria-pressed="${state.issueAssignee === 'all'}">Team work</button><button type="button" id="board-lens-me" data-board-lens="me" aria-pressed="${state.issueAssignee === state.user?.id}">${icon('person', 16)}My work</button></div>
       <label class="search-pill">${icon('search', 18)}<input id="issue-search" value="${html(state.issueQuery)}" placeholder="Find work by title or description…" aria-label="Find work" /></label>
@@ -2529,8 +2854,8 @@ const discussion = (issue) => {
     ${state.comments?.error ? `<p class="muted-note" role="status">${html(state.comments.error)} ${thread === null ? 'Your draft is kept.' : 'Showing the last loaded discussion. Your draft is kept.'}</p>` : ''}
     ${said}
     <label>Add a comment<textarea id="comment-text" rows="3" maxlength="4000" aria-describedby="comment-device-status" placeholder="Ask, decide, explain… @name tells them" aria-autocomplete="list"${picks.length ? ' aria-controls="mention-list"' : ''}>${html(state.commentDraft)}</textarea></label>
-    <p class="comment-device-status" id="comment-device-status" role="status">${state.commentRecovery ? (state.commentRecovery.persistent ? 'Draft saved on this device · cleared on sign-out' : 'Draft held in this tab · device storage unavailable') : 'Mention a teammate to bring them into the conversation.'}</p>
-    ${state.commentRecovery?.draft.pending && !state.commentBusy ? `<section class="comment-pending" role="status"><b>The previous send wasn’t confirmed.</b><p>Refresh the discussion to check whether it posted before sending again.</p><details><summary>Comment sent for confirmation</summary><pre>${html(state.commentRecovery.draft.pending.text)}</pre></details></section>` : ''}
+    <p class="comment-device-status" id="comment-device-status" role="status">${state.commentRecovery ? (state.commentRecovery.persistent ? 'Draft saved · syncs while connected · expires after 7 days' : 'Draft held in this tab · device storage unavailable') : 'Mention a teammate to bring them into the conversation.'}</p>
+    ${state.commentRecovery?.draft.pending && !state.commentBusy ? `<section class="comment-pending" role="status"><b>The previous send wasn’t confirmed.</b><p>You can refresh the discussion or safely retry the same operation; Arc will not create a duplicate.</p><details><summary>Comment sent for confirmation</summary><pre>${html(state.commentRecovery.draft.pending.text)}</pre></details></section>` : ''}
     ${
       picks.length
         ? `<ul class="mention-list" id="mention-list" role="listbox" aria-label="People to mention">${picks
@@ -2591,6 +2916,31 @@ export const issuePanel = () => {
         `<option value="${member.id}"${member.id === issue.assignee ? ' selected' : ''}>${html(member.name)}</option>`,
     )
     .join('');
+  const storyWords = new Set(
+    `${issue.title} ${issue.description || ''}`
+      .toLowerCase()
+      .match(/[a-z0-9]{4,}/g)
+      ?.filter(
+        (word) => !['this', 'that', 'with', 'from', 'have', 'will', 'should'].includes(word),
+      ) || [],
+  );
+  const relevantDecisions = state.memories
+    .filter(
+      (memory) =>
+        memory.kind === 'decision' &&
+        (memory.summary.toLowerCase().match(/[a-z0-9]{4,}/g) || []).some((word) =>
+          storyWords.has(word),
+        ),
+    )
+    .slice(0, 3);
+  const decisionContext = relevantDecisions.length
+    ? `<section class="decision-context"><header>${icon('psychology', 16)}<b>Relevant team decisions</b><span>${relevantDecisions.length}</span></header><ul>${relevantDecisions.map((memory) => `<li>${html(memory.summary)}</li>`).join('')}</ul><button type="button" class="link" data-view="memory">Open decision memory</button></section>`
+    : '';
+  const acceptance = state.acceptanceReview?.issueId === issue.id ? state.acceptanceReview : null;
+  const weakCriteria = (issue.checklist || []).filter((item) =>
+    /\b(works?|correct|properly|as expected|good|handle)\b/i.test(item.text || ''),
+  );
+  const acceptanceQuality = `<section class="acceptance-quality"><header><div><span>${spark(12)}ACCEPTANCE QUALITY</span><b>${!issue.checklist?.length ? 'No acceptance criteria recorded' : weakCriteria.length ? `${weakCriteria.length} ambiguous ${weakCriteria.length === 1 ? 'criterion' : 'criteria'} to review` : `${issue.checklist.length} criteria recorded`}</b></div>${!closed ? `<button type="button" class="button small" id="acceptance-review"${acceptance?.loading ? ' disabled' : ''}>${acceptance?.loading ? 'Reviewing…' : 'Review quality'}</button>` : ''}</header>${acceptance && !acceptance.loading ? `<div class="acceptance-proposal"><p><b>Proposed testable criteria</b><span>Selected items will be added only when you confirm.</span></p>${acceptance.note ? `<small>${html(acceptance.note)}</small>` : ''}${acceptance.criteria.length ? `<ul>${acceptance.criteria.map((criterion, index) => `<li><label class="check"><input type="checkbox" data-acceptance-proposal="${index}" checked />${html(criterion)}</label></li>`).join('')}</ul><div><button type="button" class="button" id="acceptance-cancel">Cancel</button><button type="button" class="button dark" id="acceptance-add">Add selected criteria</button></div>` : '<p class="muted-note">No grounded criteria were proposed. Add them manually with the product owner.</p>'}</div>` : ''}<footer>Arc reviews testability and likely edge cases. It does not silently rewrite scope or define product intent.</footer></section>`;
   return `<aside class="drawer" id="issue-drawer" role="dialog" aria-modal="true" aria-label="${html(issue.title)}">
     <div class="drawer-head">
       <div class="drawer-context"><span class="pill">${html(issue.type || 'story')}</span><span class="drawer-save-state" role="status">${reviewingSplit ? (state.split.applying ? 'Applying…' : state.split.request ? 'Needs verification' : 'Review · not applied') : 'Saved'}</span></div>
@@ -2598,6 +2948,7 @@ export const issuePanel = () => {
     </div>
     ${issue.splitInto?.length ? `<section class="closed-story-note" role="status"><p>This story was replaced by a split. Its details and history are preserved.</p><div class="split-actions">${issue.splitInto.map((id, index) => `<button class="button" data-open-story="${id}">Open story ${index + 1}</button>`).join('')}</div></section>` : closed ? '<p class="closed-story-note" role="status">This story belongs to a closed sprint. Its details are read-only; you can still read and add comments.</p>' : ''}
     ${issue.splitFrom ? `<button class="link" data-open-story="${issue.splitFrom}">View original story and history</button>` : ''}
+    ${decisionContext}
     ${state.issueEdit?.id === issue.id && state.issueEdit.conflict ? `<section class="story-conflict-note" role="status"><b>Your draft is safe.</b><p>A teammate changed this story. Review their saved version, then choose which edits to keep.</p><details><summary>Latest saved version</summary><dl><dt>Title</dt><dd>${html(issue.title)}</dd><dt>Description</dt><dd>${html(issue.description || 'No description')}</dd><dt>Points</dt><dd>${issue.points}</dd><dt>Owner</dt><dd>${html(state.members.find((member) => member.id === issue.assignee)?.name || 'Unassigned')}</dd><dt>Priority</dt><dd>${html(issue.priority || 'medium')}</dd></dl></details>${closed ? '' : '<div><button type="button" class="button" id="issue-use-latest">Use latest version</button><button type="button" class="button dark" id="issue-keep-draft">Keep my edits</button></div>'}</section>` : ''}
     ${closed && !state.split?.request ? '' : splitPanel(issue)}
     <fieldset class="story-fields"${closed || reviewingSplit ? ' disabled' : ''}><legend class="sr-only">Story details</legend>
@@ -2610,6 +2961,7 @@ export const issuePanel = () => {
         : `<label>Description<textarea id="issue-description" rows="6" placeholder="What needs to happen, and anything that makes it tricky.">${html(issue.description || '')}</textarea></label><small class="md-hint">Markdown works, and a pasted image is attached.</small>`
     }
     ${checklist(issue)}
+    ${acceptanceQuality}
     ${
       issue.pullRequests?.length
         ? `<section class="pull-requests" aria-label="Pull requests"><p class="field-label">Pull requests</p><ul>${issue.pullRequests
@@ -2681,8 +3033,9 @@ export const issuePanel = () => {
           : ''
       }
       ${
-        // Worth splitting: work that is not done and too big to sit comfortably in a sprint.
-        !closed && !reviewingSplit && issue.status !== 'done' && Number(issue.points) >= 5
+        // Two or more points can be separated into independently useful outcomes.
+        // This also lets a capacity-constrained plan open its split review directly.
+        !closed && !reviewingSplit && issue.status !== 'done' && Number(issue.points) >= 2
           ? `<button class="button ai-outline" id="split-issue">${spark(13)}Split</button>`
           : ''
       }
@@ -3103,6 +3456,29 @@ export const plan = () => {
           : '',
       ].filter(Boolean)
     : [];
+  const reviewedItems = plannerReviews.flatMap((review) => review.items || []);
+  const confidenceBands = ['high', 'medium', 'low']
+    .map((confidence) => {
+      const items = reviewedItems.filter(
+        (item) => (item.confidence || 'low').toLowerCase() === confidence,
+      );
+      const unchanged = items.filter(
+        (item) =>
+          item.applied_owner_id === item.suggested_owner_id &&
+          Number(item.applied_points) === Number(item.suggested_points),
+      ).length;
+      const stability = items.length ? Math.round((unchanged / items.length) * 100) : null;
+      return { confidence, count: items.length, unchanged, stability };
+    })
+    .filter((band) => band.count);
+  const confidenceCalibration = confidenceBands.length
+    ? `<div class="confidence-calibration"><div><h3>Confidence calibration</h3><p>Does the planner's confidence match what leads keep after review?</p></div><div class="confidence-bands">${confidenceBands
+        .map(
+          (band) =>
+            `<p><span class="plan-confidence ${band.confidence}">${band.confidence}</span><b>${band.stability}% review stability</b><small>${band.unchanged} of ${band.count} kept unchanged · ${band.stability >= 75 ? 'evidence is holding' : 'needs stronger evidence'}</small></p>`,
+        )
+        .join('')}</div></div>`
+    : `<div class="confidence-calibration"><div><h3>Confidence calibration</h3><p>New plan reviews will show whether high, medium and low confidence recommendations survive human review.</p></div></div>`;
   const planningScorecard = plannerReviews.length
     ? `<section class="card planning-scorecard">
         <div class="card-head"><div><h2>Planner review history</h2><p>How leads edited AI proposals before assigning them.</p></div><span class="tag">${plannerReviews.length} ${plannerReviews.length === 1 ? 'review' : 'reviews'}</span></div>
@@ -3117,6 +3493,7 @@ export const plan = () => {
             ? `<div class="planning-outcomes"><h3>Closed-sprint outcomes</h3><p><b>${outcomeTotals.completed} of ${outcomeTotals.reviewed}</b> reviewed suggestions completed · <b>${outcomeTotals.carried}</b> carried over · <b>${outcomeTotals.reassigned}</b> reassigned later · <b>${outcomeTotals.resized}</b> resized later</p></div>`
             : '<p class="planning-outcomes">Outcome comparison appears after a sprint with reviewed suggestions closes.</p>'
         }
+        ${confidenceCalibration}
         <div class="planning-calibration">
           <div><h3>Scenario calibration</h3><p>${
             recommendedScenario
@@ -3125,7 +3502,7 @@ export const plan = () => {
           }</p></div>
           ${recommendedScenario && recommendedScenario !== state.planningScenario ? `<button type="button" class="button" data-use-scenario="${recommendedScenario}">Use ${recommendedScenario}</button>` : ''}
         </div>
-        <p class="muted-note">These are review decisions, not an AI accuracy score. A later sprint outcome is needed to judge whether a suggestion worked.</p>
+        <p class="muted-note">These are system-calibration signals, not an AI accuracy score or employee score. Review agreement does not prove a suggestion was right; closed-sprint outcomes provide the second check.</p>
       </section>`
     : '';
   if (!proposal) {
@@ -3190,7 +3567,10 @@ export const plan = () => {
     ? `<div class="plan-unplanned"><p>${icon('warning', 18)}${proposal.unplanned.length} ${
         proposal.unplanned.length === 1 ? 'story does' : 'stories do'
       } not fit this sprint</p><ul>${proposal.unplanned
-        .map((row) => `<li>${html(row.title)} — ${html(row.reason)}</li>`)
+        .map(
+          (row) =>
+            `<li><span>${html(row.title)} — ${html(row.reason)}</span><button type="button" class="button small ai-outline" data-plan-split="${row.issue_id}" ${state.applyingPlan ? 'disabled' : ''}>${spark(12)}Split with AI</button></li>`,
+        )
         .join('')}</ul>${
         proposal.rebalance
           ? '<p class="plan-note">Accepting takes these off their current owners, so nobody is left holding work there is no time for. They stay on the board, unassigned.</p>'
@@ -3333,8 +3713,53 @@ export const plan = () => {
     goalCoverage === null
       ? 'Add a concrete sprint goal to measure alignment.'
       : `${goalCoverage}% of proposed points have text matching the sprint goal. Review the rest for necessary support work or distraction.`;
+  const storyAlignment = assignedStories.map(({ row, story }) => {
+    const text = `${story.title} ${story.description || ''}`.toLowerCase();
+    return { row, story, matches: [...goalWords].filter((word) => text.includes(word)) };
+  });
+  const decisionConstraints = state.memories.filter(
+    (memory) =>
+      memory.kind === 'decision' &&
+      /\b(no|never|must not|do not|only|requires?)\b/i.test(memory.summary),
+  );
+  const decisionReviews = assignedStories.flatMap(({ story }) => {
+    const words = new Set(
+      `${story.title} ${story.description || ''}`.toLowerCase().match(/[a-z0-9]{4,}/g) || [],
+    );
+    return decisionConstraints
+      .filter((memory) =>
+        (memory.summary.toLowerCase().match(/[a-z0-9]{4,}/g) || []).some((word) => words.has(word)),
+      )
+      .map((memory) => ({ story, memory }));
+  });
+  const alignmentPanel = `<section class="card goal-intelligence">
+    <div class="card-head"><div class="card-title"><i class="tile soft">${icon('flag', 20)}</i><div><h2>Goal &amp; decision alignment</h2><p>Why this work belongs in the sprint—and what needs review</p></div></div><span class="tag ${goalCoverage === null ? '' : goalCoverage >= 70 ? 'mint' : 'watch'}">${goalCoverage === null ? 'Goal needed' : `${goalCoverage}% aligned points`}</span></div>
+    ${
+      goalWords.size
+        ? `<div class="goal-statement"><span>Sprint goal</span><b>${html(sprint.goal)}</b></div><div class="alignment-stories">${storyAlignment
+            .map(
+              ({ row, story, matches }) =>
+                `<button type="button" data-open-issue="${story.id}" class="alignment-story ${matches.length ? 'aligned' : 'review'}"><span>${matches.length ? icon('check_circle', 17) : icon('info', 17)}<b>${html(story.title)}</b></span><em>${Number(row.story_points || 0)} pts</em><small>${matches.length ? `Matches goal context: ${matches.map(html).join(', ')}` : 'No direct goal-language match · confirm support work or remove distraction'}</small></button>`,
+            )
+            .join('')}</div>`
+        : '<p class="muted-note">Add a specific sprint goal to compare proposed work before commitment.</p>'
+    }
+    ${
+      decisionReviews.length
+        ? `<div class="decision-review"><h3>${icon('warning', 17)}Review against approved decisions</h3><p>These are possible policy constraints, not automatic conflict judgments.</p><ul>${decisionReviews
+            .slice(0, 5)
+            .map(
+              ({ story, memory }) =>
+                `<li><button type="button" data-open-issue="${story.id}"><b>${html(story.title)}</b><span>${html(memory.summary)}</span></button></li>`,
+            )
+            .join('')}</ul></div>`
+        : '<p class="alignment-clear">No approved decision constraint shares context with this proposed work.</p>'
+    }
+    <footer>Text matching is evidence for review, not a strategic verdict. The scrum master decides what supports the goal.</footer>
+  </section>`;
 
   return `${intro}${steps}${readiness}${cards}${planningScorecard}
+    ${alignmentPanel}
     ${simulator}
     <div class="split-grid">
       <div class="stack">
@@ -3573,8 +3998,47 @@ const updatePanel = () => {
  */
 const triagePanel = () => {
   const waiting = state.triage || [];
-  const SOURCE = { github: 'GitHub issue', sentry: 'Sentry alert' };
+  const SOURCE = { github: 'GitHub report', sentry: 'Sentry alert' };
   const TYPE = { bug: 'risk', story: 'mint', task: '' };
+  const incidentLearning = (item) => {
+    if (item.source !== 'sentry') return '';
+    const words = new Set(
+      `${item.title || ''} ${item.draft?.title || ''} ${item.draft?.description || ''}`
+        .toLowerCase()
+        .match(/[a-z0-9]{4,}/g)
+        ?.filter((word) => !['error', 'failed', 'support', 'with', 'from'].includes(word)) || [],
+    );
+    const sharesContext = (text) =>
+      (
+        String(text)
+          .toLowerCase()
+          .match(/[a-z0-9]{4,}/g) || []
+      ).some((word) => words.has(word));
+    const relatedStories = allStories().filter((story) =>
+      sharesContext(`${story.title} ${story.description || ''} ${(story.labels || []).join(' ')}`),
+    );
+    const relatedDecisions = state.memories.filter(
+      (memory) => memory.kind === 'decision' && sharesContext(memory.summary),
+    );
+    return `<section class="incident-learning"><header><span>${spark(12)}INCIDENT LEARNING REVIEW</span><b>Blameless evidence pack</b></header><div class="incident-links"><p><small>RELATED WORK</small>${
+      relatedStories.length
+        ? relatedStories
+            .slice(0, 3)
+            .map(
+              (story) =>
+                `<button type="button" data-open-issue="${story.id}">${html(story.title)}</button>`,
+            )
+            .join('')
+        : '<span>No related story found from shared terms.</span>'
+    }</p><p><small>PRIOR DECISIONS</small>${
+      relatedDecisions.length
+        ? relatedDecisions
+            .slice(0, 3)
+            .map((memory) => `<span>${html(memory.summary)}</span>`)
+            .join('')
+        : '<span>No matching approved decision found.</span>'
+    }</p></div><div class="learning-questions"><b>Review together</b><ul><li>What conditions made the incident possible?</li><li>Which detection or recovery evidence was missing?</li><li>What smallest follow-up would reduce recurrence?</li></ul></div><footer>Arc links context; it does not assign blame or add follow-up work automatically.</footer></section>`;
+  };
   return `<section class="card triage-card${waiting.length ? ' triage' : ''}">
     <div class="card-head"><div class="card-title"><i class="tile mint">${icon('bolt', 20)}</i><div><h2>AI triage signals</h2>${waiting.length ? `<p>${waiting.length} ${waiting.length === 1 ? 'report' : 'reports'} from outside the team</p>` : ''}</div></div>${waiting.length ? `<span class="tag mint">${waiting.length} pending</span>` : ''}</div>
     ${
@@ -3589,10 +4053,11 @@ const triagePanel = () => {
             : `<b>${html(item.title)}</b><p class="muted-note">Drafting a story from it…</p>`
         }
         <div class="triage-actions">${item.draft ? `<span class="tag ${TYPE[item.draft.issue_type] ?? ''}">${html(item.draft.issue_type)}</span>` : ''}${item.url ? `<a href="${html(item.url)}" target="_blank" rel="noopener noreferrer">The original</a>` : ''}<button type="button" class="triage-dismiss" data-triage-dismiss="${item.id}">Dismiss</button><button type="button" class="button dark small" data-triage-accept="${item.id}">Review</button></div>
+        ${incidentLearning(item)}
       </li>`,
             )
             .join('')}</ul>`
-        : '<p class="triage-empty">Nothing waiting. New GitHub issues and Sentry errors arrive here, drafted as stories, once connected in Settings.</p>'
+        : '<p class="triage-empty">Nothing waiting. New GitHub issues, unlinked merged pull requests and Sentry errors arrive here once connected in Settings.</p>'
     }
     ${state.backlog.length && !state.tidy ? `<button type="button" class="button wide ai-outline" id="tidy-backlog">${spark(14)}Check the backlog for duplicates and gaps</button>` : ''}
     <p class="triage-foot">Reports are drafted as they arrive; nothing enters the backlog until accepted.</p>
@@ -3604,11 +4069,14 @@ const notesPanel = () => {
   const drafts = state.fromNotes?.data;
   if (!drafts) return '';
   return `<section class="panel from-notes ai">
-    <div class="panel-head"><div><p class="eyebrow">${spark()}From meeting notes</p><h2>${drafts.stories.length} ${drafts.stories.length === 1 ? 'story' : 'stories'} the notes ask for</h2></div><button type="button" class="drawer-close" id="notes-close" aria-label="Close">✕</button></div>
+    <div class="panel-head"><div><p class="eyebrow">${spark()}Meeting intelligence</p><h2>Decisions, follow-ups and proposed work</h2><p>${drafts.private ? 'Private 1-on-1 review · not shared with the project' : 'Team meeting review'} · nothing applied automatically</p></div><button type="button" class="drawer-close" id="notes-close" aria-label="Close">✕</button></div>
     ${drafts.note ? `<p class="muted-note">${html(drafts.note)}</p>` : ''}
+    ${(drafts.decisions || []).length ? `<section class="meeting-findings"><h3>${icon('verified', 18)}Decisions detected</h3><ul>${drafts.decisions.map((decision, index) => `<li>${drafts.private ? '' : `<label class="check"><input type="checkbox" data-meeting-decision="${index}" checked />`}${html(decision)}${drafts.private ? '' : '</label>'}</li>`).join('')}</ul></section>` : ''}
+    ${(drafts.follow_ups || []).length ? `<section class="meeting-findings"><h3>${icon('arrow_forward', 18)}Follow-ups detected</h3><ul>${drafts.follow_ups.map((followUp, index) => `<li>${drafts.private ? '' : `<label class="check"><input type="checkbox" data-meeting-follow-up="${index}" checked />`}${html(followUp)}${drafts.private ? '' : '</label>'}</li>`).join('')}</ul></section>` : ''}
+    ${!drafts.private && ((drafts.decisions || []).length || (drafts.follow_ups || []).length) ? `<div class="meeting-memory-actions">${drafts.memorySaved ? `<b>${icon('verified', 16)}Selected outcomes saved to decision memory</b>` : '<button type="button" class="button" id="notes-remember">Save selected outcomes to decision memory</button>'}<span>Shared project memory · reviewed items only</span></div>` : ''}
     ${
       drafts.stories.length
-        ? `<ul class="draft-list">${drafts.stories
+        ? `<div class="meeting-story-head"><h3>${icon('fact_check', 18)}Draft stories</h3><span>Tick only the work that belongs in the backlog</span></div><ul class="draft-list">${drafts.stories
             .map(
               (story, index) => `<li>
           <label class="check"><input type="checkbox" data-draft="${index}" checked /> <b>${html(story.title)}</b><span class="figure">${story.story_points ? `${story.story_points} pts` : '—'} · ${html(story.issue_type)}</span></label>
@@ -3621,6 +4089,7 @@ const notesPanel = () => {
         : ''
     }
     ${drafts.already.length ? `<p class="muted-note">Already in the backlog, so left out: ${drafts.already.map(html).join('; ')}.</p>` : ''}
+    <p class="meeting-privacy">${icon('shield', 16)}${drafts.private ? 'Private notes and detected personal discussion are never copied into team stories automatically.' : 'Only explicit work is proposed. Discussion and unsupported inferences are left out.'}</p>
   </section>`;
 };
 
@@ -3700,13 +4169,13 @@ export const backlog = () => {
 
   const preview = state.importPreview
     ? `<section class="panel import-preview">
-      <div class="panel-head"><div><h2>${state.importPreview.rows.length} ${state.importPreview.rows.length === 1 ? 'story' : 'stories'} ready to import</h2><p>Nothing is written until you accept. They arrive in the backlog.</p></div></div>
+      <div class="panel-head"><div><h2>${state.importPreview.rows.length} ${state.importPreview.rows.length === 1 ? 'story' : 'stories'} ready to import</h2><p>Nothing is written until you accept. Open work enters the backlog; safely dated finished work returns to its sprint history.</p></div></div>
       ${state.importPreview.warnings.length ? `<ul class="review-record">${state.importPreview.warnings.map((warning) => `<li>${html(warning)}</li>`).join('')}</ul>` : ''}
       <ul class="review-record">${state.importPreview.rows
         .slice(0, 12)
         .map(
           (row) =>
-            `<li>${html(row.title)} <small>${row.story_points} pts · ${html(row.issue_type)}${row.assignee_name ? ` · ${html(row.assignee_name)}` : ''}</small></li>`,
+            `<li>${html(row.title)} <small>${row.story_points} pts · ${html(row.issue_type)}${row.completed_on ? ` · done ${html(row.completed_on)} in ${html(row.sprint_name)}` : ''}${row.assignee_name ? ` · ${html(row.assignee_name)}` : ''}${row.labels?.length ? ` · ${row.labels.map((label) => `#${html(label)}`).join(' ')}` : ''}</small></li>`,
         )
         .join(
           '',

@@ -36,7 +36,8 @@ for (const theme of ['light', 'dark']) {
     const { id } = await storySetup(page, request, theme);
     const text = 'A decision in progress — do not post it yet.';
     await page.locator('#comment-text').fill(text);
-    await expect(page.locator('#comment-device-status')).toContainText('saved on this device');
+    await expect(page.locator('#comment-device-status')).toContainText('Draft saved');
+    await expect(page.locator('#comment-device-status')).toContainText('expires after 7 days');
     await page.locator('#close-issue').click();
     await openStory(page, id);
     await expect(page.locator('#comment-text')).toHaveValue(text);
@@ -100,7 +101,7 @@ for (const theme of ['light', 'dark']) {
     await accessible(page);
     await page.screenshot({ path: testInfo.outputPath('unconfirmed-comment.png') });
     await page.locator('#post-comment').click();
-    await expect(page.locator('#confirmation')).toContainText('avoid posting it twice');
+    await expect(page.locator('#confirmation')).toContainText('cannot create a duplicate comment');
     await page.locator('#confirmation-cancel').click();
     expect(writes).toBe(1);
     await page.locator('#comment-discard').click();

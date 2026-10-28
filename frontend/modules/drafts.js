@@ -25,9 +25,13 @@ const valid = (draft) =>
   draft.revision.length <= 200 &&
   Number.isFinite(draft.updatedAt) &&
   draft.updatedAt <= Date.now() + 60000 &&
-  Date.now() - draft.updatedAt < MAX_AGE &&
+  (draft.pending !== null || Date.now() - draft.updatedAt < MAX_AGE) &&
   (draft.pending === null || validNote(draft.pending));
 const noteOnly = ({ text, day, shared }) => ({ text, day, shared });
+const pendingOnly = (pending) =>
+  pending
+    ? { ...noteOnly(pending), ...(pending.operationId ? { operationId: pending.operationId } : {}) }
+    : null;
 const readKey = (key) => {
   if (!key) return { draft: null, persistent: false };
   if (fallback.has(key)) {
@@ -54,11 +58,25 @@ const keys = () =>
   );
 
 export const readJournalDraft = (scope) => readKey(keyFor(scope));
+export const mergeJournalDraft = (scope, draft) => {
+  const key = keyFor(scope);
+  if (!key || !valid(draft)) return null;
+  const current = readKey(key);
+  if (current.draft && current.draft.updatedAt >= draft.updatedAt) return current;
+  try {
+    localStorage.setItem(key, JSON.stringify(draft));
+    fallback.delete(key);
+    return { draft, persistent: true };
+  } catch {
+    fallback.set(key, draft);
+    return { draft, persistent: false };
+  }
+};
 export const writeJournalDraft = (scope, data) => {
   const key = keyFor(scope);
   const draft = {
     ...noteOnly(data),
-    pending: data.pending ? noteOnly(data.pending) : null,
+    pending: pendingOnly(data.pending),
     revision: uid('draft'),
     updatedAt: Date.now(),
   };

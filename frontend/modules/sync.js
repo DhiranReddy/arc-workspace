@@ -173,6 +173,7 @@ export const syncProjectFromApi = async () => {
       access,
       leaveRequests,
       recognitions,
+      completionGaps,
     ] = await Promise.all([
       get('/members'),
       // Every teammate can see connection status; only leads can configure it.
@@ -199,12 +200,14 @@ export const syncProjectFromApi = async () => {
       state.project?.access_policy === 2 ? get('/access') : null,
       state.project?.access_policy === 2 ? get('/leave-requests') : null,
       state.project?.access_policy === 2 ? get('/recognitions') : null,
+      isLead() ? get('/completion-gaps') : null,
     ]);
     if (!stillHere()) return;
     if (lostAccess()) return;
     if (access !== undefined) state.access = access;
     if (leaveRequests !== undefined) state.leaveRequests = leaveRequests || [];
     if (recognitions !== undefined) state.recognitions = recognitions || [];
+    if (completionGaps !== undefined) state.completionGaps = completionGaps || [];
     if (members) {
       state.members = members.map((member, index) => ({
         id: member.id,

@@ -58,6 +58,9 @@ export const state = {
   // sprint list draw. It replaced every story and every work log the project
   // ever had, which is what those views used to add up here.
   history: storage('history', null),
+  // Loaded only when someone opens a historical sprint's story ledger.
+  sprintLedger: null,
+  completionGaps: [],
   invites: storage('invites', []),
   issues: storage('issues', []),
   backlog: storage('backlog', []),
@@ -178,10 +181,14 @@ export const state = {
   mentionIndex: 0,
   // A split of the open story being proposed: { issueId, parts, note, loading }.
   split: null,
+  // Proposed acceptance criteria for the open story; never applied until selected.
+  acceptanceReview: null,
   reviewDrafts: [],
   activeReview: null,
   // A sprint's retrospective being read: { sprintId, data, loading }.
   retro: null,
+  // Editable, local-only sprint review narrative with linked delivered stories.
+  sprintReview: null,
   // "Catch me up" on the open story's discussion: { issueId, data, loading }.
   threadSummary: null,
   // What others did since this device last opened the project.
@@ -302,6 +309,7 @@ export const resetWorkspace = () => {
     state[key] = [];
   for (const key of [
     'history',
+    'sprintLedger',
     'summary',
     'narrative',
     'standup',
@@ -318,8 +326,10 @@ export const resetWorkspace = () => {
     'comments',
     'commentRecovery',
     'split',
+    'acceptanceReview',
     'activeReview',
     'retro',
+    'sprintReview',
     'threadSummary',
     'digest',
     'review',

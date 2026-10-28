@@ -3,322 +3,921 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Arc — Plan the right work with the right people</title>
+    <title>Arc — AI work intelligence for ambitious teams</title>
     <meta
       name="description"
-      content="Arc brings sprint planning, team capacity, delivery signals and work memory into one calm workspace—with AI recommendations grounded in real skills and history."
+      content="AI sprint planning grounded in real skills, capacity and history—with 1-on-1s, manager communication, organization admin and time entry."
     />
-    <meta name="theme-color" content="#f5f3ed" />
-    <link rel="icon" type="image/png" href="/static/icons/favicon-64.png" />
-    <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
+    <meta name="theme-color" content="#f4f3ed" />
+    <link rel="icon" href="/static/icons/favicon-64.png" />
     <link rel="stylesheet" href="/static/landing.css" />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header">
-      <a class="brand" href="/">
-        <img src="/static/arc-mark.svg" alt="" width="38" height="38" />
-        <span>arc<small>Work, in perspective.</small></span>
-      </a>
-      <nav aria-label="Main navigation">
-        <a href="#why-arc">Why Arc</a>
-        <a href="#how-it-works">How it works</a>
-        <a href="#everything">Product</a>
+      <a class="brand" href="/"
+        ><img src="/static/arc-mark.svg" alt="" /><span
+          >arc<small>Work intelligence</small></span
+        ></a
+      >
+      <nav>
+        <a href="#product">Product</a><a href="#ai">AI intelligence</a><a href="#teams">Teams</a
+        ><a href="#operations">Operations</a>
       </nav>
       <div class="header-actions">
-        <a class="text-link" href="/login">Sign in</a>
-        <a class="button button-small" href="/login?mode=signup">Start your workspace</a>
+        <a href="/download">Download</a><a href="/login">Sign in</a
+        ><a class="button small" href="/login?mode=signup">Start free</a>
       </div>
     </header>
-
     <main id="main">
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <p class="eyebrow"><span></span> AI that understands how your team actually works</p>
-          <h1 id="hero-title">The calm way to turn a backlog into a <em>credible plan.</em></h1>
-          <p class="hero-lede">
-            Arc helps teams choose the right work, match it to the right people, and spot delivery
-            risk before the sprint starts—using real skills, availability and work history.
+      <section class="hero">
+        <div class="hero-copy reveal">
+          <p class="eyebrow"><i></i>AI planning grounded in how your team works</p>
+          <h1>Know the work.<br /><em>Know who should own it.</em></h1>
+          <p class="lede">
+            Arc gives Scrum Masters and managers one calm place to plan sprints, coach people,
+            communicate decisions and run the operational work around delivery.
           </p>
-          <div class="hero-actions">
-            <a class="button" href="/login?mode=signup">Start planning</a>
-            <a class="quiet-button" href="#product-tour">See Arc in action <span>↓</span></a>
+          <div class="actions">
+            <a class="button" href="/login?mode=signup">Build your first plan →</a
+            ><a href="#ai">Watch the product ↓</a>
           </div>
-          <ul class="trust-row" aria-label="Product principles">
-            <li><span>✓</span> Human-approved plans</li>
-            <li><span>✓</span> Capacity-aware</li>
-            <li><span>✓</span> Rules-only fallback</li>
-          </ul>
+          <div class="proof">
+            <span><b>Skills</b><small>Declared strengths</small></span
+            ><span><b>History</b><small>Related delivery</small></span
+            ><span><b>Capacity</b><small>Real availability</small></span
+            ><span><b>Judgment</b><small>Human approval</small></span>
+          </div>
         </div>
-
-        <div
-          class="hero-product"
-          id="product-tour"
-          aria-label="Illustration of Arc sprint planning"
-        >
+        <div class="demo-window reveal">
           <div class="window-bar">
-            <span></span><span></span><span></span><b>Sprint 08 · Planning</b>
+            <i></i><i></i><i></i><b>Arc · Sprint planner</b><em>LIVE DEMO</em>
           </div>
-          <div class="product-shell">
-            <aside class="mock-sidebar" aria-hidden="true">
-              <img src="/static/arc-mark.svg" alt="" width="28" height="28" />
-              <i class="active"></i><i></i><i></i><i></i><i></i>
+          <div class="demo-shell">
+            <aside>
+              <img src="/static/arc-mark.svg" alt="" /><i class="active"></i><i></i><i></i><i></i>
             </aside>
-            <div class="plan-stage">
-              <div class="stage-head">
+            <div class="planner-demo">
+              <header>
                 <div>
-                  <small>SPRINT PLANNER</small>
-                  <h2>A plan your team can believe in.</h2>
+                  <small>AI SPRINT PLAN</small>
+                  <h2>Match work with evidence.</h2>
                 </div>
-                <span class="ai-chip">✦ Arc AI</span>
-              </div>
-              <div class="plan-grid">
-                <article class="story-card featured">
-                  <div class="story-top">
-                    <span class="priority">HIGH</span><small>ATL-184</small>
-                  </div>
+                <span>✦ Arc AI</span>
+              </header>
+              <div class="story-stack">
+                <article class="demo-story active">
+                  <small>ATL-184 · 5 pts</small>
                   <h3>Harden checkout recovery</h3>
-                  <p>Payments · Reliability · 5 points</p>
-                  <div class="recommendation">
-                    <span class="avatar coral">AR</span>
-                    <div><b>Asha Rao</b><small>Strong payments history · 68% capacity</small></div>
+                  <div>
+                    <i class="avatar coral">AR</i>
+                    <p><b>Asha Rao</b><small>Payments · 4 related stories</small></p>
                     <strong>92%</strong>
                   </div>
+                  <footer><span>68% capacity</span><span>High confidence</span></footer>
                 </article>
-                <article class="story-card">
-                  <div class="story-top">
-                    <span class="priority calm">MEDIUM</span><small>ATL-191</small>
-                  </div>
+                <article class="demo-story">
+                  <small>ATL-191 · 3 pts</small>
                   <h3>Improve onboarding analytics</h3>
-                  <p>Analytics · Frontend · 3 points</p>
-                  <div class="recommendation">
-                    <span class="avatar mint">MK</span>
-                    <div><b>Mateo Kim</b><small>Skill match · 54% capacity</small></div>
+                  <div>
+                    <i class="avatar mint">MK</i>
+                    <p><b>Mateo Kim</b><small>Analytics · frontend history</small></p>
                     <strong>87%</strong>
                   </div>
+                  <footer><span>54% capacity</span><span>Medium confidence</span></footer>
                 </article>
-                <aside class="capacity-card">
-                  <div class="capacity-title"><b>Team capacity</b><span>Healthy</span></div>
-                  <div class="person">
-                    <span>Asha</span><i><b style="width: 68%"></b></i><small>68%</small>
+                <article class="demo-story">
+                  <small>ATL-204 · 8 pts</small>
+                  <h3>Move billing retries to events</h3>
+                  <div>
+                    <i class="avatar blue">NS</i>
+                    <p><b>Nia Shah</b><small>Event systems · strongest match</small></p>
+                    <strong>89%</strong>
                   </div>
-                  <div class="person">
-                    <span>Mateo</span><i><b style="width: 54%"></b></i><small>54%</small>
-                  </div>
-                  <div class="person">
-                    <span>Nia</span><i><b style="width: 76%"></b></i><small>76%</small>
-                  </div>
-                  <p><span>✦</span> Two assignments changed to protect focus time.</p>
-                </aside>
+                  <footer><span>74% capacity</span><span>Leave included</span></footer>
+                </article>
               </div>
-              <div class="plan-footer">
-                <span>14 stories · 38 points · 3 people</span
-                ><button type="button" tabindex="-1">Review plan →</button>
+              <div class="reason">
+                <i></i>
+                <p>
+                  <b>Why this match?</b
+                  ><small id="demo-reason"
+                    >Asha has the strongest verified payments history and protected focus
+                    time.</small
+                  >
+                </p>
+              </div>
+              <div class="demo-footer">
+                <span>3 suggestions · nothing applied yet</span
+                ><button type="button" data-demo-target="plan">Review plan</button>
               </div>
             </div>
           </div>
         </div>
       </section>
-
-      <section class="proof-strip" aria-label="Arc capabilities">
-        <p>One workspace for the work around the work.</p>
+      <section class="ticker">
+        <p>One product from sprint planning to company operations.</p>
         <div>
-          <span>Sprint planning</span><span>Delivery signals</span><span>Team capacity</span
-          ><span>Work memory</span><span>Standups</span>
+          <span>AI sprint planning</span><span>1-on-1s</span><span>Manager hub</span
+          ><span>Org admin</span><span>Time entry</span><span>Delivery intelligence</span>
         </div>
       </section>
-
-      <section class="problem" id="why-arc" aria-labelledby="problem-title">
-        <div class="section-intro">
-          <p class="eyebrow">WHY ARC</p>
-          <h2 id="problem-title">Planning should be a decision, not a guessing game.</h2>
-        </div>
-        <div class="problem-copy">
+      <section class="commander-feature reveal">
+        <div class="commander-copy">
+          <p class="eyebrow">AI SPRINT COMMANDER</p>
+          <h2>Open Arc. Know what needs a decision.</h2>
           <p>
-            Most sprint tools know who is available. They do not know who has solved this kind of
-            problem, who is already carrying invisible work, or where delivery risk is quietly
-            building.
-          </p>
-          <p>
-            Arc connects those signals and explains every recommendation, so the Scrum Master keeps
-            the judgment—and loses the spreadsheet archaeology.
-          </p>
-        </div>
-      </section>
-
-      <section class="steps" id="how-it-works" aria-labelledby="steps-title">
-        <div class="section-intro centered">
-          <p class="eyebrow">FROM STORY TO SPRINT</p>
-          <h2 id="steps-title">A thoughtful plan in three moves.</h2>
-          <p>AI proposes. Your team reviews. Arc protects the constraints.</p>
-        </div>
-        <div class="step-grid">
-          <article>
-            <span class="step-number">01</span>
-            <div class="step-icon">Tt</div>
-            <h3>Describe the work</h3>
-            <p>
-              Add the story, context and acceptance criteria. Arc estimates scope without hiding
-              uncertainty.
-            </p>
-          </article>
-          <article>
-            <span class="step-number">02</span>
-            <div class="step-icon people">●●</div>
-            <h3>Match with evidence</h3>
-            <p>
-              Arc weighs skills, related work, availability, leave, meetings and the sprint load—not
-              a random name.
-            </p>
-          </article>
-          <article>
-            <span class="step-number">03</span>
-            <div class="step-icon approve">✓</div>
-            <h3>Review, then commit</h3>
-            <p>
-              Edit every suggestion and see capacity before approval. Nothing changes until a person
-              accepts the plan.
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <section class="feature-story" id="everything" aria-labelledby="feature-title">
-        <div class="feature-copy">
-          <p class="eyebrow">MORE THAN PLANNING</p>
-          <h2 id="feature-title">The sprint stays honest after Monday.</h2>
-          <p>
-            Arc keeps the plan connected to what happens next: changing capacity, blocked work,
-            delivery activity, team updates and the decisions behind it all.
+            Every morning, Arc orders the sprint’s real risks into a reviewable action
+            queue—capacity conflicts, blocked work, pace changes and ownership gaps—with evidence
+            and a safe next step.
           </p>
           <ul>
-            <li>
-              <span>↗</span>
+            <li>Prioritized from verified sprint facts</li>
+            <li>Explained in plain language</li>
+            <li>Every change previewed for approval</li>
+          </ul>
+          <a href="/login?mode=signup">See your command centre →</a>
+        </div>
+        <div class="commander-visual">
+          <header><span>✦ Sprint Commander</span><b>Tuesday · Sprint 08</b></header>
+          <article class="risk">
+            <em>01</em>
+            <div>
+              <small>ACT TODAY</small><b>Nia’s leave creates an 8-hour capacity gap.</b>
+              <p>Move ATL-204, split it, or reduce the commitment.</p>
+            </div>
+            <button type="button" data-demo-target="rescue">Review options</button>
+          </article>
+          <article>
+            <em>02</em>
+            <div>
+              <small>REVIEW NEXT</small><b>Two stories are waiting on checkout recovery.</b>
+              <p>One blocker sits outside this sprint.</p>
+            </div>
+            <button type="button" data-demo-target="dependencies">Open board</button>
+          </article>
+          <article class="good">
+            <em>✓</em>
+            <div>
+              <small>ON TRACK</small><b>The sprint goal remains achievable.</b>
+              <p>78% finish confidence after the proposed change.</p>
+            </div>
+          </article>
+          <footer>
+            <span>Nothing changes without approval</span
+            ><b>Sources: board · leave · capacity · history</b>
+          </footer>
+        </div>
+      </section>
+
+      <section class="product-overview" id="product">
+        <div class="section-intro center reveal">
+          <p class="eyebrow">THE WHOLE DELIVERY SYSTEM</p>
+          <h2>Not another board.<br />A clearer way to run the work.</h2>
+          <p>
+            Arc connects planning, daily delivery, people conversations and company operations so
+            every decision starts with the same current picture.
+          </p>
+        </div>
+        <div class="product-bento">
+          <article class="bento-card bento-board reveal">
+            <div class="bento-copy">
+              <span>01 · PLAN</span>
+              <h3>Build a sprint the team can actually finish.</h3>
+              <p>
+                Shape the backlog, check dependencies, account for leave and compare explainable
+                owner suggestions before committing.
+              </p>
+              <a href="#ai">Explore AI planning →</a>
+            </div>
+            <div class="mini-board" aria-label="Illustration of an Arc sprint board">
+              <header><b>Sprint 08 · Checkout confidence</b><span>18 / 24 pts</span></header>
               <div>
-                <b>Risk before surprise</b
-                ><small>Capacity, blocked work, burndown and finish confidence in one view.</small>
+                <section>
+                  <small>TO DO · 3</small>
+                  <p><i></i>Retry observability <em>3</em></p>
+                  <p><i></i>Recovery copy <em>2</em></p>
+                </section>
+                <section>
+                  <small>IN PROGRESS · 2</small>
+                  <p class="moving"><i></i>Payment recovery <em>5</em></p>
+                  <p><i></i>Event retries <em>8</em></p>
+                </section>
+                <section>
+                  <small>DONE · 4</small>
+                  <p><i></i>Gateway timeout <em>✓</em></p>
+                  <p><i></i>Duplicate guard <em>✓</em></p>
+                </section>
               </div>
-            </li>
-            <li>
-              <span>◎</span>
+            </div>
+          </article>
+          <article class="bento-card bento-brief reveal">
+            <div class="bento-copy">
+              <span>02 · STEER</span>
+              <h3>Begin every day with the decision—not the dashboard hunt.</h3>
+              <p>Arc turns pace, blockers, capacity and ownership into a short, ordered brief.</p>
+            </div>
+            <div class="brief-stack">
+              <p>
+                <b>1</b><span><small>ACT TODAY</small>Protect the checkout goal</span
+                ><em>Review</em>
+              </p>
+              <p>
+                <b>2</b><span><small>WATCH</small>Gateway dependency is late</span><em>Open</em>
+              </p>
+              <p class="resolved">
+                <b>✓</b><span><small>HEALTHY</small>Capacity reserve remains</span>
+              </p>
+            </div>
+          </article>
+          <article class="bento-card bento-memory reveal">
+            <div class="bento-copy">
+              <span>03 · REMEMBER</span>
+              <h3>Keep the “why” beside the work.</h3>
+              <p>Approved decisions, meeting follow-ups and delivery context remain searchable.</p>
+            </div>
+            <blockquote>
+              <small>DECISION · CHECKOUT</small>
+              “Preserve idempotency across every retry path.”
+              <footer>Architecture review · linked to 3 stories</footer>
+            </blockquote>
+          </article>
+          <article class="bento-card bento-outcomes reveal">
+            <div class="bento-copy">
+              <span>04 · LEARN</span>
+              <h3>Close the loop after the sprint.</h3>
+              <p>Review outcomes, tell the sprint story and calibrate future AI recommendations.</p>
+            </div>
+            <div class="outcome-ring"><b>Goal met</b><span>18 pts delivered</span></div>
+            <div class="outcome-bars">
+              <i style="--w: 88%"></i><i style="--w: 64%"></i><i style="--w: 76%"></i>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="ai-section" id="ai">
+        <div class="section-intro reveal">
+          <p class="eyebrow">THE AI DIFFERENCE</p>
+          <h2>Recommendations you can inspect, edit and trust.</h2>
+          <p>
+            Arc does not pick a random available person. It combines story context with skills,
+            related work, ownership, leave, meetings and capacity—then shows its reasoning.
+          </p>
+        </div>
+        <div class="ai-flow reveal">
+          <article>
+            <span>01</span><b>Understand the story</b
+            ><small>Context, acceptance, dependencies and risk.</small>
+          </article>
+          <i>→</i>
+          <article>
+            <span>02</span><b>Find grounded matches</b
+            ><small>Skills and similar completed work as evidence.</small>
+          </article>
+          <i>→</i>
+          <article>
+            <span>03</span><b>Protect the sprint</b
+            ><small>Capacity, headroom and workload constrain it.</small>
+          </article>
+          <i>→</i>
+          <article>
+            <span>04</span><b>Keep human authority</b
+            ><small>Edit everything. Nothing writes itself.</small>
+          </article>
+        </div>
+      </section>
+
+      <section class="work-loop reveal">
+        <div class="work-loop-copy">
+          <p class="eyebrow">FROM INTAKE TO INSIGHT</p>
+          <h2>One continuous story of the work.</h2>
+          <p>
+            Arc carries context forward instead of resetting it at every ceremony. The story a
+            product lead writes becomes the evidence used in planning, delivery, review and the next
+            decision.
+          </p>
+        </div>
+        <ol>
+          <li>
+            <b>01</b
+            ><span
+              ><strong>Shape</strong><small>Draft stories, acceptance and estimates</small></span
+            >
+          </li>
+          <li>
+            <b>02</b
+            ><span><strong>Plan</strong><small>Match skills, history and capacity</small></span>
+          </li>
+          <li>
+            <b>03</b
+            ><span><strong>Deliver</strong><small>Track dependencies, time and risk</small></span>
+          </li>
+          <li>
+            <b>04</b
+            ><span
+              ><strong>Communicate</strong
+              ><small>Standups, updates and manager context</small></span
+            >
+          </li>
+          <li>
+            <b>05</b
+            ><span
+              ><strong>Learn</strong><small>Reviews, retros and calibrated evidence</small></span
+            >
+          </li>
+        </ol>
+      </section>
+
+      <section class="product-film reveal" aria-labelledby="film-title">
+        <div class="film-copy">
+          <p class="eyebrow">A DECISION IN ARC</p>
+          <h2 id="film-title">Watch a decision move from signal to action.</h2>
+          <p id="film-description">
+            Arc notices a capacity risk, explains the evidence and prepares safer options for a lead
+            to review.
+          </p>
+          <div class="film-steps" role="tablist" aria-label="Product walkthrough scenes">
+            <button class="active" data-film-step="0" role="tab" aria-selected="true">
+              <b>01</b><span>Detect<small>Capacity changed</small></span>
+            </button>
+            <button data-film-step="1" role="tab" aria-selected="false">
+              <b>02</b><span>Explain<small>Evidence stays visible</small></span>
+            </button>
+            <button data-film-step="2" role="tab" aria-selected="false">
+              <b>03</b><span>Review<small>Human chooses</small></span>
+            </button>
+          </div>
+          <button class="film-toggle" type="button" aria-pressed="false">Pause walkthrough</button>
+        </div>
+        <div class="film-player" data-film-scene="0" aria-live="polite">
+          <header>
+            <span><i></i><i></i><i></i></span><b>Arc · Sprint 08</b><em>GUIDED WALKTHROUGH</em>
+          </header>
+          <div class="film-stage">
+            <aside>
+              <img src="/static/arc-mark.svg" alt="" /><i class="active"></i><i></i><i></i><i></i>
+            </aside>
+            <main>
+              <div class="film-top">
+                <span id="film-kicker">SPRINT SIGNAL</span><small>Just now</small>
+              </div>
+              <h3 id="film-heading">Planned leave changed the available hours.</h3>
+              <div class="film-scene signal-scene">
+                <p>
+                  <i class="avatar blue">NS</i
+                  ><span><b>Nia Shah</b><small>Available capacity</small></span
+                  ><strong>32h → 16h</strong>
+                </p>
+                <div class="capacity-track"><i></i><em></em></div>
+                <small>ATL-204 now exceeds protected capacity by 8 hours.</small>
+              </div>
+              <div class="film-scene evidence-scene">
+                <p><span>WHY ARC FLAGGED THIS</span><b>8h capacity gap</b></p>
+                <ul>
+                  <li><i></i>Approved leave removes 16 hours</li>
+                  <li><i></i>ATL-204 has two downstream stories</li>
+                  <li><i></i>Nia remains the strongest skill match</li>
+                </ul>
+                <small>Sources · leave calendar · dependency graph · skills</small>
+              </div>
+              <div class="film-scene review-scene">
+                <p>
+                  <span><small>OPTION A</small><b>Keep owner · split story</b></span
+                  ><em>Recommended</em>
+                </p>
+                <p>
+                  <span><small>OPTION B</small><b>Move lower-risk scope</b></span
+                  ><em>Compare</em>
+                </p>
+                <button type="button" data-demo-target="rescue">Review exact changes</button>
+                <small>Nothing has changed yet.</small>
+              </div>
+            </main>
+          </div>
+          <footer>
+            <i></i><span></span><span></span><span></span><b>Evidence first · approval always</b>
+          </footer>
+        </div>
+      </section>
+
+      <section class="showcase">
+        <div class="section-intro center reveal">
+          <p class="eyebrow">SEE IT MOVE</p>
+          <h2>Small workflows. Serious leverage.</h2>
+          <p>Choose a live product walkthrough.</p>
+        </div>
+        <div class="showcase-groups" aria-label="Feature groups">
+          <button class="active" type="button" data-showcase-group="plan">Plan</button>
+          <button type="button" data-showcase-group="deliver">Deliver</button>
+          <button type="button" data-showcase-group="grow">Grow</button>
+          <button type="button" data-showcase-group="operate">Operate</button>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Product walkthroughs">
+          <button
+            class="active"
+            role="tab"
+            aria-selected="true"
+            data-group="plan"
+            data-showcase="plan"
+          >
+            AI planning</button
+          ><button role="tab" aria-selected="false" data-group="plan" data-showcase="actions">
+            Ask Arc</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="deliver"
+            data-showcase="risk"
+            hidden
+          >
+            Risk forecast</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="deliver"
+            data-showcase="rescue"
+            hidden
+          >
+            Rescue plans</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="deliver"
+            data-showcase="meetings"
+            hidden
+          >
+            Meeting AI</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="deliver"
+            data-showcase="memory"
+            hidden
+          >
+            Decision memory</button
+          ><button role="tab" aria-selected="false" data-group="plan" data-showcase="goals">
+            Goal alignment</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="grow"
+            data-showcase="sustainability"
+            hidden
+          >
+            Sustainable work</button
+          ><button role="tab" aria-selected="false" data-group="grow" data-showcase="growth" hidden>
+            Skill growth</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="deliver"
+            data-showcase="stakeholder"
+            hidden
+          >
+            Stakeholder AI</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="deliver"
+            data-showcase="release"
+            hidden
+          >
+            Release readiness</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="deliver"
+            data-showcase="incident"
+            hidden
+          >
+            Incident learning</button
+          ><button role="tab" aria-selected="false" data-group="plan" data-showcase="dependencies">
+            Dependency AI</button
+          ><button role="tab" aria-selected="false" data-group="plan" data-showcase="acceptance">
+            Acceptance AI</button
+          ><button role="tab" aria-selected="false" data-group="plan" data-showcase="calibration">
+            AI calibration</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="deliver"
+            data-showcase="reviewstory"
+            hidden
+          >
+            Sprint storytelling</button
+          ><button role="tab" aria-selected="false" data-group="grow" data-showcase="one" hidden>
+            1-on-1</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="operate"
+            data-showcase="manager"
+            hidden
+          >
+            Manager hub</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            data-group="operate"
+            data-showcase="time"
+            hidden
+          >
+            Time entry
+          </button>
+        </div>
+        <div class="showcase-screen reveal">
+          <div class="showcase-copy">
+            <span id="showcase-kicker">AI PLANNING</span>
+            <h3 id="showcase-heading">A credible plan in minutes.</h3>
+            <p id="showcase-copy">
+              Review evidence, compare backup owners and protect capacity before committing.
+            </p>
+            <ul id="showcase-list">
+              <li>Explainable owner fit</li>
+              <li>Capacity and leave-aware</li>
+              <li>Editable before approval</li>
+            </ul>
+          </div>
+          <div class="walkthrough" data-mode="plan">
+            <aside><i></i><i class="active"></i><i></i><i></i></aside>
+            <div>
+              <header><span>Arc workspace</span><b>✦ AI active</b></header>
+              <main>
+                <article class="primary">
+                  <small>RECOMMENDATION</small>
+                  <h4>Assign checkout recovery to Asha</h4>
+                  <p>Payments · 4 related stories · 68% load</p>
+                  <span class="bar"><i></i></span>
+                </article>
+                <article class="secondary">
+                  <small>BACKUP OWNER</small>
+                  <h4>Grace · 81% match</h4>
+                  <p>Strong API experience · less payments history</p>
+                </article>
+                <div class="toast">✓ Capacity remains healthy</div>
+              </main>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="people" id="teams">
+        <div class="section-intro reveal">
+          <p class="eyebrow">FOR MANAGERS AND PEOPLE</p>
+          <h2>Delivery conversations finally have context.</h2>
+          <p>
+            Keep coaching, communication and growth close to the work—without exposing private notes
+            to the whole project.
+          </p>
+        </div>
+        <div class="people-grid">
+          <article class="feature-card wide reveal">
+            <div>
+              <span class="icon">1:1</span>
+              <p class="eyebrow">ONE-ON-ONES</p>
+              <h3>Prepare from facts. Talk like humans.</h3>
+              <p>
+                Bring goals, recent work, recognition, journal themes and follow-ups into a private
+                manager conversation.
+              </p>
+              <ul>
+                <li>Private preparation</li>
+                <li>Shared agenda and timer</li>
+                <li>Goals and follow-up actions</li>
+              </ul>
+            </div>
+            <div class="one-demo">
+              <header>
+                <i class="avatar coral">AR</i>
+                <p><b>Asha + Morgan</b><small>Weekly 1-on-1 · 24 min</small></p>
+                <em>Private</em>
+              </header>
+              <p>
+                <span>✓</span><b>Checkout launch reflection</b
+                ><small>Recognition received · Impact</small>
+              </p>
+              <p>
+                <span>2</span><b>Growth toward staff engineer</b
+                ><small>Goal updated 3 days ago</small>
+              </p>
+              <p><span>3</span><b>Protect next sprint focus</b><small>2 capacity signals</small></p>
+            </div>
+          </article>
+          <article class="feature-card reveal">
+            <span class="icon">↗</span>
+            <p class="eyebrow">MANAGER HUB</p>
+            <h3>One place for managerial communication.</h3>
+            <p>
+              Publish company updates, coordinate events, recognize impact, review leave and see
+              conversations needing attention.
+            </p>
+            <div class="mini-feed">
+              <p><i></i><b>Quarterly priorities</b><small>Published to Engineering</small></p>
+              <p><i></i><b>Design workshop</b><small>18 people invited</small></p>
+              <p><i></i><b>Recognition for Nia</b><small>Shared with the team</small></p>
+            </div>
+          </article>
+          <article class="feature-card dark reveal">
+            <span class="icon">✦</span>
+            <p class="eyebrow">REVIEWS</p>
+            <h3>Evidence without surveillance.</h3>
+            <p>
+              Arc counts visible delivery facts, then separates them from judgment. Private journals
+              stay private.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="role-stories">
+        <div class="section-intro reveal">
+          <p class="eyebrow">ONE PRODUCT · DIFFERENT JOBS</p>
+          <h2>Each person gets the context they need—not another wall of metrics.</h2>
+        </div>
+        <div class="role-grid">
+          <article class="reveal">
+            <span>SM</span><small>SCRUM MASTER</small>
+            <h3>Turn signals into the next useful intervention.</h3>
+            <p>
+              Plan around real capacity, see blockers early and prepare a reviewable recovery path.
+            </p>
+            <ul>
+              <li>Sprint Commander</li>
+              <li>Explainable assignments</li>
+              <li>Rescue scenarios</li>
+            </ul>
+          </article>
+          <article class="reveal">
+            <span>PM</span><small>PRODUCT LEAD</small>
+            <h3>Connect backlog choices to goals and outcomes.</h3>
+            <p>
+              Shape clearer stories, protect the sprint goal and communicate progress without status
+              theatre.
+            </p>
+            <ul>
+              <li>Story intelligence</li>
+              <li>Goal alignment</li>
+              <li>Stakeholder briefs</li>
+            </ul>
+          </article>
+          <article class="reveal">
+            <span>EM</span><small>ENGINEERING MANAGER</small>
+            <h3>Support people with delivery context, not surveillance.</h3>
+            <p>
+              Prepare better 1-on-1s, recognize impact and spot skill-growth opportunities grounded
+              in work.
+            </p>
+            <ul>
+              <li>Private 1-on-1 prep</li>
+              <li>Sustainable workload</li>
+              <li>Skill pairing</li>
+            </ul>
+          </article>
+          <article class="reveal">
+            <span>OP</span><small>ORG ADMIN</small>
+            <h3>Keep the operational layer close to delivery.</h3>
+            <p>Manage roles, time, leave, events and expenses with clear approval records.</p>
+            <ul>
+              <li>Access and teams</li>
+              <li>Time approvals</li>
+              <li>Operational exports</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="operations" id="operations">
+        <div class="section-intro center reveal">
+          <p class="eyebrow">THE OPERATING LAYER</p>
+          <h2>More than a sprint board.</h2>
+          <p>Run the work around delivery without stitching together another admin stack.</p>
+        </div>
+        <div class="op-grid">
+          <article class="op-card reveal">
+            <span>ORG</span>
+            <h3>Organization administration</h3>
+            <p>
+              Roles, reporting lines, departments, locations, invitations, access policy and safe
+              offboarding.
+            </p>
+            <div class="directory">
+              <b>People directory</b>
+              <p><i class="avatar mint">MK</i>Mateo Kim <small>Manager · Product</small></p>
+              <p><i class="avatar coral">AR</i>Asha Rao <small>Engineer · Payments</small></p>
+            </div>
+          </article>
+          <article class="op-card reveal">
+            <span>TIME</span>
+            <h3>Time entry and approvals</h3>
+            <p>
+              Weekly time, submission workflows, corrections and exports—separate from private
+              journals.
+            </p>
+            <div class="week">
+              <b>Mon</b><b>Tue</b><b>Wed</b><b>Thu</b><b>Fri</b><i>8h</i><i>7.5h</i><i>8h</i
+              ><i>6h</i><i>8h</i>
+            </div>
+            <div class="approval">37.5 hours <span>Ready to submit</span></div>
+          </article>
+          <article class="op-card reveal">
+            <span>CAL</span>
+            <h3>Leave, calendars and events</h3>
+            <p>
+              Capacity changes flow into planning. Book time, detect conflicts and export
+              invitations.
+            </p>
+            <div class="calendar">
+              <b>October</b>
               <div>
-                <b>One useful daily rhythm</b
-                ><small
-                  >Standups, journals, timers, focus blocks and calendars stay connected.</small
-                >
+                <i></i><i></i><i class="away">A</i><i class="away">A</i><i></i><i class="event">●</i
+                ><i></i><i></i><i></i><i></i>
               </div>
-            </li>
-            <li>
-              <span>✦</span>
-              <div>
-                <b>Memory with boundaries</b
-                ><small>Ask about past decisions while private notes remain private.</small>
-              </div>
-            </li>
+            </div>
+          </article>
+          <article class="op-card reveal">
+            <span>OPS</span>
+            <h3>Expenses and policy</h3>
+            <p>
+              Claims, receipts, approvals, reimbursement records and policy checks for organization
+              teams.
+            </p>
+            <div class="expense">
+              <p><b>Client travel</b><small>Receipt attached</small></p>
+              <strong>₹4,280</strong><span>Approved</span>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section class="connections reveal">
+        <div>
+          <p class="eyebrow">CONNECTED, NOT CHAOTIC</p>
+          <h2>Bring engineering signals into one reviewable workspace.</h2>
+          <p>
+            Arc connects the systems teams already use, then preserves source links so people can
+            verify the evidence behind every recommendation.
+          </p>
+        </div>
+        <div class="connection-map">
+          <span class="source github"
+            ><b>GH</b>GitHub<small>Pull requests &amp; issues</small></span
+          >
+          <span class="source slack"><b>#</b>Slack<small>Team notifications</small></span>
+          <i class="arc-core"
+            ><img src="/static/arc-mark.svg" alt="" /><b>Arc</b
+            ><small>Shared work context</small></i
+          >
+          <span class="source sentry"><b>!</b>Sentry<small>Incident signals</small></span>
+          <span class="source calendar"><b>31</b>Calendar<small>Leave &amp; events</small></span>
+        </div>
+      </section>
+
+      <section class="feature-index">
+        <div>
+          <p class="eyebrow">EVERYTHING CONNECTED</p>
+          <h2>One record of how work moves.</h2>
+        </div>
+        <div>
+          <ul>
+            <li>AI sprint planning</li>
+            <li>Natural-language actions</li>
+            <li>Predictive risk warnings</li>
+            <li>AI sprint rescue plans</li>
+            <li>Meeting intelligence</li>
+            <li>Organizational decision memory</li>
+            <li>Goal-alignment intelligence</li>
+            <li>Workload sustainability</li>
+            <li>Skill-growth planning</li>
+            <li>Stakeholder question intelligence</li>
+            <li>Release-readiness intelligence</li>
+            <li>Incident-to-learning intelligence</li>
+            <li>Dependency intelligence</li>
+            <li>Acceptance-quality intelligence</li>
+            <li>Planning-confidence calibration</li>
+            <li>Sprint-review storytelling</li>
+            <li>Story writing and splitting</li>
+            <li>Capacity and leave</li>
+            <li>Dependencies and risk</li>
+            <li>Burndown and forecast</li>
+          </ul>
+          <ul>
+            <li>Standups and journals</li>
+            <li>1-on-1s and goals</li>
+            <li>Reviews and recognition</li>
+            <li>Manager communication</li>
+            <li>Work memory</li>
+          </ul>
+          <ul>
+            <li>Organization admin</li>
+            <li>Time entry</li>
+            <li>Expenses and receipts</li>
+            <li>Events and calendars</li>
+            <li>GitHub, Slack and Sentry</li>
           </ul>
         </div>
-        <div class="signal-board" aria-label="Illustration of Arc delivery signals">
-          <div class="signal-head">
-            <div>
-              <small>DELIVERY PULSE</small>
-              <h3>Sprint 08 is within reach.</h3>
-            </div>
-            <span>78% confidence</span>
-          </div>
-          <div class="chart">
-            <i style="height: 25%"></i><i style="height: 35%"></i><i style="height: 32%"></i
-            ><i style="height: 54%"></i><i style="height: 62%"></i><i style="height: 75%"></i
-            ><i style="height: 88%"></i
-            ><svg viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0 125 C90 118,105 96,180 102 S285 70,350 74 S460 50,600 22" />
-            </svg>
-          </div>
-          <div class="signal-list">
-            <p>
-              <span class="dot green"></span><b>Checkout recovery is moving again</b
-              ><small>Blocker cleared · 22m ago</small>
-            </p>
-            <p>
-              <span class="dot amber"></span><b>Nia has one day of leave</b
-              ><small>Capacity adjusted automatically</small>
-            </p>
-            <p>
-              <span class="dot green"></span><b>Workload remains balanced</b
-              ><small>No one exceeds planned capacity</small>
-            </p>
-          </div>
-        </div>
       </section>
-
-      <section class="feature-mosaic" aria-label="Product highlights">
-        <article class="mosaic-large">
-          <p class="eyebrow">A CLEARER SCRUM MASTER VIEW</p>
-          <h2>Less chasing.<br />More coaching.</h2>
-          <p>See what needs a conversation, what can wait, and what changed since yesterday.</p>
-          <div class="mini-inbox">
-            <span>Today</span>
-            <p><i>!</i><b>Review a capacity conflict</b><small>Sprint 08 · 2 minutes</small></p>
-            <p><i>✓</i><b>Approve Mateo's leave</b><small>Next Thursday</small></p>
-            <p><i>↗</i><b>Share the stakeholder update</b><small>Draft ready</small></p>
-          </div>
-        </article>
-        <article>
-          <span class="mosaic-mark">⌘</span>
-          <h3>Find anything fast.</h3>
-          <p>Projects, stories and actions are a keyboard command away.</p>
-        </article>
-        <article class="dark-card">
-          <span class="mosaic-mark">✦</span>
-          <h3>AI is optional by project.</h3>
-          <p>Choose model-assisted work or keep every workflow on deterministic rules.</p>
-        </article>
-        <article>
-          <span class="mosaic-mark">◌</span>
-          <h3>Built for the whole rhythm.</h3>
-          <p>
-            GitHub, Slack, Sentry, calendars, reviews and team operations—without losing the sprint.
-          </p>
-        </article>
-      </section>
-
-      <section class="principles" aria-labelledby="principles-title">
-        <p class="eyebrow">DESIGNED FOR TRUST</p>
-        <h2 id="principles-title">Helpful AI. Human authority.</h2>
+      <section class="desktop-cta reveal">
         <div>
-          <article>
-            <b>01</b>
-            <h3>Every suggestion has a reason.</h3>
-            <p>Skill fit, related history and remaining capacity stay visible.</p>
-          </article>
-          <article>
-            <b>02</b>
-            <h3>Every write is reviewed.</h3>
-            <p>Plans, story drafts and actions wait for explicit approval.</p>
-          </article>
-          <article>
-            <b>03</b>
-            <h3>Every failure has a fallback.</h3>
-            <p>If a model is unavailable, Arc keeps working from verified rules and facts.</p>
-          </article>
+          <p class="eyebrow">ARC ON YOUR DESKTOP</p>
+          <h2>Stay close to the work, without another browser tab.</h2>
+          <p>Native windows, system notifications and secure updates for macOS and Windows.</p>
+          <div class="actions">
+            <a class="button light" href="/download">Download Arc</a
+            ><a href="/login">Continue in browser →</a>
+          </div>
+        </div>
+        <div class="desktop-art">
+          <div class="desktop-window back"></div>
+          <div class="desktop-window front">
+            <header><img src="/static/arc-mark.svg" alt="" /><b>Arc</b></header>
+            <p>Sprint 08 needs your review</p>
+            <small>Two assignments changed to protect capacity.</small>
+          </div>
         </div>
       </section>
-
-      <section class="final-cta" aria-labelledby="cta-title">
-        <img src="/static/arc-mark.svg" alt="" width="54" height="54" />
-        <p class="eyebrow">YOUR NEXT SPRINT CAN FEEL DIFFERENT</p>
-        <h2 id="cta-title">Plan with context.<br />Move with confidence.</h2>
-        <p>Bring your team, your backlog and the real shape of the week.</p>
-        <a class="button light" href="/login?mode=signup">Start your workspace</a>
-        <a href="/login" class="cta-signin">Already using Arc? Sign in →</a>
+      <section class="principles">
+        <div>
+          <p class="eyebrow">BUILT FOR TRUST</p>
+          <h2>Helpful AI. Human authority.</h2>
+        </div>
+        <article>
+          <b>01</b>
+          <h3>Reasons, not magic.</h3>
+          <p>Evidence and uncertainty stay visible.</p>
+        </article>
+        <article>
+          <b>02</b>
+          <h3>Approval before action.</h3>
+          <p>Plans and drafts wait for a person.</p>
+        </article>
+        <article>
+          <b>03</b>
+          <h3>Useful without AI.</h3>
+          <p>Verified rules keep workflows running.</p>
+        </article>
+      </section>
+      <section class="faq" id="faq">
+        <div class="section-intro reveal">
+          <p class="eyebrow">QUESTIONS, ANSWERED</p>
+          <h2>Practical details before you bring Arc to the team.</h2>
+        </div>
+        <div class="faq-list reveal">
+          <details open>
+            <summary>Does Arc assign work automatically?</summary>
+            <p>
+              No. Arc proposes owners and estimates with evidence. A lead can edit, reject or
+              approve every suggestion before anything changes.
+            </p>
+          </details>
+          <details>
+            <summary>What happens when AI is unavailable?</summary>
+            <p>
+              The core product continues to work. Verified rules still power planning safeguards,
+              capacity checks, workflows and saved records; AI-only drafting is clearly identified.
+            </p>
+          </details>
+          <details>
+            <summary>Does Arc score employees?</summary>
+            <p>
+              No. Arc does not infer mood, effort, burnout or individual performance. Workload and
+              planning calibration evaluate system signals and allocation decisions—not people.
+            </p>
+          </details>
+          <details>
+            <summary>Can teams use Arc in a browser and on desktop?</summary>
+            <p>
+              Yes. Use the full web product or download the macOS and Windows desktop apps from the
+              dedicated download page.
+            </p>
+          </details>
+          <details>
+            <summary>How does Arc choose a suggested owner?</summary>
+            <p>
+              It considers declared skills, related completed work, current ownership, availability,
+              leave and sprint capacity. The supporting evidence and confidence remain visible.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section class="final-cta">
+        <img src="/static/arc-mark.svg" alt="" />
+        <p class="eyebrow">PLAN THE WORK. GROW THE TEAM.</p>
+        <h2>Your team already has the signals.<br />Arc turns them into direction.</h2>
+        <p>Start in the browser, then bring Arc to every desktop.</p>
+        <div>
+          <a class="button light" href="/login?mode=signup">Start your workspace</a
+          ><a class="button outline" href="/download">Download desktop</a>
+        </div>
       </section>
     </main>
-
     <footer>
-      <a class="brand" href="/"
-        ><img src="/static/arc-mark.svg" alt="" width="32" height="32" /><span>arc</span></a
-      >
-      <p>Work, in perspective.</p>
-      <a href="/login">Sign in</a><span>© 2026 Arc</span>
+      <a class="brand" href="/"><img src="/static/arc-mark.svg" alt="" /><span>arc</span></a>
+      <p>Work intelligence for ambitious teams.</p>
+      <nav>
+        <a href="#ai">AI planner</a><a href="#teams">Teams</a><a href="/download">Download</a
+        ><a href="/login">Sign in</a>
+      </nav>
+      <span>© 2026 Arc</span>
     </footer>
     <script type="module" src="/static/landing.js"></script>
   </body>
