@@ -1,8 +1,9 @@
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import ratelimit
 from ..calculations import build_member_summary
@@ -25,16 +26,18 @@ from ..memory import event
 from ..models import (
     AssignmentPlan,
     Comment,
-    CommentCreate,
+    CommentPost,
     CommentView,
     Forecast,
     Holiday,
     HolidayCreate,
     Issue,
     IssueCreate,
+    IssueType,
     IssueUpdate,
     IssueWithComments,
     Member,
+    MemberSprintSummary,
     MemberUpdate,
     MutationReceipt,
     PlanApply,
@@ -45,6 +48,7 @@ from ..models import (
     Project,
     ProjectHistory,
     Sprint,
+    SprintCapacitySnapshot,
     SprintClose,
     SprintCloseReport,
     SprintCreate,
@@ -53,6 +57,7 @@ from ..models import (
     SprintSummary,
     SprintTotals,
     SprintUpdate,
+    SustainabilitySprint,
     WorkLog,
     WorkLogCreate,
     WorkStatus,
@@ -64,10 +69,35 @@ from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
 from ..planning_review import check_plan_capacity, planning_revision
 from ..standup import build_standup
 from ..store import store
+from ..workspace_models import CommentDraftRecord
 from .epics import check_epic
 from .timers import settle_issue_timers
 
 router = APIRouter(tags=["sprints"])
+
+
+class PendingCommentDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class CommentDraftSave(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    text: str = Field(max_length=4000)
+    revision: str = Field(min_length=1, max_length=200)
+    updated_at: float = Field(alias="updatedAt", ge=0)
+    pending: PendingCommentDraft | None = None
+    settled_operation: UUID | None = None
+
+
+class CompletionRepair(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    completed_on: date
+    expected_version: int = Field(ge=1)
 
 
 @router.post("/projects/{project_id}/sprints", response_model=Sprint, status_code=201)
@@ -198,10 +228,57 @@ def get_project_history(
         if issue.status is WorkStatus.DONE:
             row.done_stories += 1
             row.delivered_points += issue.story_points
+    project_logs = store.get_project_work_logs(project)
     hours: dict[UUID, float] = defaultdict(float)
-    for log in store.get_project_work_logs(project):
+    for log in project_logs:
         hours[log.member_id] += log.hours_worked
-    return ProjectHistory(sprints=list(totals.values()), hours_by_member=dict(hours))
+    sprints = {sprint.id: sprint for sprint in store.get_project_sprints(project_id)}
+    members = {member.id: member for member in store.get_project_members(project)}
+    issues = store.get_project_issues(project)
+    sustainability = []
+    for sprint in sprints.values():
+        working_days = sum(
+            1
+            for offset in range((sprint.end_date - sprint.start_date).days + 1)
+            if (sprint.start_date + timedelta(days=offset)).weekday() < 5
+        )
+        for member_id, member in members.items():
+            mine = [
+                issue
+                for issue in issues
+                if issue.sprint_id == sprint.id and issue.assignee_id == member_id
+            ]
+            logged = sum(
+                log.hours_worked
+                for log in project_logs
+                if log.sprint_id == sprint.id and log.member_id == member_id
+            )
+            if not mine and not logged:
+                continue
+            available = working_days * member.capacity_hours_per_day
+            workstreams = {
+                (issue.labels[0].lower() if issue.labels else issue.issue_type.value)
+                for issue in mine
+            }
+            sustainability.append(
+                SustainabilitySprint(
+                    sprint_id=sprint.id,
+                    member_id=member_id,
+                    utilization_percent=round(logged / available * 100, 1) if available else 0,
+                    story_count=len(mine),
+                    workstreams=len(workstreams),
+                    maintenance_points=sum(
+                        issue.story_points
+                        for issue in mine
+                        if issue.issue_type in {IssueType.BUG, IssueType.TASK}
+                    ),
+                )
+            )
+    return ProjectHistory(
+        sprints=list(totals.values()),
+        hours_by_member=dict(hours),
+        sustainability=sustainability,
+    )
 
 
 @router.get("/projects/{project_id}/backlog", response_model=list[Issue])
@@ -306,14 +383,83 @@ def get_project_sprint_summary(
     return _summarise(*require_project_sprint(project_id, sprint_id, user))
 
 
+@router.get("/projects/{project_id}/completion-gaps")
+def completion_gaps(project_id: UUID, user: dict[str, str] = Depends(current_user)) -> list[dict]:
+    """Legacy finished stories that need a reviewed date before burndown can use them."""
+    project = require_project_member(project_id, user)
+    require_delivery_lead(project, user)
+    sprints = {sprint.id: sprint for sprint in store.get_project_sprints(project_id)}
+    rows = []
+    for issue in store.get_project_issues(project):
+        sprint = sprints.get(issue.sprint_id)
+        if issue.status is not WorkStatus.DONE or issue.completed_on or not sprint:
+            continue
+        rows.append(
+            {
+                "issue_id": issue.id,
+                "title": issue.title,
+                "number": issue.number,
+                "version": issue.version,
+                "sprint_id": sprint.id,
+                "sprint_name": sprint.name,
+                "start_date": sprint.start_date,
+                "end_date": sprint.end_date,
+                "suggested_on": sprint.end_date,
+            }
+        )
+    return sorted(rows, key=lambda row: (row["end_date"], row["number"]), reverse=True)
+
+
+@router.post("/projects/{project_id}/completion-gaps/{issue_id}", response_model=Issue)
+def repair_completion_gap(
+    project_id: UUID,
+    issue_id: UUID,
+    payload: CompletionRepair,
+    user: dict[str, str] = Depends(current_user),
+) -> Issue:
+    project = require_project_member(project_id, user)
+    require_delivery_lead(project, user)
+
+    def attempt():
+        issue = store.get_issue(issue_id)
+        if not issue or issue.project_id != project_id:
+            raise HTTPException(404, "Story not found")
+        sprint = store.get_sprint(issue.sprint_id) if issue.sprint_id else None
+        if not sprint or sprint.project_id != project_id:
+            raise HTTPException(409, "This story has no sprint completion window")
+        if issue.status is not WorkStatus.DONE:
+            raise HTTPException(409, "Only finished stories need a completion date")
+        if issue.completed_on:
+            if issue.completed_on == payload.completed_on:
+                return issue, False
+            raise HTTPException(409, "This story already has a completion date")
+        if issue.version != payload.expected_version:
+            raise HTTPException(409, "This story changed; refresh before repairing its date")
+        if not sprint.start_date <= payload.completed_on <= sprint.end_date:
+            raise HTTPException(422, "Completion date must fall within the story's sprint")
+        updated = issue.model_copy(
+            update={"completed_on": payload.completed_on, "version": issue.version + 1}
+        )
+        store.save_issue(updated)
+        return updated, True
+
+    saved, changed = store.atomic(attempt)
+    if changed:
+        store.record(
+            project_id, user, f"{user['name']} restored the completion date for {saved.title}"
+        )
+    return saved
+
+
 def _summarise(project, sprint: Sprint) -> SprintSummary:
     holidays = store.get_project_holidays(project)
     work_logs = store.get_sprint_work_logs(sprint)
     issues = store.get_sprint_issues(sprint.id)
     today = project_today(project)
+    current_members = {member.id: member for member in store.get_project_members(project)}
     members = [
         build_member_summary(sprint, member, holidays, work_logs, issues)
-        for member in store.get_project_members(project)
+        for member in current_members.values()
     ]
     # Whoever has left the project but worked in this sprint. Without them, a
     # closed sprint quietly lost the work they did the moment they moved on.
@@ -324,6 +470,44 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
             members.append(
                 build_member_summary(sprint, gone, holidays, work_logs, issues, former=True)
             )
+    if sprint.closed_at and sprint.closed_capacity:
+        live = {row.member_id: row for row in members}
+        frozen = []
+        for snapshot in sprint.closed_capacity:
+            row = live.get(snapshot.member_id)
+            member = current_members.get(snapshot.member_id) or store.get_member(snapshot.member_id)
+            hours = sum(
+                log.hours_worked for log in work_logs if log.member_id == snapshot.member_id
+            )
+            points = sum(
+                issue.story_points
+                for issue in issues
+                if issue.assignee_id == snapshot.member_id and issue.status is WorkStatus.DONE
+            )
+            frozen.append(
+                MemberSprintSummary(
+                    member_id=snapshot.member_id,
+                    member_name=member.name
+                    if member
+                    else row.member_name
+                    if row
+                    else "A former member",
+                    working_days=snapshot.working_days,
+                    holiday_days=snapshot.holiday_days,
+                    available_hours=snapshot.available_hours,
+                    meeting_hours=snapshot.meeting_hours,
+                    focus_hours=snapshot.focus_hours,
+                    hours_worked=round(hours, 2),
+                    story_points_completed=points,
+                    utilization_percent=(
+                        round(hours / snapshot.available_hours * 100, 1)
+                        if snapshot.available_hours
+                        else 0
+                    ),
+                    former=snapshot.member_id not in project.member_ids,
+                )
+            )
+        members = frozen
     total_available = round(sum(member.available_hours for member in members), 2)
     total_worked = round(sum(member.hours_worked for member in members), 2)
     completed_points = sum(
@@ -623,6 +807,78 @@ def list_issue_comments(
     return [_shown(comment) for comment in store.get_issue_comments(issue_id)]
 
 
+@router.get("/projects/{project_id}/issues/{issue_id}/comment-draft")
+def get_comment_draft(
+    project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
+) -> dict | None:
+    """This account's private composer state, if it is still recoverable."""
+    _project_issue(project_id, issue_id, user)
+    actor = UUID(user["id"])
+    draft_id = uuid5(NAMESPACE_URL, f"arc:comment-draft:{actor}:{project_id}:{issue_id}")
+    rows = store.workspace_records("comment_drafts", id=draft_id)
+    if not rows:
+        return None
+    row = rows[0]
+    if not row.draft.get("pending") and row.updated_at < datetime.now(UTC) - timedelta(days=7):
+        store.delete_where("comment_drafts", id=draft_id)
+        return None
+    return row.draft
+
+
+@router.put("/projects/{project_id}/issues/{issue_id}/comment-draft")
+def save_comment_draft(
+    project_id: UUID,
+    issue_id: UUID,
+    payload: CommentDraftSave,
+    user: dict[str, str] = Depends(current_user),
+) -> dict:
+    """Save a draft without ever posting it; pending operations cannot be rebased."""
+    _project_issue(project_id, issue_id, user)
+    actor = UUID(user["id"])
+    if payload.pending and (posted := store.get_comment(payload.pending.id)):
+        if posted.issue_id == issue_id and posted.author_id == actor:
+            raise HTTPException(409, "This comment operation is already posted")
+    draft_id = uuid5(NAMESPACE_URL, f"arc:comment-draft:{actor}:{project_id}:{issue_id}")
+    draft = payload.model_dump(mode="json", by_alias=True, exclude={"settled_operation"})
+    previous = store.workspace_records("comment_drafts", id=draft_id)
+    if previous and previous[0].draft.get("updatedAt", 0) > payload.updated_at:
+        raise HTTPException(409, "Comment draft changed on another device")
+    if previous and (old := previous[0].draft.get("pending")):
+        same = old == draft.get("pending")
+        settled = old.get("id") == str(payload.settled_operation or "")
+        if not same and not settled:
+            raise HTTPException(409, "An unconfirmed comment operation must be settled first")
+    store.save_workspace_record(
+        "comment_drafts",
+        CommentDraftRecord(
+            id=draft_id,
+            user_id=actor,
+            project_id=project_id,
+            issue_id=issue_id,
+            revision=payload.revision,
+            draft=draft,
+        ),
+    )
+    return draft
+
+
+@router.delete("/projects/{project_id}/issues/{issue_id}/comment-draft", status_code=204)
+def delete_comment_draft(
+    project_id: UUID,
+    issue_id: UUID,
+    revision: str = Query(min_length=1, max_length=200),
+    user: dict[str, str] = Depends(current_user),
+) -> Response:
+    _project_issue(project_id, issue_id, user)
+    actor = UUID(user["id"])
+    draft_id = uuid5(NAMESPACE_URL, f"arc:comment-draft:{actor}:{project_id}:{issue_id}")
+    rows = store.workspace_records("comment_drafts", id=draft_id)
+    if rows and rows[0].revision != revision:
+        raise HTTPException(409, "Comment draft changed on another device")
+    store.delete_where("comment_drafts", id=draft_id)
+    return Response(status_code=204)
+
+
 @router.post(
     "/projects/{project_id}/issues/{issue_id}/comments",
     response_model=CommentView,
@@ -631,7 +887,7 @@ def list_issue_comments(
 def add_issue_comment(
     project_id: UUID,
     issue_id: UUID,
-    payload: CommentCreate,
+    payload: CommentPost,
     background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> CommentView:
@@ -639,17 +895,41 @@ def add_issue_comment(
     how a story went does not change what was delivered."""
     issue = _project_issue(project_id, issue_id, user)
     project = store.get_project(project_id)
-    comment = store.add_comment(
-        Comment(
-            project_id=project_id,
-            issue_id=issue_id,
-            author_id=UUID(user["id"]),
-            text=payload.text,
-            mentions=mentioned(payload.text, store.get_project_members(project)),
+    actor = UUID(user["id"])
+    comment_id = payload.operation_id or uuid4()
+
+    def attempt():
+        existing = store.get_comment(comment_id)
+        if existing:
+            if (
+                existing.project_id != project_id
+                or existing.issue_id != issue_id
+                or existing.author_id != actor
+                or existing.text != payload.text
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This comment operation was already used for different content",
+                )
+            return existing, False
+        return (
+            store.add_comment(
+                Comment(
+                    id=comment_id,
+                    project_id=project_id,
+                    issue_id=issue_id,
+                    author_id=actor,
+                    text=payload.text,
+                    mentions=mentioned(payload.text, store.get_project_members(project)),
+                )
+            ),
+            True,
         )
-    )
-    store.record(project_id, user, f"{user['name']} commented on {issue.title}")
-    background_tasks.add_task(tell_comment, project, issue, comment)
+
+    comment, created = store.atomic(attempt)
+    if created:
+        store.record(project_id, user, f"{user['name']} commented on {issue.title}")
+        background_tasks.add_task(tell_comment, project, issue, comment)
     return _shown(comment)
 
 
@@ -940,6 +1220,7 @@ def _apply_project_sprint_plan(
                                 issue_id=row.issue_id,
                                 suggested_owner_id=suggestions[row.issue_id].assignee_id,
                                 suggested_points=suggestions[row.issue_id].story_points,
+                                confidence=suggestions[row.issue_id].confidence,
                                 applied_owner_id=row.assignee_id,
                                 applied_points=(
                                     row.story_points
@@ -1038,12 +1319,24 @@ def close_project_sprint(
     # Include completed stories too: their timers may still be running. Save
     # all accrued time while the original sprint is open, before carry-over.
     settle_issue_timers(project_id, [issue.id for issue in issues])
+    closing_members = _summarise(project, sprint).members
     for issue in unfinished:
         # Either into the next sprint or back to the backlog. Leaving it inside
         # a closed sprint would hide it from everyone.
         issue.sprint_id = target.id if target else None
         store.save_issue(issue)
 
+    sprint.closed_capacity = [
+        SprintCapacitySnapshot(
+            member_id=row.member_id,
+            working_days=row.working_days,
+            holiday_days=row.holiday_days,
+            available_hours=row.available_hours,
+            meeting_hours=row.meeting_hours,
+            focus_hours=row.focus_hours,
+        )
+        for row in closing_members
+    ]
     sprint.closed_at = datetime.now(UTC)
     store.save_sprint(sprint)
     store.record(project_id, user, f"{user['name']} closed {sprint.name}", "success")

@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -454,7 +455,20 @@ class SlackConnect(BaseModel):
     def check_host(self) -> "SlackConnect":
         # The server makes a request to this address. Anything but Slack's own
         # webhook host would let a lead aim it at internal services.
-        if not self.webhook_url.startswith("https://hooks.slack.com/services/"):
+        parsed = urlsplit(self.webhook_url)
+        path_parts = parsed.path.split("/")
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "hooks.slack.com"
+            or parsed.port not in (None, 443)
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or len(path_parts) != 5
+            or path_parts[1] != "services"
+            or not all(path_parts[2:])
+        ):
             raise ValueError("webhook_url must be a Slack incoming webhook address")
         return self
 
@@ -694,14 +708,25 @@ class SprintCloseReport(BaseModel):
     carried_to: str | None
 
 
+class SprintCapacitySnapshot(BaseModel):
+    """Non-identifying capacity facts frozen when a sprint closes."""
+
+    member_id: UUID
+    working_days: int
+    holiday_days: float
+    available_hours: float
+    meeting_hours: float = 0
+    focus_hours: float = 0
+
+
 class Sprint(SprintCreate):
     id: UUID = Field(default_factory=uuid4)
     # Set when the sprint is closed. A closed sprint is history: its stories
     # stop moving and it no longer counts as the active one.
     closed_at: datetime | None = None
-    # Membership is the project's, read live. A sprint-local copy only ever went stale.
-    # ponytail: no per-sprint roster, so a member who leaves disappears from past sprint
-    # summaries. Add a frozen roster when sprints need to stay historically accurate.
+    # Capacity facts are frozen at closure. Identity still resolves live so account
+    # deletion and offboarding do not leave private profile data in old sprints.
+    closed_capacity: list[SprintCapacitySnapshot] = Field(default_factory=list)
     project_id: UUID
 
 
@@ -1093,6 +1118,10 @@ class PlanFeedbackItem(BaseModel):
     issue_id: UUID
     suggested_owner_id: UUID
     suggested_points: int = Field(ge=0)
+    # Preserve what the planner claimed so later reviews can test whether its
+    # confidence language is calibrated. Older records predate this field and
+    # are deliberately treated as low-evidence rather than guessed.
+    confidence: Literal["high", "medium", "low"] = "low"
     applied_owner_id: UUID | None = None
     applied_points: int | None = Field(default=None, ge=0)
 
@@ -1379,6 +1408,10 @@ class ImportedRow(BaseModel):
     status: WorkStatus = WorkStatus.TODO
     assignee_id: UUID | None = None
     assignee_name: str = ""
+    labels: Labels = Field(default_factory=list)
+    sprint_id: UUID | None = None
+    sprint_name: str = ""
+    completed_on: date | None = None
 
 
 class ImportPreview(BaseModel):
@@ -1394,6 +1427,17 @@ class SprintTotals(BaseModel):
     delivered_points: int = 0
 
 
+class SustainabilitySprint(BaseModel):
+    """Visible workload shape for one person in one sprint, never a performance score."""
+
+    sprint_id: UUID
+    member_id: UUID
+    utilization_percent: float
+    story_count: int
+    workstreams: int
+    maintenance_points: int
+
+
 class ProjectHistory(BaseModel):
     """Every sprint reduced to the few numbers the history views draw."""
 
@@ -1401,6 +1445,7 @@ class ProjectHistory(BaseModel):
     # Hours logged across every sprint, by member id -- people who have since
     # left included, since the total counts their hours too.
     hours_by_member: dict[UUID, float]
+    sustainability: list[SustainabilitySprint] = Field(default_factory=list)
 
 
 class CommentCreate(BaseModel):
@@ -1412,6 +1457,12 @@ class CommentCreate(BaseModel):
         if not self.text:
             raise ValueError("text must not be blank")
         return self
+
+
+class CommentPost(CommentCreate):
+    """A retryable comment request; old clients may omit the operation id."""
+
+    operation_id: UUID | None = None
 
 
 class Comment(CommentCreate):
@@ -1622,23 +1673,35 @@ class MutationReceipt(BaseModel):
     project_id: UUID
     actor_id: UUID
     kind: Literal[
-        "plan", "split", "timer_start", "timer_pause", "timer_resume", "timer_stop", "triage_accept"
+        "plan",
+        "split",
+        "timer_start",
+        "timer_pause",
+        "timer_resume",
+        "timer_stop",
+        "triage_accept",
+        "journal",
     ]
     fingerprint: str
     issues: list[Issue] = Field(default_factory=list)
     timer: TimerView | None = None
     stopped: TimerStopped | None = None
+    work_entries: list[WorkEntry] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class MeetingNotes(BaseModel):
     notes: str = Field(min_length=1, max_length=20000)
+    context: Literal["team", "private_1on1"] = "team"
 
 
 class StoriesFromNotes(BaseModel):
     stories: list[StoryDraft]
     # Stories the notes described that the backlog already has, by label.
     already: list[str] = Field(default_factory=list)
+    decisions: list[str] = Field(default_factory=list)
+    follow_ups: list[str] = Field(default_factory=list)
+    private: bool = False
     generated_by: str
     note: str = ""
 

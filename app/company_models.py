@@ -22,6 +22,7 @@ class ExpenseLimit(BaseModel):
 
 
 class CompanyPolicy(BaseModel):
+    timesheet_enabled: bool = False
     expense_enabled: bool = False
     currencies: list[Currency] = Field(
         default_factory=lambda: ["INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD"],
@@ -34,6 +35,7 @@ class CompanyPolicy(BaseModel):
     receipt_required: bool = True
     allow_receipt_exception: bool = False
     receipt_quota_mb: int = Field(default=100, ge=5, le=100000)
+    leave_requests_enabled: bool = False
     leave_enabled: bool = False
     annual_leave_days: Decimal = Field(
         default=Decimal("0"), ge=0, le=366, decimal_places=1, allow_inf_nan=False

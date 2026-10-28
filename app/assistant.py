@@ -122,6 +122,9 @@ class Workspace:
     standup_lines: dict[UUID, str] = field(default_factory=dict)
     journal_lines: dict[UUID, list[str]] = field(default_factory=dict)
     memories: list = field(default_factory=list)
+    epic_lines: list[str] = field(default_factory=list)
+    finish_line: str = ""
+    delivery_lines: list[str] = field(default_factory=list)
 
 
 def current_sprint(project: Project, today: date) -> Sprint | None:
@@ -180,6 +183,11 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
                 f"{sum(i.story_points for i in done)} of {sum(i.story_points for i in mine)} pts"
                 + (f"; still open: {', '.join(left)}" if left else "")
             )
+            ws.epic_lines.append(
+                f"{epic.name}: {len(done)} of {len(mine)} stories done; "
+                f"{sum(i.story_points for i in mine if i.status is not WorkStatus.DONE)} "
+                "points open" + (f" ({', '.join(left)})" if left else "")
+            )
 
     sprint_issues = store.get_sprint_issues(sprint.id) if sprint else []
     for issue in everything:
@@ -187,6 +195,12 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
 
     if sprint:
         done = sum(i.story_points for i in sprint_issues if i.status is WorkStatus.DONE)
+        ws.delivery_lines = [
+            f"{_key(project, issue)} {issue.title}: {issue.story_points} points, "
+            f"{issue.status.value.replace('_', ' ')}"
+            for issue in sprint_issues
+            if issue.status is not WorkStatus.DONE
+        ]
         lines.append(
             f"\nSprint: {sprint.name}, {sprint.start_date} to {sprint.end_date}"
             + (f', goal "{sprint.goal}"' if sprint.goal else "")
@@ -194,6 +208,10 @@ def gather(project: Project, asker: dict[str, str]) -> Workspace:
         )
         chance = finish_chance(sprint, store.get_project_sprints(project.id), everything, today)
         if chance.probability is not None:
+            ws.finish_line = (
+                f"The sprint has a {chance.probability}% on-time chance with "
+                f"{chance.remaining_points} points across {chance.days_left} working days."
+            )
             lines.append(
                 f"Chance the open work is done by the sprint's last day, from replaying the "
                 f"team's own days: {chance.probability}%"
@@ -561,6 +579,27 @@ def _by_rules(ws: Workspace, question: str, asker: dict[str, str]) -> str:
     if "standup" in asked:
         mine = ws.standup_lines.get(UUID(asker["id"]))
         parts.append(mine or "You have nothing in this sprint to report.")
+    if any(
+        phrase in asked
+        for phrase in (
+            "release",
+            "stakeholder",
+            "business impact",
+            "what could delay",
+            "what should leadership",
+            "executive",
+        )
+    ):
+        brief = [ws.finish_line] if ws.finish_line else []
+        brief.extend(ws.epic_lines[:4])
+        brief.extend(ws.risk_lines[:4])
+        if not ws.risk_lines:
+            brief.extend(ws.delivery_lines[:4])
+        parts.append(
+            "Stakeholder delivery brief:\n" + "\n".join(brief)
+            if brief
+            else "There is not enough delivery evidence for a stakeholder brief yet."
+        )
     if not parts:
         names = {member.id: member.name for member in ws.members}
         matches = relevant(ws.memories, question, names)

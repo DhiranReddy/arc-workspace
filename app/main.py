@@ -2,11 +2,12 @@ import asyncio
 import json
 import logging
 import mimetypes
+import re
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import live, ratelimit
@@ -40,7 +41,7 @@ from .routers.time_off import router as time_off_router
 from .routers.timers import router as timers_router
 from .routers.triage import router as triage_router
 from .routers.workspace import router as workspace_router
-from .security_headers import SecurityHeaders
+from .security_headers import ProductionHosts, SecurityHeaders
 from .store import MongoStore, store
 
 start_logging()
@@ -101,6 +102,7 @@ app.mount("/static", Revalidated(directory=FRONTEND), name="static")
 # Pages watching a project hear when it changes, and re-read it.
 app.add_middleware(AnnounceChanges)
 app.add_middleware(AuditContext)
+app.add_middleware(ProductionHosts, settings=settings)
 # Starlette places the last registered middleware outermost, so even routing
 # errors and responses produced by the other middleware receive the policy.
 app.add_middleware(SecurityHeaders)
@@ -140,6 +142,33 @@ def product_entry():
     return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/download", include_in_schema=False)
+def desktop_download_page():
+    return FileResponse(FRONTEND / "downloads.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/downloads/macos", include_in_schema=False)
+def download_macos():
+    if not settings.desktop_macos_url:
+        raise HTTPException(status_code=503, detail="The macOS installer is not published yet")
+    return RedirectResponse(settings.desktop_macos_url, status_code=307)
+
+
+@app.get("/downloads/windows", include_in_schema=False)
+def download_windows():
+    if not settings.desktop_windows_url:
+        raise HTTPException(status_code=503, detail="The Windows installer is not published yet")
+    return RedirectResponse(settings.desktop_windows_url, status_code=307)
+
+
+@app.get("/downloads/availability", include_in_schema=False)
+def download_availability():
+    return {
+        "macos": bool(settings.desktop_macos_url),
+        "windows": bool(settings.desktop_windows_url),
+    }
+
+
 @app.get("/reset-password", include_in_schema=False)
 @app.get("/verify-email", include_in_schema=False)
 @app.get("/stories/{issue_id}", include_in_schema=False)
@@ -157,19 +186,24 @@ async def client_error(request: Request) -> None:
     when that is set up -- because otherwise nobody hears of it. No sign-in: the
     error may be that signing in broke. Limited per address, and trimmed."""
     ratelimit.check(ratelimit.client_key(request, "client-errors"), limit=20, window_seconds=600)
-    body = (await request.body())[:4000].decode("utf-8", "replace")
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 4096:
+            raise HTTPException(413, "Browser error reports can be up to 4 KB")
     try:
-        report = json.loads(body)
-    except ValueError:
-        report = {"message": body}
+        report = json.loads(body.decode("utf-8", "replace"))
+    except (ValueError, UnicodeError):
+        report = {}
     if not isinstance(report, dict):
-        report = {"message": str(report)}
-    logger.error(
-        "Browser error: %s at %s (%s)",
-        str(report.get("message", ""))[:500],
-        str(report.get("where", ""))[:300],
-        request.headers.get("user-agent", "")[:200],
-    )
+        report = {}
+    kind = re.sub(r"[^A-Za-z0-9_.:-]", "_", str(report.get("kind", "unknown")))[:80]
+    route = str(report.get("route", "/")).split("?", 1)[0].split("#", 1)[0]
+    route = route if route.startswith("/") and not route.startswith("//") else "/"
+    # Long path segments are identifiers or tokens, not useful operational
+    # dimensions. Keep the route shape without retaining those values.
+    route = "/".join(":id" if len(part) > 24 else part for part in route[:300].split("/"))
+    logger.error("Browser error category=%s route=%s", kind or "unknown", route)
 
 
 @app.get("/health")

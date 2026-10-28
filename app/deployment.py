@@ -1,7 +1,7 @@
 """Production configuration checks that never echo secret values."""
 
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
@@ -45,6 +45,73 @@ def _https_url(value: str) -> bool:
         return False
 
 
+def _https_artifact_url(value: str, suffix: str) -> bool:
+    if not _https_url(value):
+        return False
+    try:
+        return urlparse(value).path.lower().endswith(suffix)
+    except ValueError:
+        return False
+
+
+def _postgres_tls(value: str) -> bool:
+    try:
+        url = urlparse(value)
+        mode = parse_qs(url.query).get("sslmode", [""])[0].lower()
+        return url.scheme in {"postgres", "postgresql"} and mode in {
+            "require",
+            "verify-ca",
+            "verify-full",
+        }
+    except ValueError:
+        return False
+
+
+def _mongo_durable_tls(value: str) -> bool:
+    try:
+        url = urlparse(value)
+        if url.scheme == "mongodb+srv":
+            return bool(url.hostname)
+        query = {key.lower(): values for key, values in parse_qs(url.query).items()}
+        tls = (query.get("tls") or query.get("ssl") or [""])[0].lower() == "true"
+        replica = bool((query.get("replicaset") or [""])[0])
+        return url.scheme == "mongodb" and bool(url.hostname) and tls and replica
+    except ValueError:
+        return False
+
+
+def _sentry_dsn(value: str) -> bool:
+    try:
+        url = urlparse(value)
+        return bool(
+            url.scheme == "https"
+            and url.hostname
+            and url.username
+            and url.path.strip("/")
+            and not url.fragment
+        )
+    except ValueError:
+        return False
+
+
+def _strong_auth_secret(value: str) -> bool:
+    # Generated URL-safe tokens easily satisfy both bounds. Diversity catches
+    # padded words and repeated characters without ever rendering the secret.
+    return len(value) >= 48 and len(set(value)) >= 16
+
+
+def _exact_host(value: str) -> bool:
+    try:
+        return bool(
+            value
+            and value == value.lower()
+            and urlparse(f"//{value}").hostname == value
+            and not any(mark in value for mark in ("*", "/", "@"))
+        )
+    except ValueError:
+        return False
+
+
 def _credential_pair(name: str, client_id: str, secret: str, blockers: list[str]) -> bool:
     if bool(client_id) != bool(secret):
         blockers.append(f"{name} OAuth needs both its client ID and client secret")
@@ -60,8 +127,19 @@ def deployment_report(config: Settings) -> DeploymentReport:
         blockers.append("configure DATABASE_URL or MONGODB_URL for durable storage")
     elif databases > 1:
         blockers.append("configure only one durable database; PostgreSQL and MongoDB are both set")
+    if config.database_url and not _postgres_tls(config.database_url):
+        blockers.append("DATABASE_URL must require verified or encrypted PostgreSQL TLS")
+    if config.mongodb_url and not _mongo_durable_tls(config.mongodb_url):
+        blockers.append(
+            "MONGODB_URL must use TLS and a replica set, or a mongodb+srv cluster URL"
+        )
     if not _https_origin(config.public_url):
         blockers.append("PUBLIC_URL must be one HTTPS origin without a path, query or credentials")
+    trusted = [host.strip() for host in config.trusted_hosts.split(",") if host.strip()]
+    if any(not _exact_host(host) for host in trusted):
+        blockers.append("TRUSTED_HOSTS must contain comma-separated exact hostnames")
+    if not _strong_auth_secret(config.auth_secret):
+        blockers.append("AUTH_SECRET must be a randomly generated value of at least 48 characters")
     if config.database_url and config.database_auto_migrate:
         blockers.append("run PostgreSQL migrations separately and set DATABASE_AUTO_MIGRATE=false")
 
@@ -77,8 +155,12 @@ def deployment_report(config: Settings) -> DeploymentReport:
         blockers.append("set LOG_FORMAT=json for production log collection")
     if not _https_url(config.desktop_download_url):
         blockers.append("DESKTOP_DOWNLOAD_URL must be an HTTPS release URL")
-    if not config.sentry_dsn.startswith("https://"):
-        blockers.append("configure an HTTPS SENTRY_DSN for production error reporting")
+    if not _https_artifact_url(config.desktop_macos_url, ".dmg"):
+        blockers.append("DESKTOP_MACOS_URL must be an HTTPS .dmg installer URL")
+    if not _https_artifact_url(config.desktop_windows_url, ".exe"):
+        blockers.append("DESKTOP_WINDOWS_URL must be an HTTPS .exe installer URL")
+    if not _sentry_dsn(config.sentry_dsn):
+        blockers.append("configure a complete HTTPS SENTRY_DSN for production error reporting")
     if config.model_provider == "anthropic" and not config.anthropic_api_key:
         blockers.append(
             "configure ANTHROPIC_API_KEY or deliberately select the local model provider"

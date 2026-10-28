@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..company import review_leave, validate_leave
+from ..company import policy, review_leave, validate_leave
 from ..dependencies import current_user, require_project_lead, require_project_member
 from ..models import (
     Holiday,
@@ -46,6 +46,7 @@ def request_leave(
                 status_code=409,
                 detail="Ask an admin to assign your manager before requesting leave",
             )
+        org = store.get_organization(project.organization_id) if project.organization_id else None
         previous = store.get_leave_request(payload.id)
         if previous:
             if (
@@ -56,8 +57,12 @@ def request_leave(
             ):
                 raise HTTPException(409, "This leave request ID has already been used")
             return previous
+        if org and not policy(org).leave_requests_enabled:
+            raise HTTPException(
+                status_code=409,
+                detail="Leave requests are disabled until an organization admin enables them",
+            )
         record = LeaveRequest(project_id=project_id, **payload.model_dump())
-        org = store.get_organization(project.organization_id) if project.organization_id else None
         if org:
             validate_leave(org, record)
         return store.save_leave_request(record)

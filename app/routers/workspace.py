@@ -233,7 +233,7 @@ def actions(actor, user):
                     else record.expense_date - timedelta(days=record.expense_date.weekday())
                 )
         config = policy(org)
-        if config.timesheet_reminders:
+        if config.timesheet_enabled and config.timesheet_reminders:
             previous = now.date() - timedelta(days=now.weekday() + 7)
             own = store.workspace_records(
                 "time_sheets", organization_id=org.id, user_id=actor, week=previous

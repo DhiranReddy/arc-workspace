@@ -8,8 +8,10 @@ guessed at.
 
 import csv
 import io
+import re
+from datetime import date, datetime
 
-from .models import ImportedRow, IssueType, Member, Priority, WorkStatus
+from .models import ImportedRow, IssueType, Member, Priority, Sprint, WorkStatus
 
 ROWS = 2000
 
@@ -28,6 +30,15 @@ COLUMNS = {
     "type": ("issue type", "type", "work type"),
     "priority": ("priority",),
     "assignee": ("assignee", "owner", "member", "members", "assigned to"),
+    "labels": ("labels", "label", "tags", "tag", "card labels"),
+    "sprint": ("sprint", "sprint name", "iteration", "iteration name"),
+    "completed": (
+        "completed on",
+        "completion date",
+        "resolved",
+        "resolution date",
+        "done date",
+    ),
 }
 
 STATUSES = {
@@ -82,11 +93,13 @@ PRIORITIES = {
 }
 
 
-def read_csv(text: str, members: list[Member]) -> tuple[list[ImportedRow], list[str]]:
+def read_csv(
+    text: str, members: list[Member], sprints: list[Sprint] | tuple[Sprint, ...] = ()
+) -> tuple[list[ImportedRow], list[str]]:
     """Rows ready to import, and everything a person should know before importing.
 
-    Finished work is left out: it would arrive with today's date on it and put
-    work the team did months ago into this sprint's burndown and velocity.
+    Finished work needs both an existing sprint and an in-range completion date;
+    without those facts it is left out rather than guessed into the history.
     """
     reader = csv.DictReader(io.StringIO(text))
     headings = {(name or "").strip().lower(): name for name in (reader.fieldnames or [])}
@@ -104,9 +117,10 @@ def read_csv(text: str, members: list[Member]) -> tuple[list[ImportedRow], list[
 
     people = {member.email.lower(): member for member in members}
     people.update({member.name.lower(): member for member in members})
+    sprint_by_name = {sprint.name.strip().lower(): sprint for sprint in sprints}
     rows: list[ImportedRow] = []
     warnings: list[str] = []
-    blank, finished, unmatched, unreadable = 0, 0, set(), 0
+    blank, finished, recovered, unmatched, unreadable, adjusted_labels = 0, 0, 0, set(), 0, 0
 
     for entry in reader:
         if len(rows) >= ROWS:
@@ -117,15 +131,28 @@ def read_csv(text: str, members: list[Member]) -> tuple[list[ImportedRow], list[
             blank += 1
             continue
         status = _looked_up(entry, found, "status", STATUSES, WorkStatus.TODO)
+        sprint = None
+        completed_on = None
         if status is WorkStatus.DONE:
-            finished += 1
-            continue
+            sprint_name = (entry.get(found.get("sprint", "")) or "").strip().lower()
+            sprint = sprint_by_name.get(sprint_name)
+            completed_on = _date(entry.get(found.get("completed", "")) or "")
+            if (
+                not sprint
+                or not completed_on
+                or not sprint.start_date <= completed_on <= sprint.end_date
+            ):
+                finished += 1
+                continue
+            recovered += 1
         points, ok = _points(entry.get(found.get("points", "")) or "")
         unreadable += 0 if ok else 1
         named = (entry.get(found.get("assignee", "")) or "").strip()
         member = people.get(named.lower())
         if named and not member:
             unmatched.add(named)
+        labels, labels_adjusted = _labels(entry.get(found.get("labels", "")) or "")
+        adjusted_labels += int(labels_adjusted)
         rows.append(
             ImportedRow(
                 title=title[:200],
@@ -136,6 +163,10 @@ def read_csv(text: str, members: list[Member]) -> tuple[list[ImportedRow], list[
                 status=status,
                 assignee_id=member.id if member else None,
                 assignee_name=member.name if member else named,
+                labels=labels,
+                sprint_id=sprint.id if sprint else None,
+                sprint_name=sprint.name if sprint else "",
+                completed_on=completed_on,
             )
         )
 
@@ -143,8 +174,13 @@ def read_csv(text: str, members: list[Member]) -> tuple[list[ImportedRow], list[
         warnings.append(f"{blank} rows had no title and were skipped.")
     if finished:
         warnings.append(
-            f"{finished} finished stories were left out: importing them would date work "
-            f"the team already did to today."
+            f"{finished} finished stories were left out because they need an existing sprint "
+            f"and a completion date inside that sprint."
+        )
+    if recovered:
+        warnings.append(
+            f"{recovered} finished {'story' if recovered == 1 else 'stories'} will be restored "
+            f"to sprint history using the supplied completion dates."
         )
     if unreadable:
         warnings.append(
@@ -155,6 +191,10 @@ def read_csv(text: str, members: list[Member]) -> tuple[list[ImportedRow], list[
         warnings.append(
             f"Nobody here matches {listed}, so those stories arrive unassigned. "
             f"The planner can place them."
+        )
+    if adjusted_labels:
+        warnings.append(
+            f"{adjusted_labels} rows had labels shortened or limited to 10 valid labels."
         )
     if not rows and not warnings:
         warnings.append("That file has no rows to import.")
@@ -175,3 +215,27 @@ def _points(value: str) -> tuple[int, bool]:
         return max(0, round(float(text))), True
     except ValueError:
         return 0, False
+
+
+def _labels(value: str) -> tuple[list[str], bool]:
+    """Read the delimiters used by Jira and Trello without creating unsafe labels."""
+    raw = [part.strip().lower() for part in re.split(r"[,;|]", value) if part.strip()]
+    normalized = list(dict.fromkeys(part[:30] for part in raw if part[:30]))[:10]
+    return normalized, len(raw) > 10 or any(len(part) > 30 for part in raw)
+
+
+def _date(value: str) -> date | None:
+    """Read unambiguous ISO and common Jira export dates; never guess day/month order."""
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        pass
+    for pattern in ("%d/%b/%y %I:%M %p", "%d/%b/%y", "%d-%b-%Y"):
+        try:
+            return datetime.strptime(text, pattern).date()
+        except ValueError:
+            continue
+    return None

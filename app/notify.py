@@ -26,6 +26,7 @@ from .models import (
     Project,
     WorkStatus,
 )
+from .outbound_http import open_without_redirects
 from .standup import build_standup
 from .store import store
 from .writer import digest
@@ -41,7 +42,7 @@ def post_to_slack(webhook_url: str, text: str) -> bool:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with open_without_redirects(request, timeout=10) as response:
             return 200 <= response.status < 300
     except Exception:
         logger.warning("Posting to Slack failed", exc_info=True)

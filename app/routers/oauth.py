@@ -29,6 +29,7 @@ from ..auth import (
     hash_password,
 )
 from ..config import settings
+from ..outbound_http import open_without_redirects
 from ..store import store
 from .auth import _token_for
 
@@ -83,8 +84,9 @@ def _call(url: str, data: dict | None = None, token: str = "") -> dict | list:
     if token:
         headers["Authorization"] = f"Bearer {token}"
     body = urllib.parse.urlencode(data).encode() if data is not None else None
-    with urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=10) as reply:
-        return json.loads(reply.read())
+    request = urllib.request.Request(url, body, headers)
+    with open_without_redirects(request, timeout=10) as reply:
+        return json.loads(reply.read(2_000_000))
 
 
 def _who(name: str, access_token: str) -> tuple[str, str]:
@@ -137,7 +139,10 @@ def start(name: str, request: Request, next: str = "/") -> RedirectResponse:
         max_age=600,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        # The application normally receives HTTP from a TLS-terminating proxy.
+        # PUBLIC_URL is validated as HTTPS in production and reflects what the
+        # browser actually uses; the internal ASGI scheme does not.
+        secure=settings.public_url.startswith("https://") or request.url.scheme == "https",
         path="/auth/oauth",
     )
     return response

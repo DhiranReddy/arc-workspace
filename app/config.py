@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     email_from: str = "Arc <no-reply@example.com>"
     # Where the app is reached, so emails can carry whole links. Paths alone without it.
     public_url: str = ""
+    # Extra exact Host header names for internal load-balancer probes. The
+    # public hostname is always derived from PUBLIC_URL in production.
+    trusted_hosts: str = ""
     # The in-process job that posts standups and sends journal reminders. Off
     # for tests, and for every worker but one if you would rather not rely on
     # the sent-once record to keep them from doubling up.
@@ -60,6 +63,11 @@ class Settings(BaseSettings):
     # Where people download the desktop app -- a release page -- offered in the
     # sidebar. Empty: the sidebar offers installing from the browser instead.
     desktop_download_url: str = ""
+    # Keep platform links empty until signed artifacts have actually been
+    # published. The download page then presents an honest unavailable state
+    # instead of sending visitors to a broken release URL.
+    desktop_macos_url: str = ""
+    desktop_windows_url: str = ""
     # Where errors are reported: a Sentry DSN (pip install '.[observability]').
     # Empty: they are logged, and only logged.
     sentry_dsn: str = ""
