@@ -3,6 +3,7 @@ import {
   beginCommentPost,
   clearAccountCommentDrafts,
   hasCommentDrafts,
+  mergeCommentDraft,
   readCommentDraft,
   removeCommentDraft,
   settleCommentPost,
@@ -29,11 +30,22 @@ test('drafts are story/workspace/account scoped and survive module reload', asyn
   expect(hasCommentDrafts('u2')).toBe(false);
 });
 
+test('a newer remote draft merges without replacing newer local typing', () => {
+  const local = writeCommentDraft(scope, 'Local').draft;
+  const remote = { ...local, text: 'Remote', revision: 'remote', updatedAt: local.updatedAt + 1 };
+  expect(mergeCommentDraft(scope, remote).draft.text).toBe('Remote');
+  expect(
+    mergeCommentDraft(scope, { ...remote, text: 'Older', updatedAt: local.updatedAt }).draft.text,
+  ).toBe('Remote');
+});
+
 test('settling a send preserves edits made while in flight and refuses stale attempts', () => {
   const first = writeCommentDraft(scope, '  Sent text  ');
   const begun = beginCommentPost(scope, first.draft.revision);
   writeCommentDraft(scope, 'A newer thought');
   expect(readCommentDraft(scope).draft.pending).toEqual(begun.draft.pending);
+  const retry = beginCommentPost(scope, readCommentDraft(scope).draft.revision);
+  expect(retry.draft.pending).toEqual(begun.draft.pending);
   settleCommentPost(scope, { id: 'old', text: 'ignored' }, true);
   expect(readCommentDraft(scope).draft.pending).not.toBeNull();
   settleCommentPost(scope, begun.draft.pending, true);

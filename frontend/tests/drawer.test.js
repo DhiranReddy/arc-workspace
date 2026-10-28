@@ -67,7 +67,7 @@ beforeEach(async () => {
     ok: true,
     status: 200,
     json: async () => {
-      if (init?.method === 'PATCH') return apiIssue;
+      if (init?.method === 'PATCH') return { ...apiIssue, version: 4 };
       if (String(path).endsWith('/issues')) return [apiIssue];
       if (String(path).endsWith('/members')) {
         return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8, skills: 'API' }];
@@ -106,6 +106,20 @@ test('renaming a story sends the title and nothing else', async () => {
   await settle();
 
   expect(patched()).toEqual([{ title: 'Renamed by the lead', expected_version: 3 }]);
+});
+
+test('a saved story edit can be undone without overwriting a newer change', async () => {
+  document.querySelector('#issue-title').value = 'Renamed by the lead';
+  document.querySelector('#save-issue').click();
+  await settle();
+  document.querySelector('[data-undo]').click();
+  await settle();
+
+  expect(patched()).toEqual([
+    { title: 'Renamed by the lead', expected_version: 3 },
+    { title: 'Shared story', expected_version: 4 },
+  ]);
+  expect(document.body.textContent).toContain('Story changes undone.');
 });
 
 test('repointing sends only the points, leaving a concurrent rename alone', async () => {

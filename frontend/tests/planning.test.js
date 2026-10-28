@@ -66,6 +66,51 @@ const mockApi = () => {
       }
       if (init?.method === 'POST' && url.includes('/apply')) return [];
       if (init?.method === 'POST' && url.includes('/plan')) return emptyPlan;
+      if (url.endsWith('/issues/i2/split')) {
+        return {
+          parts: [
+            {
+              title: 'No room · first slice',
+              description: 'Small enough to schedule independently.',
+              story_points: 2,
+              issue_type: 'story',
+              acceptance: ['First outcome is usable'],
+            },
+            {
+              title: 'No room · second slice',
+              description: 'The remaining independently valuable outcome.',
+              story_points: 1,
+              issue_type: 'story',
+              acceptance: ['Second outcome is usable'],
+            },
+          ],
+          note: 'Review before applying.',
+          generated_by: 'rules',
+        };
+      }
+      if (url.endsWith('/sprints/s1/issues')) {
+        return [
+          {
+            id: 'i1',
+            sprint_id: 's1',
+            title: 'Checkout rollback',
+            issue_type: 'story',
+            story_points: 5,
+            status: 'todo',
+            version: 1,
+          },
+          {
+            id: 'i2',
+            sprint_id: 's1',
+            title: 'No room',
+            description: 'Too large for remaining capacity.',
+            issue_type: 'story',
+            story_points: 3,
+            status: 'todo',
+            version: 1,
+          },
+        ];
+      }
       if (url.endsWith('/members'))
         return [
           { id: 'u1', name: 'Ada', capacity_hours_per_day: 8 },
@@ -76,6 +121,7 @@ const mockApi = () => {
           {
             id: 's1',
             name: 'S6',
+            goal: 'Stabilize checkout payments',
             start_date: '2026-09-07',
             end_date: '2026-09-18',
             committed_story_points: 20,
@@ -89,6 +135,11 @@ const mockApi = () => {
       if (url.endsWith('/memories')) {
         return [
           {
+            id: 'memory-decision',
+            kind: 'decision',
+            summary: 'Never release checkout changes without rollback support',
+          },
+          {
             id: 'memory-1',
             kind: 'event',
             summary: 'Planner review for S5.',
@@ -98,6 +149,32 @@ const mockApi = () => {
               owner_changes: 2,
               estimate_changes: 1,
               rejected: 1,
+              items: [
+                {
+                  issue_id: 'story-1',
+                  suggested_owner_id: 'u1',
+                  suggested_points: 3,
+                  confidence: 'high',
+                  applied_owner_id: 'u1',
+                  applied_points: 3,
+                },
+                {
+                  issue_id: 'story-2',
+                  suggested_owner_id: 'u1',
+                  suggested_points: 5,
+                  confidence: 'high',
+                  applied_owner_id: 'u2',
+                  applied_points: 8,
+                },
+                {
+                  issue_id: 'story-3',
+                  suggested_owner_id: 'u2',
+                  suggested_points: 2,
+                  confidence: 'medium',
+                  applied_owner_id: 'u2',
+                  applied_points: 2,
+                },
+              ],
             },
           },
           {
@@ -176,6 +253,27 @@ test('an over-assigned signal leads straight to a rebalance', async () => {
 
   expect(planRequests().at(-1)).toBe('?headroom=0.15&rebalance=true');
   expect(document.querySelector('.plan-summary').textContent).toContain('Rebalanced');
+  const alignment = document.querySelector('.goal-intelligence');
+  expect(alignment.textContent).toContain('Stabilize checkout payments');
+  expect(alignment.textContent).toContain('Checkout rollback');
+  expect(alignment.textContent).toContain('Review against approved decisions');
+  expect(alignment.textContent).toContain('not automatic conflict judgments');
+});
+
+test('an unplanned story leads directly into an editable AI split review', async () => {
+  document.querySelector('[data-view="overview"]').click();
+  await settle();
+  document.querySelector('[data-rebalance]').click();
+  await settle();
+
+  const split = document.querySelector('[data-plan-split="i2"]');
+  expect(split.textContent).toContain('Split with AI');
+  split.click();
+  await settle();
+
+  expect(document.querySelector('#issue-drawer')).not.toBeNull();
+  expect(document.querySelector('[data-split-field="title"]').value).toBe('No room · first slice');
+  expect(document.querySelector('#split-apply')).not.toBeNull();
 });
 
 test('what-if disruption changes the projection without applying the plan', async () => {
@@ -201,6 +299,10 @@ test('planner review history shows decision counts without claiming accuracy', a
   expect(scorecard.textContent).toContain('4accepted unchanged');
   expect(scorecard.textContent).toContain('2owner changes');
   expect(scorecard.textContent).toContain('not an AI accuracy score');
+  expect(scorecard.textContent).toContain('50% review stability');
+  expect(scorecard.textContent).toContain('needs stronger evidence');
+  expect(scorecard.textContent).toContain('100% review stability');
+  expect(scorecard.textContent).toContain('not an AI accuracy score or employee score');
   expect(scorecard.textContent).toContain('4 of 5 reviewed suggestions completed');
   expect(scorecard.textContent).toContain('2 resized later');
   expect(scorecard.textContent).toContain('40% were resized after planning');
@@ -213,7 +315,7 @@ test('readiness exposes weak planning inputs without blocking a preview', async 
 
   const readiness = document.querySelector('.sprint-readiness');
   expect(readiness.textContent).toContain('Needs review');
-  expect(readiness.textContent).toContain('Add a concrete outcome');
+  expect(readiness.textContent).toContain('Stabilize checkout payments');
   expect(readiness.textContent).toContain('Warnings do not block planning');
   expect(document.querySelector('#make-plan')).not.toBeNull();
 });

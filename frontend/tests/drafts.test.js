@@ -50,6 +50,30 @@ test('a late completion cannot remove a newer tab’s draft', () => {
   expect(drafts.removeJournalDraft(scope, second.revision)).toBe(true);
 });
 
+test('a newer remote draft merges without replacing newer local writing', () => {
+  const local = drafts.writeJournalDraft(scope, note).draft;
+  const remote = {
+    ...local,
+    text: 'Written elsewhere',
+    revision: 'remote',
+    updatedAt: local.updatedAt + 1,
+  };
+  expect(drafts.mergeJournalDraft(scope, remote).draft.text).toBe('Written elsewhere');
+  expect(
+    drafts.mergeJournalDraft(scope, { ...remote, text: 'Old', updatedAt: local.updatedAt }).draft
+      .text,
+  ).toBe('Written elsewhere');
+});
+
+test('unconfirmed saves do not silently expire', () => {
+  vi.useFakeTimers();
+  const pending = { text: 'Possibly saved', day: note.day, shared: true };
+  drafts.writeJournalDraft(scope, { ...note, pending });
+  vi.advanceTimersByTime(8 * 86400000);
+  expect(drafts.readJournalDraft(scope).draft.pending).toEqual(pending);
+  vi.useRealTimers();
+});
+
 test('expired, malformed, oversized and impossible-date drafts do not restore', () => {
   drafts.writeJournalDraft(scope, note);
   const key = localStorage.key(0);

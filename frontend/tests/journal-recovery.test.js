@@ -127,6 +127,9 @@ test('a lost save response survives re-entry and requires approval before anothe
   document.querySelector('#confirmation-accept').click();
   await settle();
   expect(posts()).toHaveLength(2);
+  expect(new Headers(posts()[1][1].headers).get('X-Operation-ID')).toBe(
+    new Headers(posts()[0][1].headers).get('X-Operation-ID'),
+  );
   expect(readJournalDraft(scope).draft).toBeNull();
   expect(document.querySelector('#journal-text').value).toBe('');
 });

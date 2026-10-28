@@ -63,6 +63,9 @@ test('drafts from notes are added only as ticked, with their criteria as a check
       },
     ],
     already: ['ATL-1 Export invoices as PDF'],
+    decisions: ['Retry policy approved'],
+    follow_ups: ['Ada will confirm limits'],
+    private: false,
     generated_by: 'Qwen2.5-7B-Instruct-4bit (local)',
     note: '',
   };
@@ -75,6 +78,17 @@ test('drafts from notes are added only as ticked, with their criteria as a check
   document.querySelector('#modal-form').requestSubmit();
   await settle();
   expect(document.querySelector('.from-notes').textContent).toContain('Already in the backlog');
+  expect(document.querySelector('.from-notes').textContent).toContain('Retry policy approved');
+  expect(document.querySelector('.from-notes').textContent).toContain('Ada will confirm limits');
+
+  document.querySelector('#notes-remember').click();
+  await settle();
+  expect(sent.filter(([path]) => path.endsWith('/memories')).map(([, body]) => body)).toEqual([
+    [
+      { kind: 'decision', summary: 'Retry policy approved' },
+      { kind: 'event', summary: 'Ada will confirm limits' },
+    ],
+  ]);
 
   document.querySelector('[data-draft="1"]').checked = false;
   document.querySelector('#notes-add').click();
@@ -90,6 +104,30 @@ test('drafts from notes are added only as ticked, with their criteria as a check
       checklist: [{ text: 'Retries three times' }],
     },
   ]);
+});
+
+test('private 1-on-1 outcomes cannot be published into shared decision memory', async () => {
+  await boot('backlog', (path) =>
+    path.endsWith('/stories/from-notes')
+      ? {
+          stories: [],
+          already: [],
+          decisions: ['Protect focus time'],
+          follow_ups: [],
+          private: true,
+          generated_by: 'local model',
+          note: '',
+        }
+      : undefined,
+  );
+  document.querySelector('#stories-from-notes').click();
+  document.querySelector('#modal-form').elements.context.value = 'private_1on1';
+  document.querySelector('#modal-form').elements.notes.value = 'Protect focus time.';
+  document.querySelector('#modal-form').requestSubmit();
+  await settle();
+
+  expect(document.querySelector('#notes-remember')).toBeNull();
+  expect(document.querySelector('.meeting-privacy').textContent).toContain('never copied');
 });
 
 test('the update is edited in place and opened in the reader’s email', async () => {

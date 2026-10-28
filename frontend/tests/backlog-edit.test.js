@@ -32,13 +32,25 @@ beforeEach(async () => {
     story_points: 0,
     status: 'todo',
     assignee_id: null,
+    checklist: [],
     version: 7,
   };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => ({
     ok: true,
     status: 200,
     json: async () => {
-      if (init?.method === 'PATCH') return waiting;
+      if (init?.method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        return { ...waiting, ...body, version: 8 };
+      }
+      if (init?.method === 'POST' && String(path).endsWith('/stories/draft'))
+        return {
+          acceptance: [
+            'Returns a stable error after three retries',
+            'Duplicate requests remain idempotent',
+          ],
+          generated_by: 'local-model',
+        };
       if (String(path).includes('/backlog')) return [waiting];
       if (String(path).endsWith('/members')) {
         return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8, skills: 'API' }];
@@ -95,4 +107,28 @@ test('its priority shows in the table, and a changed one is sent on its own', as
   await settle();
 
   expect(patched().at(-1)).toEqual({ priority: 'high', expected_version: 7 });
+});
+
+test('acceptance criteria are proposed first and saved only after explicit selection', async () => {
+  document.querySelector('[data-open-issue="b1"]').click();
+  await settle();
+  document.querySelector('#acceptance-review').click();
+  await settle();
+
+  expect(patched()).toEqual([]);
+  const proposal = document.querySelector('.acceptance-proposal');
+  expect(proposal.textContent).toContain('Returns a stable error after three retries');
+  expect(document.querySelector('.acceptance-quality').textContent).toContain(
+    'does not silently rewrite scope',
+  );
+  document.querySelector('[data-acceptance-proposal="1"]').checked = false;
+  document.querySelector('#acceptance-add').click();
+  await settle();
+
+  expect(patched()).toEqual([
+    {
+      checklist: [{ text: 'Returns a stable error after three retries' }],
+      expected_version: 7,
+    },
+  ]);
 });

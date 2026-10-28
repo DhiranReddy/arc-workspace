@@ -96,6 +96,31 @@ test('a sprint with no burndown says so instead of drawing a flat line', async (
   expect(document.querySelector('.chart-empty')).not.toBeNull();
 });
 
+test('leads can review legacy completion dates before repairing burndown history', async () => {
+  seed({ summary: SUMMARY, view: 'analytics' });
+  vi.resetModules();
+  await import('../product.js');
+  const { state } = await import('../modules/state.js');
+  state.completionGaps = [
+    {
+      issue_id: 'i-old',
+      number: 12,
+      title: 'Legacy refund work',
+      version: 1,
+      sprint_name: 'Sprint 05',
+      start_date: '2026-08-24',
+      end_date: '2026-09-04',
+      suggested_on: '2026-09-04',
+    },
+  ];
+  document.dispatchEvent(new Event('aas:synced'));
+
+  const repair = document.querySelector('[data-completion-repair="i-old"]');
+  expect(repair).not.toBeNull();
+  expect(document.querySelector('[data-completion-date="i-old"]').value).toBe('2026-09-04');
+  expect(repair.closest('.card').textContent).toContain('never applied automatically');
+});
+
 test('the narrative and its signals render, attributed to their source', async () => {
   seed({ summary: SUMMARY, narrative: NARRATIVE });
   vi.resetModules();
@@ -107,6 +132,33 @@ test('the narrative and its signals render, attributed to their source', async (
   expect(panel.textContent).toContain('Written by claude-opus-5');
   const levels = [...panel.querySelectorAll('.signal')].map((el) => el.className);
   expect(levels).toEqual(['signal risk', 'signal watch']);
+});
+
+test('leads get an evidence-backed Sprint Commander queue with reviewable actions', async () => {
+  seed({
+    project: { id: 'p1', name: 'Atlas', key: 'ATL', owner_id: 'u1' },
+    summary: SUMMARY,
+    narrative: NARRATIVE,
+  });
+  vi.resetModules();
+  await import('../product.js');
+
+  const commander = document.querySelector('.sprint-commander');
+  expect(commander).not.toBeNull();
+  expect(commander.textContent).toContain('Today’s decisions, in order.');
+  expect(commander.textContent).toContain('Burndown is 2 points behind.');
+  expect(commander.textContent).toContain('no change is automatic');
+  expect(commander.textContent).toContain('claude-opus-5');
+  expect(commander.querySelector('[data-rebalance]')).not.toBeNull();
+  expect(commander.querySelector('[data-view="plan"]')).not.toBeNull();
+});
+
+test('Sprint Commander stays lead-only', async () => {
+  seed({ summary: SUMMARY, narrative: NARRATIVE });
+  vi.resetModules();
+  await import('../product.js');
+
+  expect(document.querySelector('.sprint-commander')).toBeNull();
 });
 
 test('a rule-written narrative is labelled as coming from the data', async () => {
@@ -186,4 +238,92 @@ test('the dashboard shows each day, who is on what, and the sprint as a gauge', 
   expect(line).toContain('In progress');
   // 5 of 10 points done.
   expect(document.querySelector('.gauge p strong').textContent).toBe('50%');
+});
+
+test('analytics explains predictive sprint and story risks with reviewable interventions', async () => {
+  seed({
+    view: 'analytics',
+    summary: {
+      ...SUMMARY,
+      finish_chance: {
+        probability: 38,
+        remaining_points: 8,
+        days_left: 2,
+        days_sampled: 18,
+      },
+    },
+    issues: [
+      { id: 'blocker', sprintId: 's1', title: 'Gateway contract', points: 3, status: 'todo' },
+      {
+        id: 'checkout',
+        sprintId: 's1',
+        title: 'Checkout recovery',
+        points: 5,
+        status: 'in_progress',
+        assignee: 'u1',
+        blockedBy: ['blocker'],
+      },
+    ],
+  });
+  vi.resetModules();
+  await import('../product.js');
+
+  const radar = document.querySelector('.predictive-risk');
+  expect(radar.textContent).toContain('38%');
+  expect(radar.textContent).toContain('2,000 replays of 18 actual delivery days');
+  expect(radar.textContent).toContain('Checkout recovery');
+  expect(radar.textContent).toContain('unfinished dependency');
+  expect(radar.querySelector('[data-rebalance]')).not.toBeNull();
+  expect(radar.querySelector('[data-open-issue="checkout"]')).not.toBeNull();
+  expect(radar.textContent).toContain('not sentiment or employee surveillance');
+  const rescue = radar.querySelector('.rescue-plans');
+  expect(rescue.textContent).toContain('Three recovery paths');
+  expect(rescue.textContent).toContain('Rebalance ownership');
+  expect(rescue.textContent).toContain('Reduce lower-priority scope');
+  expect(rescue.textContent).toContain('Split the riskiest story');
+  expect(rescue.querySelectorAll('article')).toHaveLength(3);
+  expect(rescue.textContent).toContain('nothing applied');
+  const release = document.querySelector('.release-readiness');
+  expect(release.textContent).toContain('38% on-time chance');
+  expect(release.textContent).toContain('unfinished dependencies');
+  expect(release.textContent).toContain('Arc cannot approve or execute a release');
+  expect(release.querySelector('[data-view="work"]')).not.toBeNull();
+});
+
+test('dependency intelligence proposes an explicit text match without changing the graph', async () => {
+  seed({
+    view: 'work',
+    summary: SUMMARY,
+    issues: [
+      {
+        id: 'gateway',
+        sprintId: 's1',
+        title: 'Payment gateway contract',
+        description: '',
+        points: 3,
+        status: 'in_progress',
+        blockedBy: [],
+      },
+      {
+        id: 'checkout',
+        sprintId: 's1',
+        title: 'Checkout recovery',
+        description: 'Requires the payment gateway contract before implementation.',
+        points: 5,
+        status: 'todo',
+        blockedBy: [],
+      },
+    ],
+  });
+  vi.resetModules();
+  await import('../product.js');
+
+  const intelligence = document.querySelector('.dependency-intelligence');
+  expect(intelligence.textContent).toContain('Checkout recovery');
+  expect(intelligence.textContent).toContain('Payment gateway contract');
+  expect(intelligence.textContent).toContain('1 story downstream');
+  expect(intelligence.textContent).toContain('graph is never changed automatically');
+  expect(intelligence.querySelector('[data-open-issue="checkout"]')).not.toBeNull();
+  const { state } = await import('../modules/state.js');
+  expect(state.issues.find((issue) => issue.id === 'checkout').blockedBy).toEqual([]);
 });

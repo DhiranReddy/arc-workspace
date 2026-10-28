@@ -37,6 +37,7 @@ const data = () => ({
     receipt_required: true,
     allow_receipt_exception: false,
     receipt_quota_mb: 100,
+    leave_requests_enabled: false,
     leave_enabled: false,
     annual_leave_days: '0',
     leave_accrual: 'annual',
@@ -96,6 +97,22 @@ test('policy edits pin their original revision and never silently replace a newe
   await settle();
   const call = apiRequest.mock.calls.find(([, init]) => init.method === 'PUT');
   expect(JSON.parse(call[1].body)).toMatchObject({ expected_version: 0, annual_leave_days: '24' });
+});
+
+test('pilot readiness shows explicit workflow decisions', () => {
+  paint();
+  const panel = document.querySelector('#company-readiness');
+  expect(panel.textContent).toContain('Weekly time entry: disabled');
+  expect(panel.textContent).toContain('Expense claims: disabled');
+  expect(panel.textContent).toContain('Employee leave requests: disabled');
+
+  state.companyData.policy.timesheet_enabled = true;
+  state.companyData.policy.expense_enabled = true;
+  state.companyData.policy.leave_requests_enabled = true;
+  paint();
+  expect(document.querySelector('#company-readiness').textContent).toContain(
+    'Weekly time entry: enabled',
+  );
 });
 test('unconfirmed policy requests freeze fields and retry the same operation', async () => {
   const writes = [];

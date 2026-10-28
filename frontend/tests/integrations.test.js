@@ -13,7 +13,15 @@ const settle = async () => {
 const CSV = 'Summary,Status\nRebuild checkout,To Do\nFix refunds,In Progress\n';
 const PREVIEW = {
   rows: [
-    { title: 'Rebuild checkout', story_points: 5, issue_type: 'story', assignee_name: 'Grace' },
+    {
+      title: 'Rebuild checkout',
+      story_points: 5,
+      issue_type: 'story',
+      assignee_name: 'Grace',
+      labels: ['payments', 'launch'],
+      completed_on: '2026-09-18',
+      sprint_name: 'Sprint 5',
+    },
     { title: 'Fix refunds', story_points: 2, issue_type: 'bug', assignee_name: '' },
   ],
   warnings: ['1 finished stories were left out: importing them would date work to today.'],
@@ -73,6 +81,8 @@ test('an import is previewed before a single story is written', async () => {
   expect(preview).toContain('2 stories ready to import');
   expect(preview).toContain('finished stories were left out');
   expect(preview).toContain('Rebuild checkout');
+  expect(preview).toContain('#payments #launch');
+  expect(preview).toContain('done 2026-09-18 in Sprint 5');
 
   document.querySelector('#import-accept').click();
   await settle();

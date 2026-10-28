@@ -120,7 +120,10 @@ test('posting sends the words, shows them, and clears the box', async () => {
   await settle();
 
   const posted = globalThis.fetch.mock.calls.find(([, init]) => init?.method === 'POST');
-  expect(JSON.parse(posted[1].body)).toEqual({ text: 'Shipping v2 then.' });
+  expect(JSON.parse(posted[1].body)).toEqual({
+    text: 'Shipping v2 then.',
+    operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+  });
   expect(document.querySelectorAll('.comment')).toHaveLength(3);
   expect(document.querySelector('#comment-text').value).toBe('');
 });
@@ -190,7 +193,7 @@ test('closing and reopening recovers a draft; discard is deliberate and does not
   await open();
   expect(document.querySelector('#comment-text').value).toBe('Unsent decision');
   expect(document.querySelector('#comment-device-status').textContent).toContain(
-    'saved on this device',
+    'syncs while connected',
   );
   document.querySelector('#comment-discard').click();
   document.querySelector('#confirmation-cancel').click();
@@ -251,7 +254,9 @@ test('lost and malformed send results remain visible and never automatically rep
   await open();
   expect(posts()).toHaveLength(1);
   document.querySelector('#post-comment').click();
-  expect(document.querySelector('#confirmation').textContent).toContain('avoid posting it twice');
+  expect(document.querySelector('#confirmation').textContent).toContain(
+    'cannot create a duplicate',
+  );
   document.querySelector('#confirmation-cancel').click();
   await settle();
   expect(posts()).toHaveLength(1);
@@ -264,6 +269,10 @@ test('lost and malformed send results remain visible and never automatically rep
   document.querySelector('#confirmation-accept').click();
   await settle();
   expect(posts()).toHaveLength(2);
+  const attempts = globalThis.fetch.mock.calls
+    .filter(([url, init]) => init?.method === 'POST' && String(url).endsWith('/comments'))
+    .map(([, init]) => JSON.parse(init.body));
+  expect(attempts[1].operation_id).toBe(attempts[0].operation_id);
   expect(document.querySelector('.comment-pending pre').textContent).toBe('Possibly sent');
   expect(document.querySelector('#comment-text').value).toBe('Possibly sent');
 });

@@ -81,6 +81,12 @@ test('a starter question is asked, and the answer comes back marked as the AI’
   expect(answer.textContent).toContain('Qwen2.5-7B-Instruct-4bit (local)');
 });
 
+test('stakeholder questions are offered with a grounding promise', () => {
+  const stakeholder = document.querySelector('.stakeholder-ask');
+  expect(stakeholder.textContent).toContain('What could delay the release?');
+  expect(stakeholder.textContent).toContain('forecasts, decisions and cited work');
+});
+
 test('a settled conversation can be cleared for a fresh question', async () => {
   document.querySelector('[data-ask="Who has room this sprint?"]').click();
   await settle();
@@ -111,16 +117,37 @@ test('a follow-up carries the conversation so far', async () => {
   expect(second.question).toBe('And after them?');
 });
 
-test('nothing changes until Apply, and Apply makes exactly that change', async () => {
+test('nothing changes until a proposal is reviewed and explicitly confirmed', async () => {
   document.querySelector('[data-ask="Who has room this sprint?"]').click();
   await settle();
   expect(calls('PATCH', '/projects/p1/issues/i12')).toEqual([]);
 
-  document.querySelector('[data-apply="1:0"]').click();
+  document.querySelector('[data-review-proposal="1:0"]').click();
+  await settle();
+  expect(calls('PATCH', '/projects/p1/issues/i12')).toEqual([]);
+  const review = document.querySelector('.ask-action-review');
+  expect(review.textContent).toContain('Review before applying');
+  expect(review.textContent).toContain('Give ATL-12 Dispute handling to Marcus Chen');
+  expect(review.textContent).toContain('Human approval required');
+
+  document.querySelector('[data-confirm-proposal="1:0"]').click();
   await settle();
 
   expect(calls('PATCH', '/projects/p1/issues/i12')).toEqual([{ assignee_id: 'u3' }]);
   expect(document.querySelector('.ask-applied').textContent).toBe('Applied');
+});
+
+test('a proposal review can be cancelled without changing the workspace', async () => {
+  document.querySelector('[data-ask="Who has room this sprint?"]').click();
+  await settle();
+  document.querySelector('[data-review-proposal="1:0"]').click();
+  await settle();
+  document.querySelector('[data-cancel-proposal="1:0"]').click();
+  await settle();
+
+  expect(document.querySelector('.ask-action-review')).toBeNull();
+  expect(document.querySelector('[data-review-proposal="1:0"]')).not.toBeNull();
+  expect(calls('PATCH', '/projects/p1/issues/i12')).toEqual([]);
 });
 
 test('a story the answer names opens in its panel', async () => {
@@ -157,12 +184,12 @@ test('the answer shows as it is written, then settles into the checked one', asy
   push({ text: 'the most room.' });
   await settle();
   expect(document.querySelector('#ask-live').textContent).toBe('Marcus Chen has the most room.');
-  expect(document.querySelector('[data-apply]')).toBeNull(); // nothing to apply yet
+  expect(document.querySelector('[data-review-proposal]')).toBeNull(); // nothing to review yet
 
   push({ done: ANSWER });
   push(null);
   await settle();
   expect(document.querySelector('#ask-live')).toBeNull();
   expect(document.querySelector('#assistant').textContent).toContain(ANSWER.answer);
-  expect(document.querySelector('[data-apply]')).not.toBeNull();
+  expect(document.querySelector('[data-review-proposal]')).not.toBeNull();
 });

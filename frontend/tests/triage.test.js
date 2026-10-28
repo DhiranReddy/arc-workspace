@@ -13,6 +13,27 @@ beforeEach(async () => {
   localStorage.setItem('aas_token', 'token');
   localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
   localStorage.setItem('aas_view', JSON.stringify('backlog'));
+  localStorage.setItem(
+    'aas_backlog',
+    JSON.stringify([
+      {
+        id: 'refund-story',
+        title: 'Refund recovery',
+        description: 'Partial refunds',
+        status: 'todo',
+      },
+    ]),
+  );
+  localStorage.setItem(
+    'aas_memories',
+    JSON.stringify([
+      {
+        id: 'decision-1',
+        kind: 'decision',
+        summary: 'Partial refunds require idempotent recovery',
+      },
+    ]),
+  );
   waiting = [
     {
       id: 't1',
@@ -52,6 +73,23 @@ beforeEach(async () => {
         throw new TypeError('Response lost after commit');
       }
     } else if (path.endsWith('/triage')) body = waiting;
+    else if (path.includes('/backlog'))
+      body = [
+        {
+          id: 'refund-story',
+          title: 'Refund recovery',
+          description: 'Partial refunds',
+          status: 'todo',
+        },
+      ];
+    else if (path.endsWith('/memories'))
+      body = [
+        {
+          id: 'decision-1',
+          kind: 'decision',
+          summary: 'Partial refunds require idempotent recovery',
+        },
+      ];
     else if (/summary|narrative|standup|history/.test(path)) body = null;
     return { ok: true, status: 200, headers: new Headers(), json: async () => body };
   });
@@ -76,6 +114,17 @@ test('a drafted report is taken in, and one still drafting says so', async () =>
   await settle();
   expect(posted).toEqual(['/triage/t1/accept']);
   expect(document.querySelector('.triage').textContent).toContain('1 report');
+});
+
+test('a Sentry report gets a blameless learning pack without creating follow-up work', () => {
+  const learning = document.querySelector('.incident-learning');
+  expect(learning.textContent).toContain('Blameless evidence pack');
+  expect(learning.textContent).toContain('Refund recovery');
+  expect(learning.textContent).toContain('Partial refunds require idempotent recovery');
+  expect(learning.textContent).toContain(
+    'does not assign blame or add follow-up work automatically',
+  );
+  expect(learning.querySelector('[data-open-issue="refund-story"]')).not.toBeNull();
 });
 
 test('a lost acceptance response preserves review edits and retries the same request', async () => {

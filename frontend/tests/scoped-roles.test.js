@@ -57,6 +57,69 @@ test('organization admins have a scoped, multi-role editor with stable input IDs
   expect(document.querySelector('#access-reports-u2')).not.toBeNull();
 });
 
+test('sustainability flags repeated work pressure without producing a people score', () => {
+  state.history = {
+    sprints: [],
+    hours_by_member: {},
+    sustainability: [
+      {
+        sprint_id: 's1',
+        member_id: 'u1',
+        utilization_percent: 112,
+        story_count: 5,
+        workstreams: 4,
+        maintenance_points: 3,
+      },
+      {
+        sprint_id: 's2',
+        member_id: 'u1',
+        utilization_percent: 108,
+        story_count: 4,
+        workstreams: 3,
+        maintenance_points: 5,
+      },
+    ],
+  };
+  state.issues = [
+    { id: 'i1', assignee: 'u1', status: 'todo', points: 5, type: 'bug', labels: ['payments'] },
+    { id: 'i2', assignee: 'u1', status: 'todo', points: 3, type: 'task', labels: ['ops'] },
+  ];
+  document.body.innerHTML = team();
+
+  const panel = document.querySelector('.sustainability');
+  expect(panel.textContent).toContain('2 sprints above recorded capacity');
+  expect(panel.textContent).toContain('bugs or maintenance');
+  expect(panel.textContent).toContain('does not infer burnout');
+  expect(panel.textContent).not.toContain('performance score:');
+});
+
+test('skill growth recommends only a candidate with related delivery evidence and capacity', () => {
+  state.members[0].skills = 'Payments';
+  state.summary = {
+    members: [
+      { member_id: 'u1', utilization_percent: 70 },
+      { member_id: 'u2', utilization_percent: 55 },
+    ],
+  };
+  state.issues = [
+    {
+      id: 'done-1',
+      assignee: 'u2',
+      status: 'done',
+      title: 'Payments reconciliation support',
+      description: '',
+      labels: [],
+    },
+  ];
+  document.body.innerHTML = team();
+
+  const growth = document.querySelector('.skill-growth');
+  expect(growth.textContent).toContain('Payments');
+  expect(growth.textContent).toContain('Grace');
+  expect(growth.textContent).toContain('1 related completed story');
+  expect(growth.textContent).toContain('development opportunities');
+});
+
 test('a cached review becomes unavailable after its reporting permission is revoked', () => {
   state.memoryTab = 'reviews';
   state.review = { member_id: 'u2', summary: 'Sensitive old review' };

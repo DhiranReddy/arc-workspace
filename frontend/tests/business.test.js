@@ -19,6 +19,7 @@ const data = () => ({
   name: 'Company',
   week: '2026-10-05',
   admin: false,
+  policy: { timesheet_enabled: true, expense_enabled: true, cost_centres: [] },
   people: [{ id: 'u1', name: 'Ada' }],
   reviewers: [{ id: 'u2', name: 'Manager' }],
   projects: [],
@@ -56,6 +57,17 @@ beforeEach(() => {
 test('weeks normalize to Monday, including Sundays', () => {
   expect(monday('2026-10-11')).toBe('2026-10-05');
   expect(monday('2026-10-05')).toBe('2026-10-05');
+});
+
+test('weekly time entry is unavailable until company policy is enabled', () => {
+  state.businessData.policy.timesheet_enabled = false;
+
+  paint();
+
+  expect(document.querySelector('#business-sheet-form')).toBeNull();
+  expect(document.querySelector('#weekly-time').textContent).toContain(
+    'Weekly time entry is not enabled',
+  );
 });
 
 test('an unchanged API week with nullable fields can be submitted', async () => {
@@ -178,6 +190,17 @@ test('finance reviewers are available for claims, not timesheets', () => {
   paint();
   expect(document.querySelector('#business-reviewer-claim').textContent).toContain('Finance');
   expect(document.querySelector('#business-reviewer-sheet').textContent).not.toContain('Finance');
+});
+
+test('expense collection is unavailable until company policy is enabled', () => {
+  state.businessData.policy.expense_enabled = false;
+
+  paint();
+
+  expect(document.querySelector('#business-expense-form')).toBeNull();
+  expect(document.querySelector('#expense-compose').textContent).toContain(
+    'Expense claims are not enabled',
+  );
 });
 
 test('private company data is organization-fenced and escaped', () => {
