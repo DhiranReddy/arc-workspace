@@ -161,6 +161,7 @@ def callback(provider: str, request: Request, state: str = "", code: str = "", e
     if not store.claim(f"calendar-consent:{state}"):
         raise HTTPException(400, "This calendar consent has already been used")
     response = RedirectResponse("/#calendar=cancelled" if error else "/#calendar=connected", 303)
+    response.headers["Cache-Control"] = "no-store"
     response.delete_cookie("arc_calendar_consent", path="/auth/me/calendars")
     if error:
         return response

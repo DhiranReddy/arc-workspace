@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
+from .. import ratelimit
 from ..auth import ACCESS_TOKEN_DAYS, decode_access_token, verify_password
 from ..dependencies import current_user, oauth2_scheme, revoked_session
 from ..models import (
@@ -225,6 +226,7 @@ def delete_my_account(
     you own alone is deleted with everything in it.
     """
     if not verify_password(payload.password, user["password_hash"]):
+        ratelimit.failed_reauthentication(user["id"])
         raise HTTPException(status_code=403, detail="That password is not right")
     me = UUID(user["id"])
     projects = store.get_user_projects(me)

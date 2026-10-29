@@ -42,8 +42,9 @@ def predicate(query):
                         "(" + " OR ".join(sql for sql, _ in children) + ")" if children else "FALSE"
                     )
                     args.extend(arg for _, values in children for arg in values)
-                elif operator in ("$gte", "$lte"):
-                    pieces.append("data ->> %s " + (">=" if operator == "$gte" else "<=") + " %s")
+                elif operator in ("$lt", "$gte", "$lte"):
+                    comparison = {"$lt": "<", "$gte": ">=", "$lte": "<="}[operator]
+                    pieces.append("data ->> %s " + comparison + " %s")
                     args.extend([key, operand])
                 else:
                     raise ValueError(f"Unsupported repository operator: {operator}")

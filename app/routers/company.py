@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
+from .. import ratelimit
 from ..company import (
     employee,
     leave_balance,
@@ -368,7 +369,8 @@ def cancel_delegation(org_id: UUID, record_id: UUID, user=Depends(current_user))
 @router.post("/organizations/{org_id}/company-invitations", status_code=201)
 def invite(org_id: UUID, payload: CompanyInvitationCreate, user=Depends(current_user)):
     def apply():
-        org = organization_for(org_id, fresh_user(user), admin=True)
+        fresh = fresh_user(user)
+        org = organization_for(org_id, fresh, admin=True)
         rows = store.workspace_records("company_invitations", id=payload.id)
         if rows:
             row = rows[0]
@@ -382,12 +384,22 @@ def invite(org_id: UUID, payload: CompanyInvitationCreate, user=Depends(current_
         existing = store.find_user_by_email(payload.email)
         if existing and UUID(existing["id"]) in org.member_ids:
             raise HTTPException(409, "This person already belongs to the organization")
+        now = datetime.now(UTC)
+        for row in store.workspace_records(
+            "company_invitations", organization_id=org.id, email=payload.email
+        ):
+            if row.status == "pending":
+                if row.expires_at > now:
+                    return row
+                row.status = "expired"
+                store.save_workspace_record("company_invitations", row)
+        ratelimit.company_invitation(str(org.id), fresh["id"])
         return store.save_workspace_record(
             "company_invitations",
             CompanyInvitation(
                 organization_id=org.id,
                 invited_by=UUID(user["id"]),
-                expires_at=datetime.now(UTC) + timedelta(days=7),
+                expires_at=now + timedelta(days=7),
                 **payload.model_dump(),
             ),
         )

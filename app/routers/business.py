@@ -535,9 +535,9 @@ async def upload_receipt(
         raise HTTPException(403, "Only the requester attaches receipts")
     data = bytearray()
     async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > 5 * 1024 * 1024:
+        if len(data) + len(chunk) > 5 * 1024 * 1024:
             raise HTTPException(413, "Receipts can be up to 5 MB")
+        data.extend(chunk)
     kind = next(
         (
             mime

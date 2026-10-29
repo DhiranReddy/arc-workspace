@@ -25,6 +25,7 @@ from ..insights import build_burndown, build_signals, story_risks
 from ..memory import event
 from ..models import (
     AssignmentPlan,
+    BoardColumn,
     Comment,
     CommentPost,
     CommentView,
@@ -341,11 +342,10 @@ def delete_project_holiday(
     project = require_project_member(project_id, user)
     holiday = store.get_holiday(holiday_id)
     ours = holiday and (
-        holiday.member_id in project.member_ids
-        if holiday.member_id
-        else holiday.project_id == project_id
+        holiday.project_id == project_id
+        and (holiday.member_id in project.member_ids if holiday.member_id else True)
     )
-    if not ours or (project.access_policy == 2 and holiday.project_id != project_id):
+    if not ours:
         raise HTTPException(status_code=404, detail="Holiday not found")
     if project.access_policy == 2 and not is_org_admin(project, user):
         raise HTTPException(
@@ -602,6 +602,39 @@ def _risks(project: Project, issues: list[Issue]) -> dict[UUID, str]:
     return story_risks(issues, daily, rate, project_today(project))
 
 
+def _column_for_issue(project: Project, issue: Issue) -> BoardColumn | None:
+    """Resolve legacy issues without a stored column to their state's first column."""
+    if issue.column:
+        return next((column for column in project.columns if column.id == issue.column), None)
+    return next((column for column in project.columns if column.status is issue.status), None)
+
+
+def _check_wip_limit(
+    project: Project, target: Issue, existing_issue_id: UUID | None = None
+) -> None:
+    """Reject sprint-board writes that would put one more story over a limit.
+
+    Backlog intake is intentionally unlimited; callers invoke this for a new
+    story only when it is entering a sprint. Explicit board moves are checked
+    even when the story is being returned to the backlog.
+    """
+    column = _column_for_issue(project, target)
+    if column is None or column.limit is None:
+        return
+    occupied = 0
+    for issue in store.get_project_issues(project):
+        if issue.id == existing_issue_id or issue.split_into:
+            continue
+        issue_column = _column_for_issue(project, issue)
+        if issue_column and issue_column.id == column.id:
+            occupied += 1
+    if occupied >= column.limit:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Column '{column.name}' is at its WIP limit of {column.limit}",
+        )
+
+
 def _check_move(project_id: UUID, issue: Issue, fields: dict, user: dict[str, str]) -> str | None:
     """Where a story is being moved, as the activity feed says it, or None.
 
@@ -658,6 +691,8 @@ def create_project_issue(
         issue.completed_on = project_today(project)
     if issue.status is WorkStatus.IN_PROGRESS:
         issue.started_on = project_today(project)
+    if issue.sprint_id is not None:
+        _check_wip_limit(project, issue)
     store.record(
         project_id,
         user,
@@ -719,6 +754,11 @@ def update_project_issue(
         fields["status"] = column.status
     elif "status" in fields:
         fields["column"] = None  # the first column of its new state
+    candidate = issue.model_copy(update=fields)
+    current_column = _column_for_issue(project, issue)
+    target_column = _column_for_issue(project, candidate)
+    if target_column and target_column.id != (current_column.id if current_column else None):
+        _check_wip_limit(project, candidate, existing_issue_id=issue.id)
     check_epic(project_id, fields.get("epic_id"))
     moved_to = _check_move(project_id, issue, fields, user)
     if moved_to is not None:

@@ -1,6 +1,8 @@
 """Production configuration checks that never echo secret values."""
 
 from dataclasses import dataclass
+from email.utils import parseaddr
+from ipaddress import ip_address
 from urllib.parse import parse_qs, urlparse
 
 from cryptography.fernet import Fernet
@@ -100,6 +102,16 @@ def _strong_auth_secret(value: str) -> bool:
     return len(value) >= 48 and len(set(value)) >= 16
 
 
+def _sender_address(value: str) -> bool:
+    if "\r" in value or "\n" in value:
+        return False
+    _, address = parseaddr(value)
+    if not address or address.count("@") != 1:
+        return False
+    local, domain = address.rsplit("@", 1)
+    return bool(local and "." in domain and not domain.startswith(".") and not domain.endswith("."))
+
+
 def _exact_host(value: str) -> bool:
     try:
         return bool(
@@ -108,6 +120,16 @@ def _exact_host(value: str) -> bool:
             and urlparse(f"//{value}").hostname == value
             and not any(mark in value for mark in ("*", "/", "@"))
         )
+    except ValueError:
+        return False
+
+
+def _exact_proxy_ips(value: str) -> bool:
+    entries = [item.strip() for item in value.split(",") if item.strip()]
+    if not entries or "*" in entries:
+        return False
+    try:
+        return all(str(ip_address(item)) == item for item in entries)
     except ValueError:
         return False
 
@@ -138,6 +160,10 @@ def deployment_report(config: Settings) -> DeploymentReport:
     trusted = [host.strip() for host in config.trusted_hosts.split(",") if host.strip()]
     if any(not _exact_host(host) for host in trusted):
         blockers.append("TRUSTED_HOSTS must contain comma-separated exact hostnames")
+    if not _exact_proxy_ips(config.forwarded_allow_ips):
+        blockers.append(
+            "FORWARDED_ALLOW_IPS must contain the exact IP address of each trusted proxy"
+        )
     if not _strong_auth_secret(config.auth_secret):
         blockers.append("AUTH_SECRET must be a randomly generated value of at least 48 characters")
     if config.database_url and config.database_auto_migrate:
@@ -147,8 +173,12 @@ def deployment_report(config: Settings) -> DeploymentReport:
         blockers.append("configure SMTP_HOST so invitations and password recovery are delivered")
     if bool(config.smtp_username) != bool(config.smtp_password):
         blockers.append("SMTP_USERNAME and SMTP_PASSWORD must either both be set or both be empty")
-    if "@example." in config.email_from.lower() or "@localhost" in config.email_from.lower():
-        blockers.append("EMAIL_FROM must use a verified production sender domain")
+    if (
+        not _sender_address(config.email_from)
+        or "@example." in config.email_from.lower()
+        or "@localhost" in config.email_from.lower()
+    ):
+        blockers.append("EMAIL_FROM must be one valid address on a verified sender domain")
     if config.app_version.strip().lower() in {"", "dev", "latest"}:
         blockers.append("APP_VERSION must identify the deployed release or commit")
     if config.log_format != "json":
@@ -187,7 +217,7 @@ def deployment_report(config: Settings) -> DeploymentReport:
         except (ValueError, TypeError):
             blockers.append("CALENDAR_ENCRYPTION_KEY must be a valid, stable Fernet key")
     if not config.receipt_scan_required:
-        warnings.append("receipt malware scanning is not enforced")
+        blockers.append("RECEIPT_SCAN_REQUIRED must be true for production uploads")
     elif not config.receipt_scan_host:
         blockers.append("RECEIPT_SCAN_HOST is required when receipt scanning is enforced")
 

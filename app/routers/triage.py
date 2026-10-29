@@ -34,6 +34,7 @@ from ..writer import triage_draft
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["triage"])
+MAX_SENTRY_EVENT_BYTES = 2 * 1024 * 1024
 
 
 def _draft(item_id: UUID) -> None:
@@ -290,14 +291,19 @@ async def sentry_event(
     secret = store.get_integrations(project_id).sentry_secret
     if not secret:
         raise HTTPException(status_code=404, detail="Sentry is not connected to this project")
-    body = await request.body()
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_SENTRY_EVENT_BYTES:
+            raise HTTPException(status_code=413, detail="Sentry events can be up to 2 MB")
+        body.extend(chunk)
+    body = bytes(body)
     expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, sentry_hook_signature):
         raise HTTPException(status_code=401, detail="Signature does not match")
     try:
         payload = json.loads(body)
         data = payload["data"]
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, UnicodeDecodeError, ValueError):
         logger.warning("A Sentry event could not be read")
         return
     # A new issue, or an alert rule firing on an event; nothing else.

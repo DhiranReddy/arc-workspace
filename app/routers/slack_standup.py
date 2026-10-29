@@ -24,6 +24,7 @@ from ..models import IntegrationStatus, SlackCommandConnect, SlackLink, WorkEntr
 from ..store import store
 
 router = APIRouter(tags=["slack"])
+MAX_SLACK_COMMAND_BYTES = 64 * 1024
 
 USAGE = (
     "Write your standup after /standup, a line or a semicolon per thing: "
@@ -70,7 +71,12 @@ async def standup_command(project_id: UUID, request: Request) -> dict[str, str]:
     secret = store.get_integrations(project_id).slack_signing_secret
     if not secret:
         raise HTTPException(status_code=404, detail="Slack is not connected to this project")
-    body = await request.body()
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_SLACK_COMMAND_BYTES:
+            raise HTTPException(status_code=413, detail="Slack commands can be up to 64 KB")
+        body.extend(chunk)
+    body = bytes(body)
     stamp = request.headers.get("x-slack-request-timestamp", "0")
     if not stamp.isdigit() or abs(time.time() - int(stamp)) > 300:
         raise HTTPException(status_code=401, detail="Too old")  # a replay, or a stale clock
@@ -81,7 +87,11 @@ async def standup_command(project_id: UUID, request: Request) -> dict[str, str]:
     if not hmac.compare_digest(expected, request.headers.get("x-slack-signature", "")):
         raise HTTPException(status_code=401, detail="Signature does not match")
 
-    form = {key: values[0] for key, values in parse_qs(body.decode()).items()}
+    try:
+        decoded = body.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise HTTPException(status_code=400, detail="Slack command must be valid UTF-8") from error
+    form = {key: values[0] for key, values in parse_qs(decoded).items()}
     slack_user, text = form.get("user_id", ""), form.get("text", "").strip()
     project = store.get_project(project_id)
     member = next(

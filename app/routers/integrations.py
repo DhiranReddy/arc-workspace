@@ -31,6 +31,7 @@ from ..store import store
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["integrations"])
+MAX_GITHUB_EVENT_BYTES = 2 * 1024 * 1024
 
 
 def _status(project_id: UUID) -> IntegrationStatus:
@@ -152,7 +153,12 @@ async def github_event(
     secret = store.get_integrations(project_id).github_secret
     if not secret:
         raise HTTPException(status_code=404, detail="GitHub is not connected to this project")
-    body = await request.body()
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_GITHUB_EVENT_BYTES:
+            raise HTTPException(status_code=413, detail="GitHub events can be up to 2 MB")
+        body.extend(chunk)
+    body = bytes(body)
     expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, x_hub_signature_256):
         raise HTTPException(status_code=401, detail="Signature does not match")
@@ -161,7 +167,7 @@ async def github_event(
         try:
             payload = json.loads(body)
             opened = payload["issue"]
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, UnicodeDecodeError, ValueError):
             return
         if payload.get("action") == "opened" and "pull_request" not in opened:
             from .triage import take_in
@@ -181,7 +187,7 @@ async def github_event(
     try:
         payload = json.loads(body)
         pull = payload["pull_request"]
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, UnicodeDecodeError, ValueError):
         logger.warning("A GitHub pull request event could not be read")
         return
     if payload.get("action") not in ("opened", "reopened", "edited", "closed"):

@@ -1,5 +1,6 @@
 import logging
 import smtplib
+import ssl
 from email.message import EmailMessage
 
 from .config import settings
@@ -19,15 +20,24 @@ def _deliver(email: str, subject: str, body: str) -> None:
         logger.info("Email not sent: SMTP is not configured")
         return
     message = EmailMessage()
-    message["Subject"] = subject
+    message["Subject"] = _header(subject)
     message["From"] = settings.email_from
     message["To"] = email
     message.set_content(body)
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
-        server.starttls()
+    context = ssl.create_default_context()
+    client = smtplib.SMTP_SSL if settings.smtp_security == "ssl" else smtplib.SMTP
+    options = {"timeout": 10, "context": context} if client is smtplib.SMTP_SSL else {"timeout": 10}
+    with client(settings.smtp_host, settings.smtp_port, **options) as server:
+        if settings.smtp_security == "starttls":
+            server.starttls(context=context)
         if settings.smtp_username and settings.smtp_password:
             server.login(settings.smtp_username, settings.smtp_password)
         server.send_message(message)
+
+
+def _header(value: str) -> str:
+    """One bounded header line, even when a project or person supplied the text."""
+    return " ".join(value.replace("\r", " ").replace("\n", " ").split())[:300]
 
 
 def send_password_reset(email: str, name: str, reset_path: str) -> None:

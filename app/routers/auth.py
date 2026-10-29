@@ -15,6 +15,7 @@ from ..auth import (
     decode_two_factor_challenge,
     decode_verify_token,
     hash_password,
+    password_hash_needs_upgrade,
     verify_password,
 )
 from ..dependencies import current_user, oauth2_scheme, revoked_session
@@ -28,8 +29,8 @@ from ..models import (
     Session,
     TwoFactorAnswer,
     TwoFactorChallenge,
-    TwoFactorCode,
     TwoFactorDisable,
+    TwoFactorEnable,
     TwoFactorSetup,
     UserCreate,
     UserPublic,
@@ -139,6 +140,16 @@ def _second_step(user: dict[str, str], code: str) -> bool:
     return False
 
 
+def _end_other_sessions(user: dict[str, str], current_token: str) -> None:
+    """A factor change is a security boundary: retain only the device proving it."""
+    decoded = decode_access_token(current_token)
+    current_sid = decoded[2] if decoded else ""
+    for session in store.get_user_sessions(UUID(user["id"])):
+        if not current_sid or session.sid != current_sid:
+            store.claim(revoked_session(session.sid))
+            store.delete_where("sessions", id=session.id)
+
+
 @router.post("/signup", response_model=AuthResponse, status_code=201)
 @atomic_write(lambda: store)
 def signup(
@@ -177,6 +188,19 @@ def login(payload: LoginRequest, request: Request) -> AuthResponse | TwoFactorCh
     user = store.find_user_by_email(email)
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    if password_hash_needs_upgrade(user["password_hash"]):
+        previous = user["password_hash"]
+        upgraded = hash_password(payload.password)
+
+        def apply_upgrade() -> None:
+            current = store.get_user(UUID(user["id"]))
+            if current and current.get("password_hash") == previous:
+                identify(current)
+                current["password_hash"] = upgraded
+                store.add_user(current)
+
+        store.atomic(apply_upgrade)
+        user = store.get_user(UUID(user["id"])) or user
     return signed_in(user, request)
 
 
@@ -255,7 +279,10 @@ def start_two_factor(user: dict[str, str] = Depends(current_user)) -> TwoFactorS
 @router.post("/2fa/enable")
 @atomic_write(lambda: store)
 def enable_two_factor(
-    payload: TwoFactorCode, request: Request, user: dict[str, str] = Depends(current_user)
+    payload: TwoFactorEnable,
+    request: Request,
+    token: str = Depends(oauth2_scheme),
+    user: dict[str, str] = Depends(current_user),
 ) -> dict[str, list[str]]:
     """Turn it on with a code proving the app has the secret. The recovery
     codes come back this once, and are kept only as hashes."""
@@ -263,6 +290,8 @@ def enable_two_factor(
         ratelimit.client_key(request, "2fa-manage", user["id"]), limit=5, window_seconds=600
     )
     pending = user.get("totp_pending")
+    if not verify_password(payload.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="The password is not right")
     step = totp.accepted_step(pending, payload.code, 0) if pending else None
     if step is None:
         raise HTTPException(status_code=400, detail="That code is not right. Try the current one.")
@@ -274,13 +303,17 @@ def enable_two_factor(
     )
     user.pop("totp_pending", None)
     store.add_user(user)
+    _end_other_sessions(user, token)
     return {"recovery_codes": codes}
 
 
 @router.post("/2fa/disable", response_model=UserPublic)
 @atomic_write(lambda: store)
 def disable_two_factor(
-    payload: TwoFactorDisable, request: Request, user: dict[str, str] = Depends(current_user)
+    payload: TwoFactorDisable,
+    request: Request,
+    token: str = Depends(oauth2_scheme),
+    user: dict[str, str] = Depends(current_user),
 ) -> UserPublic:
     """Turn it off: the password and a current code, both."""
     ratelimit.check(
@@ -295,6 +328,7 @@ def disable_two_factor(
     for field in ("totp_secret", "totp_last_step", "totp_recovery"):
         user.pop(field, None)
     store.add_user(user)
+    _end_other_sessions(user, token)
     return public_user(user)
 
 

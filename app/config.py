@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     local_model_max_tokens: int = 1200
     smtp_host: str | None = None
     smtp_port: int = 587
+    smtp_security: Literal["starttls", "ssl"] = "starttls"
     smtp_username: str | None = None
     smtp_password: str | None = None
     email_from: str = "Arc <no-reply@example.com>"
@@ -42,6 +43,9 @@ class Settings(BaseSettings):
     # Extra exact Host header names for internal load-balancer probes. The
     # public hostname is always derived from PUBLIC_URL in production.
     trusted_hosts: str = ""
+    # Exact reverse-proxy IPs allowed to set X-Forwarded-For. Uvicorn reads the
+    # same FORWARDED_ALLOW_IPS variable before the request reaches the app.
+    forwarded_allow_ips: str = ""
     # The in-process job that posts standups and sends journal reminders. Off
     # for tests, and for every worker but one if you would rather not rely on
     # the sent-once record to keep them from doubling up.

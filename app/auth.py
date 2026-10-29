@@ -1,4 +1,5 @@
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -13,8 +14,12 @@ from .config import settings
 PBKDF2_ITERATIONS = 600_000
 # Hashes written before the count was recorded were all made at this cost.
 LEGACY_ITERATIONS = 120_000
+# A stored hash is data, not permission to spend arbitrary CPU. This comfortably
+# allows a future cost increase while rejecting corrupt or attacker-planted values.
+MAX_PBKDF2_ITERATIONS = 2_000_000
 # How long a sign-in lasts. Anything kept to revoke one outlives it by no more.
 ACCESS_TOKEN_DAYS = 7
+MAX_SIGNED_TOKEN_LENGTH = 4096
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
@@ -29,18 +34,38 @@ def hash_password(password: str, salt: bytes | None = None) -> str:
     )
 
 
-def verify_password(password: str, stored_hash: str) -> bool:
+def _password_hash_parts(stored_hash: str) -> tuple[int, bytes, bytes] | None:
     parts = stored_hash.split("$")
-    if len(parts) == 3:
-        iterations, salt_text, digest_text = int(parts[0]), parts[1], parts[2]
-    elif len(parts) == 2:
-        iterations, (salt_text, digest_text) = LEGACY_ITERATIONS, parts
-    else:
+    try:
+        if len(parts) == 3:
+            iterations, salt_text, digest_text = int(parts[0]), parts[1], parts[2]
+        elif len(parts) == 2:
+            iterations, (salt_text, digest_text) = LEGACY_ITERATIONS, parts
+        else:
+            return None
+        if not LEGACY_ITERATIONS <= iterations <= MAX_PBKDF2_ITERATIONS:
+            return None
+        salt = base64.b64decode(salt_text, altchars=b"-_", validate=True)
+        expected = base64.b64decode(digest_text, altchars=b"-_", validate=True)
+    except (ValueError, TypeError):
+        return None
+    if len(salt) != 16 or len(expected) != hashlib.sha256().digest_size:
+        return None
+    return iterations, salt, expected
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    parsed = _password_hash_parts(stored_hash)
+    if not parsed:
         return False
-    salt = base64.urlsafe_b64decode(salt_text.encode())
-    expected = base64.urlsafe_b64decode(digest_text.encode())
+    iterations, salt, expected = parsed
     actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
     return hmac.compare_digest(actual, expected)
+
+
+def password_hash_needs_upgrade(stored_hash: str) -> bool:
+    parsed = _password_hash_parts(stored_hash)
+    return bool(parsed and parsed[0] < PBKDF2_ITERATIONS)
 
 
 def _encode(value: dict[str, str]) -> str:
@@ -231,18 +256,33 @@ def create_access_token(user_id: UUID, token_version: str = "1", session: str = 
 
 def _verified_payload(token: str) -> dict[str, str] | None:
     """Signature and expiry check, shared by every kind of token we issue."""
+    if not isinstance(token, str) or not 1 <= len(token) <= MAX_SIGNED_TOKEN_LENGTH:
+        return None
     try:
         payload_text, signature_text = token.split(".", 1)
+        if not payload_text or len(signature_text) != 43:
+            return None
         payload = payload_text.encode()
         expected = hmac.new(settings.auth_secret.encode(), payload, hashlib.sha256).digest()
-        supplied = base64.urlsafe_b64decode(signature_text + "===")
+        supplied = base64.b64decode(
+            signature_text + "=" * (-len(signature_text) % 4),
+            altchars=b"-_",
+            validate=True,
+        )
         if not hmac.compare_digest(expected, supplied):
             return None
-        data = json.loads(base64.urlsafe_b64decode(payload + b"===").decode())
+        decoded = base64.b64decode(
+            payload_text + "=" * (-len(payload_text) % 4),
+            altchars=b"-_",
+            validate=True,
+        )
+        data = json.loads(decoded.decode())
+        if not isinstance(data, dict):
+            return None
         if int(data["exp"]) < int(datetime.now(UTC).timestamp()):
             return None
         return data
-    except (KeyError, ValueError, TypeError, json.JSONDecodeError):
+    except (binascii.Error, KeyError, ValueError, TypeError, UnicodeDecodeError):
         return None
 
 

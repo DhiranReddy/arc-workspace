@@ -4,6 +4,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from .. import ratelimit
+from ..auth import verify_password
 from ..dependencies import (
     current_user,
     is_lead,
@@ -196,11 +198,17 @@ def transfer_organization(
     organization_id: UUID, payload: OwnershipTransfer, user: dict[str, str] = Depends(current_user)
 ):
     def apply():
-        organization = organization_for(organization_id, user, admin=True)
-        if str(organization.owner_id) != user["id"]:
+        fresh = store.get_user(UUID(user["id"]))
+        if not fresh:
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        organization = organization_for(organization_id, fresh, admin=True)
+        if str(organization.owner_id) != fresh["id"]:
             raise HTTPException(
                 status_code=403, detail="Only the organization owner can transfer ownership"
             )
+        if not verify_password(payload.password, fresh["password_hash"]):
+            ratelimit.failed_reauthentication(fresh["id"])
+            raise HTTPException(status_code=403, detail="That password is not right")
         if (
             payload.member_id not in organization.member_ids
             or payload.member_id == organization.owner_id
@@ -209,7 +217,7 @@ def transfer_organization(
         organization.owner_id = payload.member_id
         from ..workspace import audit
 
-        audit(organization.id, user["id"], "organization.transferred", payload.member_id)
+        audit(organization.id, fresh["id"], "organization.transferred", payload.member_id)
         if payload.member_id not in organization.admin_ids:
             organization.admin_ids.append(payload.member_id)
         return store.save_organization(organization)

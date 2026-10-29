@@ -6,6 +6,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
 from .. import model, ratelimit
+from ..auth import verify_password
 from ..config import FRONTEND, settings
 from ..demo import create_demo
 from ..dependencies import (
@@ -118,11 +119,15 @@ def change_role(
 
 
 @router.post("/projects/{project_id}/transfer", response_model=Project)
+@atomic_write(lambda: store)
 def transfer_ownership(
     project_id: UUID, payload: OwnershipTransfer, user: dict[str, str] = Depends(current_user)
 ) -> Project:
     """Hand the project to another member. The old owner stays on as a lead."""
     project = _require_owner(project_id, user, "hand the project over")
+    if not verify_password(payload.password, user["password_hash"]):
+        ratelimit.failed_reauthentication(user["id"])
+        raise HTTPException(status_code=403, detail="That password is not right")
     if payload.member_id not in project.member_ids or payload.member_id == project.owner_id:
         raise HTTPException(status_code=400, detail="Choose another member of this project")
     previous = project.owner_id
@@ -144,7 +149,7 @@ async def project_events(project_id: UUID, user: dict[str, str] = Depends(curren
     """
     await run_in_threadpool(require_project_member, project_id, user)
     return StreamingResponse(
-        watch(project_id),
+        watch(project_id, UUID(user["id"])),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -212,18 +217,41 @@ def invite_to_project(
     background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> Invitation:
-    project = require_project_lead(project_id, user, "invite people")
     user_id = UUID(user["id"])
-    invitation = Invitation(
-        project_id=project_id,
-        invited_by=user_id,
-        email=payload.email.lower().strip(),
-        acceptance_path="",
-    )
-    invitation.acceptance_path = f"/invitations/{invitation.id}/accept"
-    stored = store.add_invitation(invitation)
-    background_tasks.add_task(send_invitation, stored.email, project.name, stored.acceptance_path)
-    store.record(project_id, user, f"{user['name']} invited {stored.email}")
+    email = payload.email.lower().strip()
+
+    def apply():
+        fresh = store.get_user(user_id)
+        if not fresh:
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        project = require_project_lead(project_id, fresh, "invite people")
+        account = store.find_user_by_email(email)
+        if account and UUID(account["id"]) in project.member_ids:
+            raise HTTPException(status_code=409, detail="This person is already a project member")
+        now = datetime.now(UTC)
+        for existing in store.get_project_invitations(project_id):
+            if existing.email == email and existing.status == "pending":
+                if existing.expires_at > now:
+                    return False, existing, project.name
+                existing.status = "expired"
+                store.save_invitation(existing)
+        ratelimit.project_invitation(str(project_id), str(user_id))
+        invitation = Invitation(
+            project_id=project_id,
+            invited_by=user_id,
+            email=email,
+            acceptance_path="",
+        )
+        invitation.acceptance_path = f"/invitations/{invitation.id}/accept"
+        stored = store.add_invitation(invitation)
+        store.record(project_id, fresh, f"{fresh['name']} invited {stored.email}")
+        return True, stored, project.name
+
+    created, stored, project_name = store.atomic(apply)
+    if created:
+        background_tasks.add_task(
+            send_invitation, stored.email, project_name, stored.acceptance_path
+        )
     return stored
 
 

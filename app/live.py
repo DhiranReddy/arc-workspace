@@ -21,6 +21,7 @@ import time
 from collections.abc import AsyncIterator
 from uuid import UUID
 
+from fastapi import HTTPException
 from pymongo import CursorType
 
 logger = logging.getLogger(__name__)
@@ -28,8 +29,10 @@ logger = logging.getLogger(__name__)
 # How long one stream stays open. The page reconnects straight away; a bounded
 # stream is what lets the server restart without waiting on open connections.
 STREAM_SECONDS = 30
+MAX_STREAMS_PER_USER_PROJECT = 3
 
 _watchers: dict[UUID, set[asyncio.Queue]] = {}
+_watcher_counts: dict[tuple[UUID, UUID | None], int] = {}
 _loop: asyncio.AbstractEventLoop | None = None
 
 # Requests that change a project, found by the project in their path.
@@ -67,7 +70,13 @@ def _deliver(project_id: UUID) -> None:
     if _loop is None:
         return
     for queue in list(_watchers.get(project_id, ())):
-        _loop.call_soon_threadsafe(queue.put_nowait, "changed")
+        # A page re-reads current state, so ten changes before it wakes are no
+        # more useful than one. Coalescing also bounds memory during bursts.
+        def announce(target=queue):
+            if target.empty():
+                target.put_nowait("changed")
+
+        _loop.call_soon_threadsafe(announce)
 
 
 def relay_through(database) -> threading.Event:
@@ -121,25 +130,37 @@ def _follow(changes, marker, stop: threading.Event) -> None:
         time.sleep(1)
 
 
-async def watch(project_id: UUID) -> AsyncIterator[str]:
-    """Server-sent events for one project, for STREAM_SECONDS at most."""
+def watch(project_id: UUID, watcher_id: UUID | None = None) -> AsyncIterator[str]:
+    """A bounded SSE stream, with only a few open tabs per person and project."""
     global _loop
-    _loop = asyncio.get_running_loop()
-    queue: asyncio.Queue = asyncio.Queue()
-    _watchers.setdefault(project_id, set()).add(queue)
-    try:
-        yield ": watching\n\n"
-        deadline = _loop.time() + STREAM_SECONDS
-        while (left := deadline - _loop.time()) > 0:
-            try:
-                await asyncio.wait_for(queue.get(), timeout=left)
-            except TimeoutError:
-                break
-            yield "data: changed\n\n"
-    finally:
-        _watchers[project_id].discard(queue)
-        if not _watchers[project_id]:
-            del _watchers[project_id]
+    key = (project_id, watcher_id)
+    if _watcher_counts.get(key, 0) >= MAX_STREAMS_PER_USER_PROJECT:
+        raise HTTPException(429, "Too many live project connections")
+    _watcher_counts[key] = _watcher_counts.get(key, 0) + 1
+
+    async def stream():
+        global _loop
+        _loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=1)
+        _watchers.setdefault(project_id, set()).add(queue)
+        try:
+            yield ": watching\n\n"
+            deadline = _loop.time() + STREAM_SECONDS
+            while (left := deadline - _loop.time()) > 0:
+                try:
+                    await asyncio.wait_for(queue.get(), timeout=left)
+                except TimeoutError:
+                    break
+                yield "data: changed\n\n"
+        finally:
+            _watchers[project_id].discard(queue)
+            if not _watchers[project_id]:
+                del _watchers[project_id]
+            _watcher_counts[key] -= 1
+            if not _watcher_counts[key]:
+                del _watcher_counts[key]
+
+    return stream()
 
 
 class AnnounceChanges:

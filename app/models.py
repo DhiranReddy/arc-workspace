@@ -184,6 +184,9 @@ class Attachment(BaseModel):
     content_type: str
     # Base64: every record is written as JSON, which carries no raw bytes.
     data: str
+    # Kept separately so quota checks never need to decode every stored image.
+    # Zero identifies records written before this field existed.
+    size_bytes: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -321,8 +324,7 @@ class BoardColumn(BaseModel):
     id: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_-]+$")
     name: str = Field(min_length=1, max_length=30)
     status: WorkStatus
-    # How many stories it should hold at most. Shown, not enforced: a team
-    # over its limit needs to see it, not to be stopped mid-drag.
+    # How many active stories it may hold at most. None means unlimited.
     limit: int | None = Field(default=None, ge=1, le=99)
 
 
@@ -575,6 +577,9 @@ class OrganizationEventResponse(BaseModel):
 
 class OwnershipTransfer(BaseModel):
     member_id: UUID
+    # Ownership controls deletion, access and company records. A session left
+    # open on a shared machine is not sufficient proof for this action.
+    password: str = Field(min_length=1, max_length=200)
 
 
 class InvitationCreate(BaseModel):
@@ -605,6 +610,10 @@ class TwoFactorChallenge(BaseModel):
 
 class TwoFactorCode(BaseModel):
     code: str = Field(min_length=6, max_length=20)
+
+
+class TwoFactorEnable(TwoFactorCode):
+    password: str = Field(min_length=1, max_length=200)
 
 
 class TwoFactorAnswer(TwoFactorCode):

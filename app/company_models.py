@@ -149,7 +149,7 @@ class CompanyInvitation(CompanyInvitationCreate):
     organization_id: UUID
     invited_by: UUID | None
     expires_at: datetime
-    status: Literal["pending", "accepted", "cancelled"] = "pending"
+    status: Literal["pending", "accepted", "cancelled", "expired"] = "pending"
 
 
 class Offboard(Command):

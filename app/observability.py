@@ -4,6 +4,7 @@ Sentry when there is somewhere to send them, and a health check that looks."""
 import json
 import logging
 from datetime import UTC, datetime
+from urllib.parse import urlsplit, urlunsplit
 
 from .audit_context import request_id
 from .config import settings
@@ -76,6 +77,10 @@ def _scrub_error_event(event: dict, _hint: dict) -> dict:
     if isinstance(request, dict):
         for field in ("data", "cookies", "headers", "query_string", "env"):
             request.pop(field, None)
+        url = request.get("url")
+        if isinstance(url, str):
+            parts = urlsplit(url)
+            request["url"] = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
     correlation = request_id()
     if correlation:
         event.setdefault("tags", {})["request_id"] = correlation

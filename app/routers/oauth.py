@@ -74,6 +74,7 @@ def _callback(request: Request, name: str) -> str:
 
 def _back(after: str, **fragment: str) -> RedirectResponse:
     response = RedirectResponse(f"{after}#{urllib.parse.urlencode(fragment)}", status_code=303)
+    response.headers["Cache-Control"] = "no-store"
     response.delete_cookie(COOKIE, path="/auth/oauth")
     return response
 

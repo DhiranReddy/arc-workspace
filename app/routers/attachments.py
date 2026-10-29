@@ -12,6 +12,7 @@ from ..store import store
 router = APIRouter(tags=["attachments"])
 
 MAX_BYTES = 5 * 1024 * 1024
+MAX_PROJECT_BYTES = 100 * 1024 * 1024
 
 # What a file is, by its first bytes -- not by what the upload says it is. SVG
 # is not among them: it can carry script.
@@ -39,20 +40,40 @@ async def upload_image(
     # Read up to the limit and no further, rather than holding whatever is sent.
     data = b""
     async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_BYTES:
+        if len(data) + len(chunk) > MAX_BYTES:
             raise HTTPException(status_code=413, detail="Images can be up to 5 MB")
+        data += chunk
     kind = _kind(data)
     if not kind:
         raise HTTPException(status_code=415, detail="Only PNG, JPEG, GIF and WebP images")
-    saved = store.add_attachment(
-        Attachment(
-            project_id=project_id,
-            uploaded_by=UUID(user["id"]),
-            content_type=kind,
-            data=base64.b64encode(data).decode(),
+    actor = UUID(user["id"])
+
+    def apply() -> Attachment:
+        # Membership can change while a slow request body is arriving.
+        fresh = store.get_user(actor)
+        if not fresh:
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        require_project_member(project_id, fresh)
+        used = sum(
+            item.size_bytes or len(base64.b64decode(item.data))
+            for item in store.get_project_attachments(project_id)
         )
-    )
+        if used + len(data) > MAX_PROJECT_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="This project has reached its 100 MB attachment storage limit",
+            )
+        return store.add_attachment(
+            Attachment(
+                project_id=project_id,
+                uploaded_by=actor,
+                content_type=kind,
+                data=base64.b64encode(data).decode(),
+                size_bytes=len(data),
+            )
+        )
+
+    saved = store.atomic(apply)
     return AttachmentSaved(id=saved.id, url=f"/attachments/{saved.id}")
 
 

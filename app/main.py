@@ -41,7 +41,7 @@ from .routers.time_off import router as time_off_router
 from .routers.timers import router as timers_router
 from .routers.triage import router as triage_router
 from .routers.workspace import router as workspace_router
-from .security_headers import ProductionHosts, SecurityHeaders
+from .security_headers import ProductionHosts, RequestBodyLimits, SecurityHeaders
 from .store import MongoStore, store
 
 start_logging()
@@ -103,6 +103,7 @@ app.mount("/static", Revalidated(directory=FRONTEND), name="static")
 app.add_middleware(AnnounceChanges)
 app.add_middleware(AuditContext)
 app.add_middleware(ProductionHosts, settings=settings)
+app.add_middleware(RequestBodyLimits)
 # Starlette places the last registered middleware outermost, so even routing
 # errors and responses produced by the other middleware receive the policy.
 app.add_middleware(SecurityHeaders)
@@ -188,9 +189,9 @@ async def client_error(request: Request) -> None:
     ratelimit.check(ratelimit.client_key(request, "client-errors"), limit=20, window_seconds=600)
     body = bytearray()
     async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body) > 4096:
+        if len(body) + len(chunk) > 4096:
             raise HTTPException(413, "Browser error reports can be up to 4 KB")
+        body.extend(chunk)
     try:
         report = json.loads(body.decode("utf-8", "replace"))
     except (ValueError, UnicodeError):
@@ -223,6 +224,9 @@ def health(response: Response) -> dict[str, str]:
         except Exception:
             status = "database unreachable"
             response.status_code = 503
+    response.headers["Cache-Control"] = "no-store"
+    if settings.environment == "production":
+        return {"status": status}
     # Reports the store that was actually built, not the one that was configured.
     return {
         "status": status,
@@ -236,6 +240,9 @@ def health(response: Response) -> dict[str, str]:
 
 
 @app.get("/health/live")
-def liveness() -> dict[str, str]:
+def liveness(response: Response) -> dict[str, str]:
     """Process-only probe: readiness above may fail while this worker can recover."""
+    response.headers["Cache-Control"] = "no-store"
+    if settings.environment == "production":
+        return {"status": "ok"}
     return {"status": "ok", "version": settings.app_version}

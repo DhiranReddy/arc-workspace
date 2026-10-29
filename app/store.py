@@ -1,6 +1,6 @@
 from contextvars import ContextVar
 from copy import deepcopy
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from threading import RLock
 from uuid import UUID
 
@@ -509,6 +509,10 @@ class MemoryStore:
         return self._put("one_on_ones", meeting)
 
     def save_session(self, session: Session) -> Session:
+        cutoff = datetime.now(UTC) - timedelta(days=ACCESS_TOKEN_DAYS + 1)
+        for session_id, existing in list(self.sessions.items()):
+            if existing.created_at < cutoff:
+                del self.sessions[session_id]
         return self._put("sessions", session)
 
     def get_user_sessions(self, user_id: UUID) -> list[Session]:
@@ -542,6 +546,9 @@ class MemoryStore:
 
     def get_attachment(self, attachment_id: UUID) -> Attachment | None:
         return self.attachments.get(attachment_id)
+
+    def get_project_attachments(self, project_id: UUID) -> list[Attachment]:
+        return [item for item in self.attachments.values() if item.project_id == project_id]
 
     def get_epic(self, epic_id: UUID) -> Epic | None:
         return self.epics.get(epic_id)
@@ -947,6 +954,9 @@ class MongoStore(MemoryStore):
     def get_attachment(self, attachment_id: UUID) -> Attachment | None:
         return self._one("attachments", Attachment, id=str(attachment_id))
 
+    def get_project_attachments(self, project_id: UUID) -> list[Attachment]:
+        return self._many("attachments", Attachment, project_id=str(project_id))
+
     def get_timer(self, user_id: UUID) -> Timer | None:
         return self._one("timers", Timer, id=str(user_id))
 
@@ -974,6 +984,13 @@ class MongoStore(MemoryStore):
 
     def get_user_sessions(self, user_id: UUID) -> list[Session]:
         return self._many("sessions", Session, user_id=str(user_id))
+
+    def save_session(self, session: Session) -> Session:
+        cutoff = datetime.now(UTC) - timedelta(days=ACCESS_TOKEN_DAYS + 1)
+        self.database["sessions"].delete_many(
+            {"created_at": {"$lt": cutoff.isoformat()}}, **self._session_options()
+        )
+        return self._put("sessions", session)
 
     def delete_one_on_one(self, meeting_id: UUID) -> None:
         self._delete("one_on_ones", meeting_id)

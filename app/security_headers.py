@@ -2,8 +2,12 @@
 
 from urllib.parse import urlparse
 
+from fastapi import HTTPException
 from starlette.datastructures import MutableHeaders
-from starlette.responses import PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse
+
+DEFAULT_BODY_LIMIT = 2 * 1024 * 1024
+UPLOAD_BODY_LIMIT = 5 * 1024 * 1024
 
 CONTENT_SECURITY_POLICY = "; ".join(
     (
@@ -35,6 +39,53 @@ SECURITY_HEADERS = {
     # response-rewriting vulnerabilities in old clients.
     "x-xss-protection": "0",
 }
+
+
+class RequestBodyLimits:
+    """Bound request bodies before JSON/form parsing allocates for untrusted input."""
+
+    def __init__(self, app):
+        self.app = app
+
+    @staticmethod
+    def limit(path: str) -> int:
+        if path.endswith("/attachments") or path.endswith("/receipt"):
+            return UPLOAD_BODY_LIMIT
+        return DEFAULT_BODY_LIMIT
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = self.limit(scope.get("path", ""))
+        raw_length = dict(scope.get("headers", [])).get(b"content-length")
+        if raw_length is not None:
+            try:
+                declared = int(raw_length)
+            except ValueError:
+                return await PlainTextResponse("Invalid Content-Length", status_code=400)(
+                    scope, receive, send
+                )
+            if declared < 0:
+                return await PlainTextResponse("Invalid Content-Length", status_code=400)(
+                    scope, receive, send
+                )
+            if declared > limit:
+                return await JSONResponse(
+                    {"detail": "Request body is too large"}, status_code=413
+                )(scope, receive, send)
+
+        received = 0
+
+        async def bounded_receive():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    raise HTTPException(status_code=413, detail="Request body is too large")
+            return message
+
+        await self.app(scope, bounded_receive, send)
 
 
 class SecurityHeaders:

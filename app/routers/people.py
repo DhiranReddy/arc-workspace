@@ -83,7 +83,7 @@ def decide_leave(
         from .business import fresh_user
 
         fresh_user(user)
-        project = store.get_project(project_id)
+        project = require_project_member(project_id, user)
         request = store.get_leave_request(request_id)
         if not project or not request or request.project_id != project_id:
             raise HTTPException(status_code=404, detail="Leave request not found")
