@@ -8730,6 +8730,25 @@ textarea:focus-visible,
   outline-offset: 3px;
 }
 
+.app-skip-link {
+  position: fixed;
+  z-index: 10000;
+  top: 10px;
+  left: 50%;
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+  font-weight: 750;
+  text-decoration: none;
+  box-shadow: var(--shadow);
+  transform: translate(-50%, -160%);
+  transition: transform 0.18s ease;
+}
+.app-skip-link:focus {
+  transform: translate(-50%, 0);
+}
+
 .card-title,
 .page-title,
 .panel-head,
@@ -8861,6 +8880,21 @@ textarea:focus-visible,
 
 .issue-move {
   display: none;
+}
+.issue-title-open {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.issue-title-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 
 .move-sheet-backdrop {

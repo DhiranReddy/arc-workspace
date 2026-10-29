@@ -1,0 +1,80 @@
+export const REQUEST_TIMEOUT_MS = 90_000;
+export const SYNC_TIMEOUT_MS = 15_000;
+
+// Keep the deadline active until the body is read, not just until headers arrive.
+// No request is automatically replayed: aborting cannot undo a server-side write.
+export const requestJson = async (path, options = {}) => {
+  const { timeoutMs = REQUEST_TIMEOUT_MS, signal, ...fetchOptions } = options;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
+    throw new TypeError('Request timeout must be a positive number.');
+  const mutation = !['GET', 'HEAD', 'OPTIONS'].includes((options.method || 'GET').toUpperCase());
+  const controller = new AbortController();
+  let timedOut = false;
+  let requestId;
+  const interrupted = () =>
+    Object.assign(
+      new Error(
+        timedOut
+          ? mutation
+            ? 'The request timed out. The change may have been saved. Refresh to check before trying again.'
+            : 'The request timed out. Try refreshing when your connection is available.'
+          : mutation
+            ? 'The request was cancelled. The change may have been saved. Refresh to check.'
+            : 'The request was cancelled.',
+      ),
+      {
+        name: timedOut ? 'TimeoutError' : 'AbortError',
+        timedOut,
+        cancelled: !timedOut,
+        retryable: true,
+        uncertainOutcome: mutation,
+        requestId,
+      },
+    );
+  if (signal?.aborted) throw interrupted();
+  let rejectAbort;
+  const abort = new Promise((_, reject) => {
+    rejectAbort = () => reject(interrupted());
+    controller.signal.addEventListener('abort', rejectAbort, { once: true });
+  });
+  const forwardAbort = () => controller.abort();
+  signal?.addEventListener('abort', forwardAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await Promise.race([
+      (async () => {
+        let response;
+        try {
+          response = await fetch(path, { ...fetchOptions, signal: controller.signal });
+        } catch {
+          throw Object.assign(
+            new Error(
+              mutation
+                ? 'Could not confirm the change. Check your connection and refresh before trying again.'
+                : 'Could not reach the server. Check your connection and try again.',
+            ),
+            { retryable: true, uncertainOutcome: mutation },
+          );
+        }
+        requestId = response.headers?.get?.('X-Request-ID') || undefined;
+        let unreadable = false;
+        const body =
+          response.status === 204
+            ? null
+            : await response.json().catch(() => {
+                unreadable = true;
+                return null;
+              });
+        return { response, body, unreadable };
+      })(),
+      abort,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
+    controller.signal.removeEventListener('abort', rejectAbort);
+  }
+};

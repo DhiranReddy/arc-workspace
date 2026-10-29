@@ -69,3 +69,33 @@ test('the token and content type are attached', async () => {
   expect(headers.get('Authorization')).toBe('Bearer a-token');
   expect(headers.get('Content-Type')).toBe('application/json');
 });
+
+test('rate limiting retains the delay and correlation and explains when to retry', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ...reply(429, { detail: 'Too many attempts.' }),
+    headers: new Headers({ 'Retry-After': '65', 'X-Request-ID': 'request-17' }),
+  });
+  await expect(apiRequest('/auth/login')).rejects.toMatchObject({
+    retryAfterSeconds: 65,
+    requestId: 'request-17',
+    status: 429,
+    message: expect.stringContaining('65 seconds'),
+  });
+});
+
+test('an HTTP-date retry delay is supported', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-29T12:00:00Z'));
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ...reply(429, null),
+    headers: new Headers({ 'Retry-After': 'Thu, 29 Oct 2026 12:00:30 GMT' }),
+  });
+  await expect(apiRequest('/projects')).rejects.toMatchObject({ retryAfterSeconds: 30 });
+});
+
+test('invalid retry guidance is ignored instead of producing a misleading countdown', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ...reply(429, null),
+    headers: new Headers({ 'Retry-After': '-1' }),
+  });
+  await expect(apiRequest('/projects')).rejects.toMatchObject({ retryAfterSeconds: undefined });
+});

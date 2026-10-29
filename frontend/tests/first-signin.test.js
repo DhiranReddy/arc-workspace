@@ -50,3 +50,19 @@ test('someone with none is offered one, over the workspace rather than a frozen 
   expect(document.querySelector('#modal')).not.toBeNull();
   expect(document.querySelector('#auth-form')).toBeNull();
 });
+
+test('company invitations are discovered with the newly signed-in session', async () => {
+  projects = [];
+  const original = fetch.getMockImplementation();
+  fetch.mockImplementation((path, options) =>
+    path === '/company-invitations'
+      ? Promise.resolve({ ok: true, status: 200, json: async () => [{ id: 'invite1' }] })
+      : original(path, options),
+  );
+  await signIn();
+  const call = fetch.mock.calls.find(([path]) => path === '/company-invitations');
+  expect(new Headers(call[1].headers).get('Authorization')).toBe('Bearer token');
+  const { state } = await import('../modules/state.js');
+  expect(state.view).toBe('company');
+  expect(document.querySelector('#modal')).toBeNull();
+});

@@ -54,6 +54,7 @@ import { commands, filterCommands, paletteTemplate } from './modules/palette.js'
 import { storage } from './modules/storage.js';
 import { consumeEntryEmail, emailProfile } from './modules/entry.js';
 import { confirmAction } from './modules/dialogs.js';
+import { trapModalFocus } from './modules/modal-focus.js';
 import { bindTransientPanels } from './modules/transient-panels.js';
 import { saveAppearance } from './modules/appearance.js';
 import { loadPrivateAttachments } from './modules/attachments.js';
@@ -720,6 +721,7 @@ const commit = () => {
 };
 const openPalette = () => {
   if (document.querySelector('#palette')) return;
+  const opener = document.activeElement;
   const actions = {
     goTo: (view) => {
       state.view = view;
@@ -764,7 +766,12 @@ const openPalette = () => {
   const backdrop = document.querySelector('#palette');
   const input = document.querySelector('#palette-input');
   const list = document.querySelector('#palette-list');
-  const close = () => backdrop.remove();
+  const close = () => {
+    clearTimeout(searching);
+    backdrop.remove();
+    releaseFocus();
+  };
+  const releaseFocus = trapModalFocus(backdrop, { opener, initial: input, dismiss: close });
   const choose = (index) => {
     const command = matches[index];
     if (!command) return;
@@ -857,22 +864,36 @@ window.addEventListener('offline', reflectConnection);
 reflectConnection();
 
 const projectPicker = () => {
+  if (document.querySelector('#project-picker')) return;
+  const opener = document.activeElement;
   const projects = state.projects.length ? state.projects : state.project ? [state.project] : [];
   document.body.insertAdjacentHTML(
     'beforeend',
-    `<div class="modal-backdrop" id="project-picker"><div class="modal"><p class="eyebrow">Workspace</p><h2>Switch project.</h2><p>Choose a workspace or create a new one.</p><div class="project-list">${projects.map((project) => `<button class="project-option ${project.id === state.project?.id ? 'selected' : ''}" data-project-id="${project.id}"><span>${html(project.name)}</span><small>${html(project.key || 'PROJECT')}</small></button>`).join('') || '<p class="subhead">No projects yet.</p>'}</div><div class="modal-actions"><button type="button" class="close" id="close-project-picker">Cancel</button><button type="button" class="button dark" id="new-project-from-picker">+ New project</button></div></div></div>`,
+    `<div class="modal-backdrop" id="project-picker"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="project-picker-title"><p class="eyebrow">Workspace</p><h2 id="project-picker-title">Switch project.</h2><p>Choose a workspace or create a new one.</p><div class="project-list">${projects.map((project) => `<button class="project-option ${project.id === state.project?.id ? 'selected' : ''}" data-project-id="${project.id}"><span>${html(project.name)}</span><small>${html(project.key || 'PROJECT')}</small></button>`).join('') || '<p class="subhead">No projects yet.</p>'}</div><div class="modal-actions"><button type="button" class="close" id="close-project-picker">Cancel</button><button type="button" class="button dark" id="new-project-from-picker">+ New project</button></div></div></div>`,
   );
-  document.querySelector('#close-project-picker').onclick = () =>
-    document.querySelector('#project-picker').remove();
+  const backdrop = document.querySelector('#project-picker');
+  const close = () => {
+    backdrop.remove();
+    releaseFocus();
+  };
+  const releaseFocus = trapModalFocus(backdrop, {
+    opener,
+    initial: backdrop.querySelector('.selected') || backdrop.querySelector('button'),
+    dismiss: close,
+  });
+  backdrop.onclick = (event) => {
+    if (event.target === backdrop) close();
+  };
+  document.querySelector('#close-project-picker').onclick = close;
   document.querySelector('#new-project-from-picker').onclick = () => {
-    document.querySelector('#project-picker').remove();
+    close();
     modal('project');
   };
   document.querySelectorAll('[data-project-id]').forEach(
     (button) =>
       (button.onclick = () => {
         useProject(button.dataset.projectId);
-        document.querySelector('#project-picker').remove();
+        close();
         commit();
       }),
   );
@@ -1417,6 +1438,7 @@ const MODALS = {
           area.innerHTML = `<ol class="two-factor-steps">
             <li>In your authenticator app, add an account with this key -- or, on your phone, <a href="${html(setup.link)}">open it in the app</a>.<code class="two-factor-key">${html(key)}</code></li>
             <li><label>Then the code it shows<input id="two-factor-code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="123456" /></label></li>
+            <li><label>Confirm your password<input type="password" id="two-factor-password" autocomplete="current-password" /></label></li>
           </ol><button type="button" class="button dark" id="two-factor-confirm">Turn on</button>`;
           document.querySelector('#two-factor-confirm').onclick = async () => {
             try {
@@ -1424,7 +1446,10 @@ const MODALS = {
                 '/auth/2fa/enable',
                 {
                   method: 'POST',
-                  body: JSON.stringify({ code: document.querySelector('#two-factor-code').value }),
+                  body: JSON.stringify({
+                    code: document.querySelector('#two-factor-code').value,
+                    password: document.querySelector('#two-factor-password').value,
+                  }),
                 },
                 state.token,
               );
@@ -1507,8 +1532,9 @@ const MODALS = {
     blurb: 'You become the project lead automatically.',
     submit: 'Create project',
     fields: () => `
-      <label>Project name<input name="name" required placeholder="Atlas launch" /></label>
-      <label>Project key<input name="key" required maxlength="10" placeholder="ATL" /></label>
+      <label>Project name<input name="name" required maxlength="120" pattern=".*\\S.*" title="Enter a project name containing more than spaces" placeholder="Atlas launch" /></label>
+      <label>Project key<input name="key" required minlength="2" maxlength="10" pattern="[A-Za-z0-9]{2,10}" title="Use 2–10 letters or numbers" aria-describedby="project-key-hint" autocapitalize="characters" spellcheck="false" placeholder="ATL" /></label>
+      <p class="muted-note" id="project-key-hint">2–10 letters or numbers. This becomes the prefix of your story keys, such as ATL-1.</p>
       <button type="button" class="link-quiet" id="open-demo">or open a demo workspace to look around</button>`,
     run: async (data) => {
       const here = workspaceContext();
@@ -2795,9 +2821,16 @@ const bind = () => {
   document.querySelector('#decline-invite')?.addEventListener('click', () => {
     // The invitation stays valid on the server; this only stops showing it.
     state.inviteId = '';
+    state.inviteRequest = null;
+    state.inviteError = '';
     window.history.replaceState({}, '', '/');
+    render();
     if (!state.project) modal('project');
-    else render();
+  });
+  document.querySelector('#invitation-switch-account')?.addEventListener('click', () => {
+    authMode = 'signin';
+    state.authEmail = '';
+    signOut();
   });
   document
     .querySelector('#new-backlog-issue')
@@ -3576,6 +3609,7 @@ const bind = () => {
       organization = state.project.organization_id;
     const select = document.querySelector('#organization-transfer-to');
     const member_id = select?.value;
+    const password = document.querySelector('#organization-transfer-password')?.value || '';
     if (!member_id || event.currentTarget.disabled) return;
     const button = event.currentTarget;
     button.disabled = true;
@@ -3592,7 +3626,7 @@ const bind = () => {
       if (!here()) return;
       await apiRequest(
         `/organizations/${organization}/transfer`,
-        { method: 'POST', body: JSON.stringify({ member_id }) },
+        { method: 'POST', body: JSON.stringify({ member_id, password }) },
         state.token,
       );
       if (here()) {
@@ -3607,12 +3641,13 @@ const bind = () => {
   });
   document.querySelector('#transfer-project')?.addEventListener('click', async () => {
     const select = document.querySelector('#transfer-to');
+    const password = document.querySelector('#transfer-project-password')?.value || '';
     const name = select.selectedOptions[0]?.textContent;
     if (!window.confirm(`Hand ${state.project.name} to ${name}? You stay on as a lead.`)) return;
     try {
       state.project = await apiRequest(
         `/projects/${state.project.id}/transfer`,
-        { method: 'POST', body: JSON.stringify({ member_id: select.value }) },
+        { method: 'POST', body: JSON.stringify({ member_id: select.value, password }) },
         state.token,
       );
       commit();
@@ -4515,8 +4550,13 @@ const bind = () => {
       const sheet = document.querySelector('#move-sheet');
       const close = () => {
         sheet?.remove();
-        if (opener.isConnected) opener.focus();
+        releaseFocus();
       };
+      const releaseFocus = trapModalFocus(sheet, {
+        opener,
+        initial: sheet.querySelector('[data-move-target]:not([disabled])'),
+        dismiss: close,
+      });
       sheet.onclick = (click) => {
         if (click.target === sheet) close();
       };
@@ -4542,6 +4582,7 @@ const bind = () => {
       render();
     });
     card.addEventListener('keydown', (event) => {
+      if (event.target !== card) return;
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
       state.openIssue = card.dataset.issue;
@@ -6141,19 +6182,45 @@ document.addEventListener(
   async (event) => {
     if (!event.target.closest('#accept-invite') || !state.inviteId) return;
     event.stopImmediatePropagation();
-    const response = await fetch(`/invitations/${state.inviteId}/accept`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${state.token}` },
-    });
-    if (!response.ok) {
-      notify('This invitation could not be accepted.');
-      return;
+    if (state.inviteRequest || !state.token || !state.user) return;
+    const attempt = { id: state.inviteId, token: state.token, userId: state.user.id };
+    state.inviteRequest = attempt;
+    state.inviteError = '';
+    const current = () =>
+      state.inviteRequest === attempt &&
+      state.inviteId === attempt.id &&
+      state.token === attempt.token &&
+      state.user?.id === attempt.userId;
+    render();
+    try {
+      const project = await apiRequest(
+        `/invitations/${attempt.id}/accept`,
+        { method: 'POST' },
+        attempt.token,
+      );
+      if (!current()) return;
+      if (
+        !project?.id ||
+        !Array.isArray(project.member_ids) ||
+        !project.member_ids.includes(attempt.userId)
+      )
+        throw new Error(
+          'The joined project could not be confirmed. Check your projects before retrying.',
+        );
+      resetWorkspace();
+      state.project = project;
+      state.inviteId = '';
+      state.inviteRequest = null;
+      window.history.replaceState({}, '', '/app');
+      commit();
+      notify('You joined the project.');
+    } catch (error) {
+      if (!current()) return;
+      state.inviteError = error.message || 'This invitation could not be accepted.';
+      state.inviteRequest = null;
+      render();
+      document.querySelector('#invitation-error')?.focus();
     }
-    state.project = await response.json();
-    state.inviteId = '';
-    window.history.replaceState({}, '', '/');
-    commit();
-    notify('You joined the project.');
   },
   true,
 );
@@ -6455,7 +6522,7 @@ const signedIn = async (user, token) => {
   if (openLinkedStory()) return;
   if (!state.project) {
     try {
-      const invites = await apiRequest('/company-invitations');
+      const invites = await apiRequest('/company-invitations', {}, state.token);
       if (invites?.length || state.organizations?.length) {
         state.view = 'company';
         commit();

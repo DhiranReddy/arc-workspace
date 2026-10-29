@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { open, person, teamMember, ready } from './helpers.js';
+import { configureCompanyPolicy, open, person, teamMember, ready } from './helpers.js';
 
 for (const theme of ['light', 'dark']) {
   test(`${theme}: organization roles, weekly company time and private reimbursement workflow`, async ({
@@ -18,6 +18,12 @@ for (const theme of ['light', 'dark']) {
     });
     expect(created.status()).toBe(201);
     const project = await created.json();
+    await configureCompanyPolicy(request, admin, project.organization_id, {
+      timesheet_enabled: true,
+      expense_enabled: true,
+      leave_requests_enabled: true,
+      leave_enabled: true,
+    });
     const invitation = await request.post(`/projects/${project.id}/invitations`, {
       headers,
       data: { email: employee.email },

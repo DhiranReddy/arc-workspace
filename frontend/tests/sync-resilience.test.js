@@ -55,6 +55,31 @@ test('one failed request preserves that resource while other resources refresh',
   expect(state.lastSyncedAt).toEqual(expect.any(Number));
 });
 
+test('a hung resource releases the refresh lock and preserves data for a later refresh', async () => {
+  vi.useFakeTimers();
+  try {
+    state.members = [{ id: 'u1', name: 'Last loaded name' }];
+    fetch.mockImplementation((path) =>
+      path.endsWith('/members') ? new Promise(() => {}) : Promise.resolve(reply(fixture(path))),
+    );
+    const pending = syncProjectFromApi();
+    expect(document.body.classList.contains('syncing')).toBe(true);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await pending;
+    expect(state.members[0].name).toBe('Last loaded name');
+    expect(state.syncError).toContain('could not be refreshed');
+    expect(document.body.classList.contains('syncing')).toBe(false);
+    fetch.mockImplementation(async (path) =>
+      reply(path.endsWith('/members') ? [{ id: 'u1', name: 'Fresh name' }] : fixture(path)),
+    );
+    await syncProjectFromApi();
+    expect(state.members[0].name).toBe('Fresh name');
+    expect(state.syncError).toBe('');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test('an expired session clears private caches and cannot be revived by pending reads', async () => {
   state.journal = [{ text: 'Private' }];
   state.askThread = [{ content: 'Private' }];

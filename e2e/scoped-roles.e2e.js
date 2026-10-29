@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { open, person, ready, teamMember } from './helpers.js';
+import { configureCompanyPolicy, open, person, ready, teamMember } from './helpers.js';
 // Keep the multi-user scenarios in one worker, sharing a real employee account.
 import './organization-flow.js';
 import './business-flow.js';
@@ -24,6 +24,11 @@ for (const theme of ['light', 'dark']) {
     expect(created.status()).toBe(201);
     const project = await created.json(),
       base = `/projects/${project.id}`;
+    await configureCompanyPolicy(request, admin, project.organization_id, {
+      leave_requests_enabled: true,
+      leave_enabled: true,
+      annual_leave_days: '24',
+    });
     const invitation = await request.post(`${base}/invitations`, {
       headers,
       data: { email: employee.email },

@@ -1,46 +1,47 @@
+import { requestJson } from './request.js';
+
+const retryDelay = (response) => {
+  const value = response.headers?.get?.('Retry-After')?.trim();
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) {
+    const seconds = Number(value);
+    return Number.isSafeInteger(seconds) ? seconds : undefined;
+  }
+  if (!/^[A-Za-z]{3}, /.test(value)) return undefined;
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, Math.ceil((date - Date.now()) / 1000)) : undefined;
+};
+
 export const apiRequest = async (path, options = {}, token = '') => {
   const headers = new Headers(options.headers || {});
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
-  let response;
-  try {
-    response = await fetch(path, { ...options, headers });
-  } catch {
-    // fetch rejects before there is any response to read, so the branch below
-    // never runs and the browser's own "Failed to fetch" reached the user.
-    throw Object.assign(
-      new Error('Could not reach the server. Check your connection and try again.'),
-      { retryable: true },
-    );
-  }
-
-  let unreadable = false;
-  const body =
-    response.status === 204
-      ? null
-      : await response.json().catch(() => {
-          unreadable = true;
-          return null;
-        });
+  const { response, body, unreadable } = await requestJson(path, { ...options, headers });
+  const metadata = { status: response.status, requestId: response.headers?.get?.('X-Request-ID') };
   if (!response.ok) {
     if (response.status === 429) {
-      throw Object.assign(new Error(body?.detail || 'Too many attempts. Try again shortly.'), {
-        status: response.status,
-        retryable: true,
-      });
+      const retryAfterSeconds = retryDelay(response);
+      const wait =
+        retryAfterSeconds === undefined
+          ? ''
+          : ` Try again in ${retryAfterSeconds} second${retryAfterSeconds === 1 ? '' : 's'}.`;
+      throw Object.assign(
+        new Error((body?.detail || 'Too many attempts. Try again shortly.') + wait),
+        { ...metadata, retryable: true, retryAfterSeconds },
+      );
     }
     if (response.status >= 500) {
       throw Object.assign(
         new Error(body?.detail || 'The server had a problem with that. Try again in a moment.'),
-        { status: response.status, retryable: true },
+        { ...metadata, retryable: true },
       );
     }
     // A validation failure's detail is a list of problems; say them, not "[object Object]".
     const detail = Array.isArray(body?.detail)
       ? body.detail.map((problem) => String(problem.msg).replace(/^Value error, /, '')).join(' ')
       : body?.detail;
-    throw Object.assign(new Error(detail || 'That did not work.'), { status: response.status });
+    throw Object.assign(new Error(detail || 'That did not work.'), metadata);
   }
   if (unreadable)
     throw Object.assign(new Error('The server response could not be confirmed. Try again.'), {

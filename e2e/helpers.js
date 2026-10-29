@@ -45,6 +45,44 @@ export const withDemo = async (request, who) => {
   return made.json();
 };
 
+export const configureCompanyPolicy = async (request, who, organizationId, changes = {}) => {
+  const headers = { Authorization: 'Bearer ' + who.access_token };
+  const currentResponse = await request.get(`/organizations/${organizationId}/company`, {
+    headers,
+  });
+  expect(currentResponse.status()).toBe(200);
+  const current = (await currentResponse.json()).policy;
+  const fields = [
+    'timesheet_enabled',
+    'expense_enabled',
+    'currencies',
+    'expense_limits',
+    'cost_centres',
+    'cost_centre_required',
+    'receipt_required',
+    'allow_receipt_exception',
+    'receipt_quota_mb',
+    'leave_requests_enabled',
+    'leave_enabled',
+    'annual_leave_days',
+    'leave_accrual',
+    'approval_overdue_days',
+    'timesheet_reminders',
+    'retain_financial_on_deletion',
+  ];
+  const payload = Object.fromEntries(fields.map((field) => [field, current[field]]));
+  Object.assign(payload, changes, {
+    operation_id: crypto.randomUUID(),
+    expected_version: current.version,
+  });
+  const saved = await request.put(`/organizations/${organizationId}/company-policy`, {
+    headers,
+    data: payload,
+  });
+  expect(saved.status()).toBe(200);
+  return saved.json();
+};
+
 /** Open the workspace as someone, on a view, without going through the form. */
 export const open = async (page, who, project, view = 'overview') => {
   await page.goto('/login');

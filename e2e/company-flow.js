@@ -70,6 +70,8 @@ for (const theme of ['light', 'dark']) {
     expect(joined.status()).toBe(200);
     await page.locator('[data-company-refresh]').first().click();
     await page.locator('#company-policies > summary').click();
+    await page.locator('#company-policy-form [name="timesheet_enabled"]').check();
+    await page.locator('#company-policy-form [name="leave_requests_enabled"]').check();
     await page.locator('#company-policy-form [name="leave_enabled"]').check();
     await page.locator('#company-policy-form [name="annual_leave_days"]').fill('24');
     await page.locator('#company-policy-form [name="expense_enabled"]').check();

@@ -29,7 +29,7 @@ test('with two-step sign-in on, the password leads to the code, and the code sig
   const { secret } = await (await request.post('/auth/2fa/setup', { headers: auth })).json();
   await request.post('/auth/2fa/enable', {
     headers: auth,
-    data: { code: code(secret, Date.now() - 30000) },
+    data: { code: code(secret, Date.now() - 30000), password: 'correct horse battery' },
   });
 
   await page.goto('/login');

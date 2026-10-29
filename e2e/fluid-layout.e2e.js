@@ -1,5 +1,5 @@
 import { test as base, expect, chromium, webkit } from '@playwright/test';
-import { open, person, ready, withDemo } from './helpers.js';
+import { configureCompanyPolicy, open, person, ready } from './helpers.js';
 
 const views = [
   ['overview'],
@@ -103,7 +103,13 @@ for (const browserName of ['chromium', 'webkit']) {
           },
         });
         expect(created.status()).toBe(201);
-        const project = await withDemo(request, who);
+        const project = await created.json();
+        await configureCompanyPolicy(request, who, project.organization_id, {
+          timesheet_enabled: true,
+          expense_enabled: true,
+          leave_requests_enabled: true,
+          leave_enabled: true,
+        });
         const title = `Cross-team delivery ${'long-reference-'.repeat(12)}`;
         const story = await request.post(`/projects/${project.id}/issues`, {
           headers: { Authorization: `Bearer ${who.access_token}` },

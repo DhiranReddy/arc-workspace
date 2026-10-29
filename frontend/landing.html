@@ -20,7 +20,16 @@
           >arc<small>Work intelligence</small></span
         ></a
       >
-      <nav>
+      <button
+        class="menu-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="site-nav"
+        aria-label="Open navigation"
+      >
+        <span></span><span></span><span></span>
+      </button>
+      <nav id="site-nav">
         <a href="#product">Product</a><a href="#ai">AI intelligence</a><a href="#teams">Teams</a
         ><a href="#operations">Operations</a>
       </nav>
@@ -265,22 +274,19 @@
             related work, ownership, leave, meetings and capacity—then shows its reasoning.
           </p>
         </div>
-        <div class="ai-flow reveal">
+        <div class="ai-flow reveal" aria-label="How Arc creates an assignment recommendation">
           <article>
             <span>01</span><b>Understand the story</b
             ><small>Context, acceptance, dependencies and risk.</small>
           </article>
-          <i>→</i>
           <article>
             <span>02</span><b>Find grounded matches</b
             ><small>Skills and similar completed work as evidence.</small>
           </article>
-          <i>→</i>
           <article>
             <span>03</span><b>Protect the sprint</b
             ><small>Capacity, headroom and workload constrain it.</small>
           </article>
-          <i>→</i>
           <article>
             <span>04</span><b>Keep human authority</b
             ><small>Edit everything. Nothing writes itself.</small>
@@ -773,47 +779,69 @@
       </section>
 
       <section class="feature-index">
-        <div>
+        <div class="feature-index-intro">
           <p class="eyebrow">EVERYTHING CONNECTED</p>
           <h2>One record of how work moves.</h2>
+          <p>
+            Planning, delivery and people operations share the same context—so every decision gets
+            smarter without creating another system to reconcile.
+          </p>
         </div>
-        <div>
-          <ul>
-            <li>AI sprint planning</li>
-            <li>Natural-language actions</li>
-            <li>Predictive risk warnings</li>
-            <li>AI sprint rescue plans</li>
-            <li>Meeting intelligence</li>
-            <li>Organizational decision memory</li>
-            <li>Goal-alignment intelligence</li>
-            <li>Workload sustainability</li>
-            <li>Skill-growth planning</li>
-            <li>Stakeholder question intelligence</li>
-            <li>Release-readiness intelligence</li>
-            <li>Incident-to-learning intelligence</li>
-            <li>Dependency intelligence</li>
-            <li>Acceptance-quality intelligence</li>
-            <li>Planning-confidence calibration</li>
-            <li>Sprint-review storytelling</li>
-            <li>Story writing and splitting</li>
-            <li>Capacity and leave</li>
-            <li>Dependencies and risk</li>
-            <li>Burndown and forecast</li>
-          </ul>
-          <ul>
-            <li>Standups and journals</li>
-            <li>1-on-1s and goals</li>
-            <li>Reviews and recognition</li>
-            <li>Manager communication</li>
-            <li>Work memory</li>
-          </ul>
-          <ul>
-            <li>Organization admin</li>
-            <li>Time entry</li>
-            <li>Expenses and receipts</li>
-            <li>Events and calendars</li>
-            <li>GitHub, Slack and Sentry</li>
-          </ul>
+        <div class="feature-groups">
+          <article class="feature-group">
+            <header>
+              <span>01</span>
+              <h3>Planning intelligence</h3>
+            </header>
+            <ul>
+              <li>AI sprint planning</li>
+              <li>Natural-language actions</li>
+              <li>Predictive risk warnings</li>
+              <li>AI sprint rescue plans</li>
+              <li>Meeting intelligence</li>
+              <li>Goal-alignment intelligence</li>
+              <li>Stakeholder question intelligence</li>
+              <li>Release-readiness intelligence</li>
+              <li>Dependency intelligence</li>
+              <li>Acceptance-quality intelligence</li>
+            </ul>
+          </article>
+          <article class="feature-group">
+            <header>
+              <span>02</span>
+              <h3>Delivery intelligence</h3>
+            </header>
+            <ul>
+              <li>Organizational decision memory</li>
+              <li>Workload sustainability</li>
+              <li>Skill-growth planning</li>
+              <li>Incident-to-learning intelligence</li>
+              <li>Planning-confidence calibration</li>
+              <li>Sprint-review storytelling</li>
+              <li>Story writing and splitting</li>
+              <li>Capacity and leave</li>
+              <li>Dependencies and risk</li>
+              <li>Burndown and forecast</li>
+            </ul>
+          </article>
+          <article class="feature-group">
+            <header>
+              <span>03</span>
+              <h3>People &amp; operations</h3>
+            </header>
+            <ul>
+              <li>Standups and journals</li>
+              <li>1-on-1s and goals</li>
+              <li>Reviews and recognition</li>
+              <li>Manager communication</li>
+              <li>Work memory</li>
+              <li>Organization admin</li>
+              <li>Time entry</li>
+              <li>Expenses and receipts</li>
+              <li>Events and calendars</li>
+              <li>GitHub, Slack and Sentry</li>
+            </ul>
+          </article>
         </div>
       </section>
       <section class="desktop-cta reveal">

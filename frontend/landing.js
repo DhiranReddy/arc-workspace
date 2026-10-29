@@ -7,6 +7,30 @@ try {
 }
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const menuToggle = document.querySelector('.menu-toggle');
+const siteNav = document.querySelector('#site-nav');
+const closeMenu = (restoreFocus = false) => {
+  if (!menuToggle || !siteNav) return;
+  menuToggle.setAttribute('aria-expanded', 'false');
+  menuToggle.setAttribute('aria-label', 'Open navigation');
+  siteNav.removeAttribute('data-open');
+  if (restoreFocus) menuToggle.focus();
+};
+menuToggle?.addEventListener('click', () => {
+  const open = menuToggle.getAttribute('aria-expanded') !== 'true';
+  menuToggle.setAttribute('aria-expanded', String(open));
+  menuToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+  if (open) siteNav.setAttribute('data-open', 'true');
+  else siteNav.removeAttribute('data-open');
+});
+siteNav?.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => closeMenu()));
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && menuToggle?.getAttribute('aria-expanded') === 'true')
+    closeMenu(true);
+});
+addEventListener('resize', () => {
+  if (innerWidth > 1140) closeMenu();
+});
 document.querySelectorAll('a[href^="#"]').forEach((link) =>
   link.addEventListener('click', (event) => {
     const target = document.querySelector(link.hash);

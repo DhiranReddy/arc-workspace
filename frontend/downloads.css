@@ -242,3 +242,39 @@
     width: calc(100% - 32px);
   }
 }
+@media (max-width: 700px) {
+  .download-hero {
+    width: calc(100% - 32px);
+    min-height: 0;
+    padding: 42px 0 28px;
+  }
+  .download-hero h1 {
+    font-size: clamp(46px, 13vw, 64px);
+  }
+  .download-art {
+    height: 330px;
+    margin-top: 8px;
+  }
+  .download-window {
+    width: calc(100% - 12px);
+    height: 292px;
+  }
+  .download-window.back {
+    right: 4px;
+  }
+  .download-window.front {
+    right: 6px;
+  }
+  .download-window > div {
+    padding: 22px;
+  }
+  .download-window h2 {
+    font-size: 23px;
+  }
+  .download-options article {
+    padding: 28px 24px;
+  }
+  .download-options ul {
+    min-height: 0;
+  }
+}

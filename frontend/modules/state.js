@@ -233,6 +233,8 @@ export const state = {
   lastSyncedAt: null,
   issueEdit: null,
   inviteId: location.pathname.match(/^\/invitations\/([^/]+)\/accept$/)?.[1] || '',
+  inviteRequest: null,
+  inviteError: '',
   // From the links in emails: a password reset, and confirming an address.
   resetToken: emailedToken('/reset-password'),
   // A story a link points at: /stories/<id>. Opened once signed in.
@@ -396,6 +398,8 @@ export const resetWorkspace = () => {
   state.view = 'overview';
 };
 export const clearSession = (notice = '') => {
+  state.inviteRequest = null;
+  state.inviteError = '';
   state.workspaceData = null;
   document.body.classList.remove('workspace-syncing');
   state.workspaceError = '';

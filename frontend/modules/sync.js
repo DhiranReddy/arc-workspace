@@ -10,6 +10,7 @@ import {
   state,
 } from './state.js';
 import { localDay } from './format.js';
+import { requestJson, SYNC_TIMEOUT_MS } from './request.js';
 
 // Hydration from the API. Announces itself with an event rather than calling
 // render directly, which would make state, views and the shell circular.
@@ -104,12 +105,18 @@ export const syncProjectFromApi = async () => {
   const failures = [];
   const request = async (path, paged = false) => {
     try {
-      const response = await fetch(`${base}${path}`, { headers });
-      if (!response.ok) {
+      const {
+        response,
+        body: rows,
+        unreadable,
+      } = await requestJson(`${base}${path}`, {
+        headers,
+        timeoutMs: SYNC_TIMEOUT_MS,
+      });
+      if (!response.ok || unreadable) {
         failures.push({ path, status: response.status });
         return undefined;
       }
-      const rows = await response.json();
       if (!paged) return rows;
       const total = Number(response.headers?.get?.('X-Total-Count'));
       return { rows, total: Number.isFinite(total) && total > 0 ? total : rows.length };
@@ -337,11 +344,15 @@ export const syncInbox = async () => {
     knownToken = token;
   }
   try {
-    const response = await fetch('/auth/me/notifications', {
+    const {
+      response,
+      body: inbox,
+      unreadable,
+    } = await requestJson('/auth/me/notifications', {
       headers: { Authorization: `Bearer ${state.token}` },
+      timeoutMs: SYNC_TIMEOUT_MS,
     });
-    if (!response.ok) return [];
-    const inbox = await response.json();
+    if (!response.ok || unreadable) return [];
     if (state.token !== token || !inbox?.items) return [];
     const fresh = known ? inbox.items.filter((note) => !note.read && !known.has(note.id)) : [];
     known = new Set(inbox.items.map((note) => note.id));
@@ -361,8 +372,13 @@ export const syncProjectsFromApi = async () => {
   if (!state.token || !state.user) return;
   const token = state.token;
   try {
-    const response = await fetch('/projects', {
+    const {
+      response,
+      body: projects,
+      unreadable,
+    } = await requestJson('/projects', {
       headers: { Authorization: `Bearer ${state.token}` },
+      timeoutMs: SYNC_TIMEOUT_MS,
     });
     if (state.token !== token) return;
     if (response.status === 401) {
@@ -370,8 +386,7 @@ export const syncProjectsFromApi = async () => {
       announce();
       return;
     }
-    if (!response.ok) return;
-    const projects = await response.json();
+    if (!response.ok || unreadable) return;
     if (state.token !== token || !Array.isArray(projects)) return;
     const previouslyListed = state.projects.some((project) => project.id === state.project?.id);
     state.projects = projects;
@@ -379,8 +394,11 @@ export const syncProjectsFromApi = async () => {
     // confirmed on another device, or SMTP may have been set up since, which
     // is when a confirmation first becomes something to ask for.
     if (state.user?.email_verified === false) {
-      const me = await fetch('/auth/me', { headers: { Authorization: `Bearer ${state.token}` } });
-      const account = me.ok ? await me.json() : null;
+      const me = await requestJson('/auth/me', {
+        headers: { Authorization: `Bearer ${state.token}` },
+        timeoutMs: SYNC_TIMEOUT_MS,
+      });
+      const account = me.response.ok && !me.unreadable ? me.body : null;
       if (state.token !== token) return;
       // Checked after the wait: a confirmation made on this page meanwhile wins.
       if (typeof account?.email_verified === 'boolean' && state.user?.email_verified === false) {

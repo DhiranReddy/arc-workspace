@@ -63,12 +63,26 @@ test('the public story leads into a separate product sign-up', async ({ page }) 
     page.getByRole('heading', { name: 'Know the work. Know who should own it.' }),
   ).toBeVisible();
   await expect(page.getByText('Watch a decision move from signal to action.')).toBeVisible();
+  const aiSteps = page.locator('.ai-flow article');
+  await expect(aiSteps).toHaveCount(4);
+  const desktopStepWidths = await aiSteps.evaluateAll((steps) =>
+    steps.map((step) => Math.round(step.getBoundingClientRect().width)),
+  );
+  expect(Math.min(...desktopStepWidths)).toBeGreaterThan(180);
+  expect(Math.max(...desktopStepWidths) - Math.min(...desktopStepWidths)).toBeLessThan(3);
+  const featureGroups = page.locator('.feature-group');
+  await expect(featureGroups).toHaveCount(3);
+  await expect(featureGroups.locator('li')).toHaveCount(30);
+  expect(await featureGroups.locator('li').allTextContents()).toHaveLength(30);
+  for (const group of await featureGroups.all()) await expect(group.locator('li')).toHaveCount(10);
   await accessible(page);
   await page.getByRole('link', { name: 'Start free' }).click();
   await expect(page).toHaveURL(/\/login\?mode=signup/);
   await expect(page.getByRole('heading', { name: 'Create your account.' })).toBeVisible();
 
   for (const viewport of [
+    { width: 1101, height: 800 },
+    { width: 1024, height: 768 },
     { width: 900, height: 700 },
     { width: 390, height: 844 },
   ]) {
@@ -77,6 +91,32 @@ test('the public story leads into a separate product sign-up', async ({ page }) 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
+    const stepWidths = await page
+      .locator('.ai-flow article')
+      .evaluateAll((steps) => steps.map((step) => Math.round(step.getBoundingClientRect().width)));
+    expect(Math.min(...stepWidths)).toBeGreaterThan(viewport.width < 700 ? 300 : 180);
+    expect(Math.max(...stepWidths) - Math.min(...stepWidths)).toBeLessThan(3);
+    if (viewport.width <= 700) {
+      const introGeometry = await page.locator('.feature-index-intro').evaluate((intro) => {
+        const heading = intro.querySelector('h2').getBoundingClientRect();
+        const copy = intro.querySelector('p:last-child').getBoundingClientRect();
+        return { headingBottom: heading.bottom, copyTop: copy.top };
+      });
+      expect(introGeometry.copyTop).toBeGreaterThanOrEqual(introGeometry.headingBottom);
+    }
+    if (viewport.width <= 1140) {
+      const menu = page.locator('.menu-toggle');
+      await expect(menu).toHaveAccessibleName('Open navigation');
+      await menu.click();
+      await expect(menu).toHaveAttribute('aria-expanded', 'true');
+      await expect(menu).toHaveAccessibleName('Close navigation');
+      await expect(
+        page.getByRole('navigation').getByRole('link', { name: 'AI intelligence' }),
+      ).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveAttribute('aria-expanded', 'false');
+      await expect(menu).toBeFocused();
+    }
   }
 });
 

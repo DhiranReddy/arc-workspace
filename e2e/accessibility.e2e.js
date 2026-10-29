@@ -42,6 +42,51 @@ const problems = async (page) => {
     );
 };
 
+test('project picker, command palette and mobile movement retain keyboard focus', async ({
+  page,
+  request,
+}, info) => {
+  const who = await person(request);
+  const project = await withDemo(request, who);
+  await open(page, who, project, 'work');
+  const switcher = page.locator('#project-switch');
+  await switcher.click();
+  const picker = page.getByRole('dialog', { name: 'Switch project.' });
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('.selected')).toBeFocused();
+  await picker.getByRole('button', { name: '+ New project', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(picker.locator('.project-option').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(switcher).toBeFocused();
+  await page.locator('#open-palette').click();
+  const palette = page.getByRole('dialog', { name: 'Command palette', exact: true });
+  await expect(page.locator('#palette-input')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(palette.locator('button').last()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#open-palette')).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 700 });
+  const move = page.locator('[data-move-story]').first();
+  await move.focus();
+  await page.keyboard.press('Enter');
+  const sheet = page
+    .getByRole('dialog', { name: /./ })
+    .filter({ has: page.locator('#move-sheet-title') });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-move-target]:not([disabled])').first()).toBeFocused();
+  await sheet.locator('[data-move-target]:not([disabled])').last().focus();
+  await page.keyboard.press('Tab');
+  await expect(sheet.locator('#close-move-sheet')).toBeFocused();
+  expect(await problems(page)).toEqual([]);
+  await page.screenshot({ path: info.outputPath('mobile-move-dialog.png') });
+  await page.keyboard.press('Escape');
+  await expect(move).toBeFocused();
+  await page.locator('.issue-title-open').first().focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#issue-drawer')).toBeVisible();
+});
+
 for (const scheme of ['light', 'dark']) {
   test.describe(`${scheme} mode`, () => {
     // Colours as they settle, not halfway through a panel sliding in.
@@ -59,6 +104,10 @@ for (const scheme of ['light', 'dark']) {
       const ada = await person(request);
       const project = await withDemo(request, ada);
       await open(page, ada, project);
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'Skip to workspace' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#workspace-content')).toBeFocused();
       const found = {};
       for (const view of VIEWS) {
         await page.locator(link(view)).first().click();
