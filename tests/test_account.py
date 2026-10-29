@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 
+from app import ratelimit
 from app.main import app
 from app.store import store
 from tests.test_review import team
@@ -78,13 +79,38 @@ def test_an_owner_hands_a_shared_project_over_before_leaving_and_a_solo_one_goes
     refused = erase(client, ada)
     assert refused.status_code == 409 and 'A' in refused.json()['detail']
 
-    client.post(f"/projects/{project['id']}/transfer", headers=ada, json={'member_id': grace_id})
+    assert client.post(
+        f"/projects/{project['id']}/transfer", headers=ada,
+        json={'member_id': grace_id, 'password': 'wrong password'},
+    ).status_code == 403
+    client.post(
+        f"/projects/{project['id']}/transfer", headers=ada,
+        json={'member_id': grace_id, 'password': PASSWORD},
+    )
     assert erase(client, ada).status_code == 409  # Organization ownership is separate.
     assert client.post(f"/organizations/{project['organization_id']}/transfer", headers=ada,
-                       json={'member_id': grace_id}).status_code == 200
+                       json={'member_id': grace_id, 'password': PASSWORD}).status_code == 200
     own = client.post('/projects', headers=ada, json={'name': 'Solo', 'key': 'SOLO'}).json()
     make_sprint(client, ada, own, 'Only sprint', '2026-09-14', '2026-09-25')
 
     assert erase(client, ada).status_code == 204
     assert [p['name'] for p in client.get('/projects', headers=grace).json()] == ['A']
     assert all(sprint.project_id != own['id'] for sprint in store.sprints.values())
+
+
+def test_destructive_password_guesses_share_one_account_level_limit() -> None:
+    client = TestClient(app)
+    project, ada, _, grace_id = team(client)
+    path = f"/projects/{project['id']}/transfer"
+
+    for _ in range(ratelimit.REAUTH_LIMIT):
+        refused = client.post(
+            path, headers=ada, json={'member_id': grace_id, 'password': 'wrong password'}
+        )
+        assert refused.status_code == 403
+
+    blocked = erase(client, ada, 'still wrong')
+    assert blocked.status_code == 429
+    assert blocked.headers['Retry-After'].isdigit()
+    # A remembered correct password is not locked out by guesses from a stolen session.
+    assert erase(client, ada, PASSWORD).status_code == 409

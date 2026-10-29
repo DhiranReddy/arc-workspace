@@ -166,11 +166,19 @@ def test_personal_leave_requires_manager_approval_and_never_self_approval(worksp
     request = client.post(base + "/leave-requests", headers=headers["member"], json=body).json()
     assert not store.get_project_holidays(project)
     decision = f"{base}/leave-requests/{request['id']}/decision"
-    for role in ("member", "admin", "lead", "peer"):
+    for role in ("member", "admin", "lead"):
         assert (
             client.post(decision, headers=headers[role], json={"decision": "approve"}).status_code
             == 403
         )
+    project.member_ids.remove(ids["peer"])
+    store.save_project(project)
+    assert (
+        client.post(decision, headers=headers["peer"], json={"decision": "approve"}).status_code
+        == 404
+    )
+    project.member_ids.append(ids["peer"])
+    store.save_project(project)
     assert client.get(base + "/leave-requests", headers=headers["admin"]).json() == []
     assert (
         client.post(decision, headers=headers["manager"], json={"decision": "approve"}).status_code

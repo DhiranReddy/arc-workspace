@@ -1,7 +1,9 @@
+from unittest.mock import patch
 from uuid import UUID
 
 from fastapi.testclient import TestClient
 
+from app.auth import LEGACY_ITERATIONS, MAX_SIGNED_TOKEN_LENGTH, decode_access_token
 from app.main import app
 from app.store import store
 
@@ -45,6 +47,20 @@ def test_signup_login_and_current_user() -> None:
         '/auth/login', json={'email': 'ada@example.com', 'password': 'wrongpass'}
     ).status_code == 401
     assert client.get('/auth/me', headers={'Authorization': 'Bearer invalid'}).status_code == 401
+
+
+def test_oversized_and_malformed_bearer_tokens_fail_before_signature_work() -> None:
+    oversized = 'a' * (MAX_SIGNED_TOKEN_LENGTH + 1)
+    with patch('app.auth.hmac.new') as sign:
+        assert decode_access_token(oversized) is None
+    sign.assert_not_called()
+
+    for malformed in ('', '.', 'abc.' + '!' * 43, 'abc.' + 'a' * 42, 'a.b.c'):
+        assert decode_access_token(malformed) is None
+
+    client = TestClient(app)
+    response = client.get('/auth/me', headers={'Authorization': f'Bearer {oversized}'})
+    assert response.status_code == 401
 
 
 def test_signing_out_everywhere_invalidates_every_token_already_issued() -> None:
@@ -100,3 +116,31 @@ def test_tokens_issued_before_versioning_still_work() -> None:
     assert client.get(
         '/auth/me', headers={'Authorization': f"Bearer {signup['access_token']}"}
     ).status_code == 200
+
+
+def test_login_upgrades_a_legacy_password_hash() -> None:
+    import base64
+    import hashlib
+
+    client = TestClient(app)
+    client.post('/auth/signup', json={
+        'name': 'Legacy', 'email': 'legacy@example.com',
+        'password': 'correct horse battery staple',
+    })
+    user = store.find_user_by_email('legacy@example.com')
+    salt = b'sixteen-byte-slt'
+    digest = hashlib.pbkdf2_hmac(
+        'sha256', b'correct horse battery staple', salt, LEGACY_ITERATIONS,
+    )
+    user['password_hash'] = (
+        f"{base64.urlsafe_b64encode(salt).decode()}$"
+        f"{base64.urlsafe_b64encode(digest).decode()}"
+    )
+    store.add_user(user)
+
+    response = client.post('/auth/login', json={
+        'email': 'legacy@example.com', 'password': 'correct horse battery staple',
+    })
+
+    assert response.status_code == 200
+    assert store.find_user_by_email('legacy@example.com')['password_hash'].startswith('600000$')

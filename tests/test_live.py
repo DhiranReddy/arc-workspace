@@ -5,10 +5,13 @@ themselves. The stream says "changed" and nothing more, so what each page then
 reads is still only what it may see.
 """
 
+import asyncio
 import threading
 import time
 from unittest.mock import patch
+from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import live
@@ -91,13 +94,35 @@ def test_only_the_team_may_watch() -> None:
     assert client.get(f"/projects/{project['id']}/events", headers=eve).status_code == 404
 
 
+def test_live_streams_are_limited_per_person_and_bursts_are_coalesced() -> None:
+    project_id, person = uuid4(), uuid4()
+    async def burst():
+        with patch.object(live, 'MAX_STREAMS_PER_USER_PROJECT', 2):
+            first = live.watch(project_id, person)
+            second = live.watch(project_id, person)
+            try:
+                assert await anext(first) == ': watching\n\n'
+                assert await anext(second) == ': watching\n\n'
+                with pytest.raises(Exception) as blocked:
+                    live.watch(project_id, person)
+                assert blocked.value.status_code == 429
+                live._deliver(project_id)
+                live._deliver(project_id)
+                assert await anext(first) == 'data: changed\n\n'
+                assert all(queue.qsize() <= 1 for queue in live._watchers[project_id])
+            finally:
+                await first.aclose()
+                await second.aclose()
+
+    asyncio.run(burst())
+
+
 def test_a_change_made_in_one_process_reaches_pages_watching_another() -> None:
     """Two workers, one MongoDB: what one announces, the other's pages hear.
 
     Needs a real MongoDB on localhost -- a tailable cursor is not something a
     stand-in can do -- so it is skipped where there is none.
     """
-    import asyncio
     import os
     import subprocess
     import sys

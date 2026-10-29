@@ -1,8 +1,14 @@
 """Signed-in devices: listed, this one marked, and each ended on its own."""
 
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
 from fastapi.testclient import TestClient
 
+from app.auth import ACCESS_TOKEN_DAYS
 from app.main import app
+from app.models import Session
+from app.store import store
 
 MAC = (
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 '
@@ -60,3 +66,23 @@ def test_signing_out_everywhere_empties_the_list_and_others_cannot_end_yours() -
     assert [s['device'] for s in client.get('/auth/me/sessions', headers=again).json()] == [
         'Safari on iPhone'
     ]
+
+
+def test_a_new_sign_in_prunes_session_records_past_token_retention() -> None:
+    client = TestClient(app)
+    signup = client.post('/auth/signup', json={
+        'name': 'Ada', 'email': 'ada@example.com', 'password': PASSWORD,
+    }).json()
+    actor = UUID(signup['user']['id'])
+    old = Session(
+        sid='expired-session',
+        user_id=actor,
+        device='Old browser',
+        created_at=datetime.now(UTC) - timedelta(days=ACCESS_TOKEN_DAYS + 2),
+    )
+    store.save_session(old)
+
+    current = sign_in(client, MAC)
+
+    assert old.id not in store.sessions
+    assert client.get('/auth/me', headers=current).status_code == 200

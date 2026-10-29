@@ -1,7 +1,9 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from app import ratelimit
 from app.main import app
 from app.store import store
 
@@ -83,6 +85,28 @@ def test_owner_can_list_and_cancel_invitation() -> None:
         f"/projects/{project['id']}/invitations/{invitation['id']}", headers=headers
     ).status_code == 204
     assert client.get(f"/projects/{project['id']}/invitations", headers=headers).json() == []
+
+
+def test_duplicate_project_invites_do_not_resend_and_new_invites_are_bounded(monkeypatch) -> None:
+    client = TestClient(app)
+    _, token = auth(client, 'Owner', 'bounded-owner@example.com')
+    headers = {'Authorization': f'Bearer {token}'}
+    project = client.post(
+        '/projects', headers=headers, json={'name': 'Bounded', 'key': 'BND'}
+    ).json()
+    path = f"/projects/{project['id']}/invitations"
+    monkeypatch.setattr(ratelimit, 'PROJECT_INVITE_LIMIT', 2)
+
+    with patch('app.routers.projects.send_invitation') as send:
+        first = client.post(path, headers=headers, json={'email': 'one@example.com'})
+        duplicate = client.post(path, headers=headers, json={'email': 'ONE@example.com'})
+        second = client.post(path, headers=headers, json={'email': 'two@example.com'})
+        blocked = client.post(path, headers=headers, json={'email': 'three@example.com'})
+
+    assert first.json()['id'] == duplicate.json()['id']
+    assert second.status_code == 201
+    assert send.call_count == 2
+    assert blocked.status_code == 429 and blocked.headers['Retry-After'].isdigit()
 
 
 def test_expired_invitation_cannot_be_accepted() -> None:

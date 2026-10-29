@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app import ratelimit
 from app.company import employee, leave_balance
 from app.company_models import Policy
 from app.models import Sprint, WorkEntry, WorkLog
@@ -337,7 +338,7 @@ def test_delegated_leave_scopes_and_rechecks_source_manager(organization):
             headers=headers["admin"],
             json={"decision": "approve"},
         ).status_code
-        == 403
+        == 404
     )
 
 
@@ -506,6 +507,44 @@ def test_company_invites_and_onboarding_need_no_project_and_cannot_escalate(orga
         json=command(profile["version"], completed_tasks=["profile", "security"]),
     )
     assert saved.status_code == 200 and saved.json()["completed_tasks"] == ["profile", "security"]
+
+
+def test_company_invites_deduplicate_expire_and_have_an_admin_budget(organization, monkeypatch):
+    client, org, _, _, _, headers = organization
+    path = f"/organizations/{org.id}/company-invitations"
+    monkeypatch.setattr(ratelimit, "COMPANY_INVITE_LIMIT", 2)
+
+    first = client.post(
+        path, headers=headers["admin"],
+        json={"id": str(uuid4()), "email": "DUPLICATE@example.com"},
+    )
+    duplicate = client.post(
+        path, headers=headers["admin"],
+        json={"id": str(uuid4()), "email": "duplicate@example.com"},
+    )
+    second = client.post(
+        path, headers=headers["admin"],
+        json={"id": str(uuid4()), "email": "second@example.com"},
+    )
+    blocked = client.post(
+        path, headers=headers["admin"],
+        json={"id": str(uuid4()), "email": "third@example.com"},
+    )
+
+    assert first.json()["id"] == duplicate.json()["id"]
+    assert second.status_code == 201
+    assert blocked.status_code == 429 and blocked.headers["Retry-After"].isdigit()
+
+    row = store.workspace_records("company_invitations", id=UUID(first.json()["id"]))[0]
+    row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    store.save_workspace_record("company_invitations", row)
+    ratelimit.reset()
+    replacement = client.post(
+        path, headers=headers["admin"],
+        json={"id": str(uuid4()), "email": "duplicate@example.com"},
+    )
+    assert replacement.json()["id"] != first.json()["id"]
+    assert store.workspace_records("company_invitations", id=row.id)[0].status == "expired"
 
 
 def test_offboarding_is_transactional_preserves_history_and_revokes_sessions(

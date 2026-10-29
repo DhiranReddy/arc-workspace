@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app import observability
+from app.config import settings
 from app.main import app
 from app.store import MongoStore
 
@@ -31,6 +32,25 @@ def test_health_says_what_runs_and_fails_when_the_database_is_gone() -> None:
     assert response.status_code == 503
     assert response.json()["status"] == "database unreachable"
     assert client.get("/health/live").json() == {"status": "ok", "version": "dev"}
+    assert client.get("/health").headers["cache-control"] == "no-store"
+
+
+def test_production_probes_do_not_disclose_release_or_database_details() -> None:
+    client = TestClient(app)
+    with patch.multiple(
+        settings,
+        environment="production",
+        public_url="https://testserver",
+        app_version="private-release-sha",
+    ):
+        ready = client.get("/health")
+        live = client.get("/health/live")
+
+    assert ready.json() == {"status": "ok"}
+    assert live.json() == {"status": "ok"}
+    assert "private-release-sha" not in ready.text + live.text
+    assert "memory" not in ready.text
+    assert live.headers["cache-control"] == "no-store"
 
 
 def test_a_browser_error_is_logged_and_a_flood_is_not(caplog) -> None:
@@ -104,7 +124,7 @@ def test_errors_go_to_sentry_only_when_asked_and_without_personal_data() -> None
 def test_sentry_events_drop_request_supplied_private_data() -> None:
     event = {
         "request": {
-            "url": "https://arc.example/projects/route-template",
+            "url": "https://arc.example/projects/route-template?token=secret#private",
             "data": {"story": "private"},
             "headers": {"authorization": "secret"},
             "cookies": {"session": "secret"},

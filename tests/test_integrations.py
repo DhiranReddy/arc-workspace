@@ -132,6 +132,42 @@ def test_an_event_without_a_matching_signature_changes_nothing() -> None:
     assert [i["status"] for i in client.get(f"{base}/issues", headers=ada).json()] == ["todo"]
 
 
+def test_an_oversized_github_event_is_rejected_before_processing() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    secret = client.post(f"/projects/{project['id']}/integrations/github", headers=ada).json()[
+        "secret"
+    ]
+    body = b"x" * (2 * 1024 * 1024 + 1)
+    signature = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+    response = client.post(
+        f"/integrations/github/{project['id']}",
+        content=body,
+        headers={"X-Hub-Signature-256": signature, "X-GitHub-Event": "pull_request"},
+    )
+
+    assert response.status_code == 413
+
+
+def test_a_signed_non_utf8_github_event_is_ignored_without_a_server_error() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    secret = client.post(f"/projects/{project['id']}/integrations/github", headers=ada).json()[
+        "secret"
+    ]
+    body = b"\xff"
+    signature = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+    response = client.post(
+        f"/integrations/github/{project['id']}",
+        content=body,
+        headers={"X-Hub-Signature-256": signature, "X-GitHub-Event": "pull_request"},
+    )
+
+    assert response.status_code == 204
+
+
 def test_a_jira_export_comes_in_as_a_backlog_with_its_problems_named() -> None:
     client = TestClient(app)
     project, ada, grace, grace_id = team(client)

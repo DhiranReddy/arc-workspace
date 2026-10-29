@@ -130,3 +130,45 @@ def test_a_sentry_error_is_taken_in_only_when_signed_and_can_be_dismissed() -> N
     assert waiting["draft"]["issue_type"] == "bug"
     assert client.post(f"{base}/triage/{waiting['id']}/dismiss", headers=grace).status_code == 204
     assert client.get(f"{base}/triage", headers=ada).json() == []
+
+
+def test_an_oversized_sentry_event_is_rejected() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    secret = "a-sentry-client-secret-0123456789"
+    client.put(
+        f"/projects/{project['id']}/integrations/sentry",
+        headers=ada,
+        json={"client_secret": secret},
+    )
+    body = b"x" * (2 * 1024 * 1024 + 1)
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+    response = client.post(
+        f"/integrations/sentry/{project['id']}",
+        content=body,
+        headers={"Sentry-Hook-Signature": signature, "Sentry-Hook-Resource": "issue"},
+    )
+
+    assert response.status_code == 413
+
+
+def test_a_signed_non_utf8_sentry_event_is_ignored_without_a_server_error() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    secret = "a-sentry-client-secret-0123456789"
+    client.put(
+        f"/projects/{project['id']}/integrations/sentry",
+        headers=ada,
+        json={"client_secret": secret},
+    )
+    body = b"\xff"
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+    response = client.post(
+        f"/integrations/sentry/{project['id']}",
+        content=body,
+        headers={"Sentry-Hook-Signature": signature, "Sentry-Hook-Resource": "issue"},
+    )
+
+    assert response.status_code == 204

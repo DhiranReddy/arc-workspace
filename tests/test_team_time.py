@@ -1,7 +1,7 @@
 """Where the team is, when it is away, and what everyone can see happened."""
 
 from datetime import UTC, date, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +10,7 @@ from app.calculations import holiday_weekdays
 from app.dependencies import project_today
 from app.main import app
 from app.models import Holiday, Project
+from app.store import store
 from tests.test_review import team
 from tests.test_sprint_lifecycle import make_sprint, workspace
 
@@ -97,6 +98,33 @@ def test_a_team_holiday_takes_capacity_from_everyone_and_only_on_its_project() -
     assert client.delete(f"{base}/holidays/{booked.json()['id']}", headers=ada).status_code == 204
 
 
+def test_legacy_projects_cannot_delete_a_member_holiday_from_another_project() -> None:
+    client = TestClient(app)
+    project, ada, _, ada_id = team(client)
+    current = store.get_project(UUID(project["id"]))
+    current.access_policy = 1
+    store.save_project(current)
+    other = client.post(
+        "/projects", headers=ada, json={"name": "Other", "key": "OTH"}
+    ).json()
+    holiday = store.add_holiday(
+        Holiday(
+            project_id=other["id"],
+            member_id=ada_id,
+            start_date=date(2026, 9, 17),
+            end_date=date(2026, 9, 17),
+            reason="Other project leave",
+        )
+    )
+
+    response = client.delete(
+        f"/projects/{project['id']}/holidays/{holiday.id}", headers=ada
+    )
+
+    assert response.status_code == 404
+    assert store.get_holiday(holiday.id) is not None
+
+
 def _outsider(client):
     signup = client.post('/auth/signup', json={
         'name': 'Eve', 'email': 'eve@example.com', 'password': 'correct horse battery staple',
@@ -170,12 +198,16 @@ def test_handing_over_a_project_keeps_the_old_owner_as_a_lead() -> None:
     project, ada, grace, grace_id = team(client)
     base = f"/projects/{project['id']}"
 
-    handed = client.post(f'{base}/transfer', headers=ada, json={'member_id': grace_id}).json()
+    handed = client.post(
+        f'{base}/transfer', headers=ada,
+        json={'member_id': grace_id, 'password': 'correct horse battery staple'},
+    ).json()
 
     assert handed['owner_id'] == grace_id
     assert handed['lead_ids'] == [project['owner_id']]
     assert client.post(
-        f'{base}/transfer', headers=ada, json={'member_id': project['owner_id']}
+        f'{base}/transfer', headers=ada,
+        json={'member_id': project['owner_id'], 'password': 'correct horse battery staple'}
     ).status_code == 403
 
 

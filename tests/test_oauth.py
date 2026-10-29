@@ -34,7 +34,7 @@ def sign_in(client, call, after='/'):
             f'/auth/oauth/github/callback?code=the-code&state={state}', follow_redirects=False
         )
     where = urlparse(back.headers['location'])
-    return where.path, parse_qs(where.fragment)
+    return where.path, parse_qs(where.fragment), back.headers
 
 
 def test_only_providers_set_up_are_offered() -> None:
@@ -61,9 +61,10 @@ def test_oauth_nonce_cookie_stays_secure_behind_tls_terminating_proxy() -> None:
 def test_a_new_person_gets_a_confirmed_account_and_a_session() -> None:
     client = TestClient(app)
     with patch.multiple(settings, **GITHUB):
-        path, fragment = sign_in(client, replies(), after='/invitations/abc')
+        path, fragment, callback_headers = sign_in(client, replies(), after='/invitations/abc')
 
     assert path == '/invitations/abc'  # back where they were going
+    assert callback_headers['cache-control'] == 'no-store'
     me = client.get('/auth/me', headers={'Authorization': f"Bearer {fragment['oauth'][0]}"})
     assert me.json()['email'] == 'ada@example.com' and me.json()['name'] == 'Ada Lovelace'
     assert me.json()['email_verified'] is True
@@ -75,7 +76,7 @@ def test_an_unconfirmed_account_is_taken_back_by_the_addresss_owner() -> None:
         'name': 'Not Ada', 'email': 'ada@example.com', 'password': 'correct horse battery',
     }).json()
     with patch.multiple(settings, **GITHUB):
-        _, fragment = sign_in(client, replies())
+        _, fragment, _ = sign_in(client, replies())
 
     old = client.get('/auth/me', headers={'Authorization': f"Bearer {squatter['access_token']}"})
     login = client.post('/auth/login', json={
@@ -94,7 +95,7 @@ def test_a_confirmed_account_is_signed_into_and_keeps_its_password() -> None:
     user = store.find_user_by_email('ada@example.com')
     store.add_user({**user, 'email_verified': '1'})
     with patch.multiple(settings, **GITHUB):
-        _, fragment = sign_in(client, replies())
+        _, fragment, _ = sign_in(client, replies())
 
     assert client.get('/auth/me', headers={
         'Authorization': f"Bearer {fragment['oauth'][0]}"}).json()['id'] == mine['user']['id']
@@ -114,8 +115,8 @@ def test_a_sign_in_not_started_in_this_browser_or_unconfirmed_is_refused() -> No
                 f'/auth/oauth/github/callback?code=the-code&state={state}',
                 follow_redirects=False,
             )
-        _, unverified = sign_in(client, replies(email='new@example.com', verified=False))
-        path, open_redirect = sign_in(client, replies(), after='//evil.example')
+        _, unverified, _ = sign_in(client, replies(email='new@example.com', verified=False))
+        path, open_redirect, _ = sign_in(client, replies(), after='//evil.example')
 
     assert 'oauth-error' in parse_qs(urlparse(stolen.headers['location']).fragment)
     assert 'oauth-error' in unverified and store.find_user_by_email('new@example.com') is None

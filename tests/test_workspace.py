@@ -342,6 +342,7 @@ def test_calendar_unconfigured_no_credentials_in_dto_and_denied_consent(workspac
         follow_redirects=False,
     )
     assert response.status_code == 303 and response.headers["location"] == "/#calendar=cancelled"
+    assert response.headers["cache-control"] == "no-store"
     assert not store.workspace_records("calendar_connections", user_id=employee)
 
 

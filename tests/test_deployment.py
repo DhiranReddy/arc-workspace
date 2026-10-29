@@ -11,6 +11,7 @@ def configured(**changes) -> Settings:
         "database_url": "postgresql://arc@db.example.com/arc?sslmode=require",
         "database_auto_migrate": False,
         "public_url": "https://arc.example.com",
+        "forwarded_allow_ips": "10.0.0.10",
         "smtp_host": "smtp.example.com",
         "smtp_username": "arc",
         "smtp_password": "secret",
@@ -22,6 +23,8 @@ def configured(**changes) -> Settings:
         "log_format": "json",
         "app_version": "2026.10.25",
         "anthropic_api_key": "configured",
+        "receipt_scan_required": True,
+        "receipt_scan_host": "clamav",
     }
     values.update(changes)
     return Settings(_env_file=None, **values)
@@ -126,6 +129,19 @@ def test_sentry_dsn_requires_host_public_key_and_project() -> None:
     assert not any("SENTRY_DSN" in item for item in report.blockers)
 
 
+def test_sender_must_be_one_valid_address_without_injected_headers() -> None:
+    for sender in (
+        "not-an-address",
+        "Arc <mail@localhost>",
+        "Arc <mail@arc.example.com>\nBcc: attacker@example.net",
+    ):
+        report = deployment_report(configured(email_from=sender))
+        assert any("EMAIL_FROM" in item for item in report.blockers)
+
+    report = deployment_report(configured(email_from="Arc Mail <mail@arc.example.com>"))
+    assert not any("EMAIL_FROM" in item for item in report.blockers)
+
+
 def test_production_rejects_predictable_session_signing_secrets_without_echoing_them() -> None:
     weak = "do-not-echo-" + "x" * 60
     report = deployment_report(configured(auth_secret=weak))
@@ -141,6 +157,15 @@ def test_trusted_hosts_accept_exact_names_only() -> None:
 
     assert not any("TRUSTED_HOSTS" in item for item in valid.blockers)
     assert any("TRUSTED_HOSTS" in item for item in invalid.blockers)
+
+
+def test_forwarded_headers_are_trusted_only_from_exact_proxy_ips() -> None:
+    for unsafe in ("", "*", "10.0.0.0/8", "proxy.internal", "10.0.0.10,not-an-ip"):
+        report = deployment_report(configured(forwarded_allow_ips=unsafe))
+        assert any("FORWARDED_ALLOW_IPS" in item for item in report.blockers)
+
+    report = deployment_report(configured(forwarded_allow_ips="10.0.0.10,2001:db8::10"))
+    assert not any("FORWARDED_ALLOW_IPS" in item for item in report.blockers)
 
 
 def test_calendar_providers_require_a_valid_encryption_key() -> None:

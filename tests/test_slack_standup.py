@@ -64,3 +64,52 @@ def test_only_a_signed_recent_command_is_heard() -> None:
     stale = command(client, project['id'], 'hi', age=600)
 
     assert forged.status_code == 401 and stale.status_code == 401
+
+
+def test_an_oversized_signed_command_is_rejected() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    client.put(
+        f"/projects/{project['id']}/integrations/slack-command",
+        headers=ada,
+        json={"signing_secret": SECRET},
+    )
+    body = b"x" * (64 * 1024 + 1)
+    stamp = str(int(time.time()))
+    signature = "v0=" + hmac.new(
+        SECRET.encode(), f"v0:{stamp}:".encode() + body, hashlib.sha256
+    ).hexdigest()
+
+    response = client.post(
+        f"/integrations/slack/{project['id']}/command",
+        content=body,
+        headers={
+            "X-Slack-Request-Timestamp": stamp,
+            "X-Slack-Signature": signature,
+        },
+    )
+
+    assert response.status_code == 413
+
+
+def test_a_signed_non_utf8_command_is_rejected_without_a_server_error() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    client.put(
+        f"/projects/{project['id']}/integrations/slack-command",
+        headers=ada,
+        json={"signing_secret": SECRET},
+    )
+    body = b"\xff"
+    stamp = str(int(time.time()))
+    signature = "v0=" + hmac.new(
+        SECRET.encode(), f"v0:{stamp}:".encode() + body, hashlib.sha256
+    ).hexdigest()
+
+    response = client.post(
+        f"/integrations/slack/{project['id']}/command",
+        content=body,
+        headers={"X-Slack-Request-Timestamp": stamp, "X-Slack-Signature": signature},
+    )
+
+    assert response.status_code == 400
