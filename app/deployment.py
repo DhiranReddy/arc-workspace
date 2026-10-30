@@ -144,6 +144,11 @@ def deployment_report(config: Settings) -> DeploymentReport:
     blockers: list[str] = []
     warnings: list[str] = []
 
+    if config.web_concurrency != 1:
+        blockers.append(
+            "WEB_CONCURRENCY must be 1; production currently supports one worker and one instance"
+        )
+
     databases = int(bool(config.database_url)) + int(bool(config.mongodb_url))
     if databases == 0:
         blockers.append("configure DATABASE_URL or MONGODB_URL for durable storage")

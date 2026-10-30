@@ -12,6 +12,7 @@ FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 class Settings(BaseSettings):
     app_name: str = "Arc"
     environment: Literal["development", "test", "production"] = "development"
+    web_concurrency: int = Field(default=1, ge=1)
     database_url: str | None = None
     database_auto_migrate: bool = True
     mongodb_url: str | None = None

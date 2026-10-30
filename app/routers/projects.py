@@ -41,6 +41,9 @@ def create_project(
     user: dict[str, str] = Depends(current_user),
 ) -> Project:
     user_id = UUID(user["id"])
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Project name must not be blank")
     key = payload.key.upper()
     if store.find_project_by_key(user_id, key):
         raise HTTPException(status_code=409, detail=f"You already have a project with key {key}")
@@ -52,13 +55,13 @@ def create_project(
     if not organization:
         organization = store.save_organization(
             Organization(
-                name=payload.name, owner_id=user_id, member_ids=[user_id], admin_ids=[user_id]
+                name=name, owner_id=user_id, member_ids=[user_id], admin_ids=[user_id]
             )
         )
     if not store.get_member(user_id):
         store.add_member(Member(id=user_id, name=user["name"], email=user["email"]))
     project = Project(
-        name=payload.name,
+        name=name,
         key=key,
         timezone=payload.timezone,
         owner_id=user_id,
@@ -77,12 +80,14 @@ def update_project(
     project_id: UUID, payload: ProjectUpdate, user: dict[str, str] = Depends(current_user)
 ) -> Project:
     project = require_project_lead(project_id, user, "change settings")
+    if payload.name is not None and not payload.name.strip():
+        raise HTTPException(status_code=422, detail="Project name must not be blank")
     for field in payload.model_fields_set:
         value = getattr(payload, field)  # parsed, so columns stay columns
         # A null time turns that message off; a null name or timezone means nothing.
         if value is None and field in ("name", "timezone", "columns", "use_model"):
             continue
-        setattr(project, field, value)
+        setattr(project, field, value.strip() if field == "name" else value)
     return store.save_project(project)
 
 
