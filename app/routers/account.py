@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import ratelimit
 from ..auth import ACCESS_TOKEN_DAYS, decode_access_token, verify_password
@@ -36,11 +36,15 @@ def _live(session: Session, user: dict[str, str]) -> bool:
 
 @router.get("/sessions", response_model=list[SessionView])
 def list_sessions(
-    token: str = Depends(oauth2_scheme), user: dict[str, str] = Depends(current_user)
+    response: Response,
+    token: str = Depends(oauth2_scheme),
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[SessionView]:
     """The devices signed in to this account, newest first, this one marked."""
     here = decode_access_token(token)[2]
-    return [
+    sessions = [
         SessionView(
             id=session.id,
             device=session.device or "A browser",
@@ -54,6 +58,8 @@ def list_sessions(
         )
         if _live(session, user)
     ]
+    response.headers["X-Total-Count"] = str(len(sessions))
+    return sessions[offset : offset + limit] if limit else sessions[offset:]
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
@@ -87,9 +93,15 @@ def dump(items) -> list[dict]:
 
 
 @router.get("/notifications", response_model=NotificationInbox)
-def my_notifications(user: dict[str, str] = Depends(current_user)) -> NotificationInbox:
+def my_notifications(
+    response: Response,
+    limit: int = Query(default=50, ge=1, le=200),
+    user: dict[str, str] = Depends(current_user),
+) -> NotificationInbox:
     """What has happened to you lately, newest first, across every project."""
-    unread, items = store.get_notifications(UUID(user["id"]))
+    unread, items = store.get_notifications(UUID(user["id"]), limit=limit)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Unread-Count"] = str(unread)
     return NotificationInbox(unread=unread, items=items)
 
 

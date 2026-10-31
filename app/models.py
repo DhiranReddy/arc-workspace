@@ -665,6 +665,12 @@ class MemberUpdate(BaseModel):
     # sprint went unnoticed: the field was dropped and the reply said success.
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="after")
+    def reject_null_changes(self):
+        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Profile fields cannot be null. Use an empty string to clear text.")
+        return self
+
 
 class Member(MemberCreate):
     id: UUID = Field(default_factory=uuid4)
@@ -686,7 +692,12 @@ class SprintCreate(BaseModel):
         return self
 
 
+class SprintCreation(SprintCreate):
+    operation_id: UUID | None = None
+
+
 class SprintUpdate(BaseModel):
+    expected_version: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=120)
     goal: str | None = Field(default=None, max_length=200)
     start_date: date | None = None
@@ -698,6 +709,12 @@ class SprintUpdate(BaseModel):
     end_date: date | None = None
     committed_story_points: int | None = Field(default=None, gt=0)
 
+    @model_validator(mode="after")
+    def reject_null_changes(self):
+        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Sprint fields cannot be null. Use an empty goal to clear it.")
+        return self
+
 
 class SprintClose(BaseModel):
     """Where unfinished work goes when the sprint ends.
@@ -707,6 +724,7 @@ class SprintClose(BaseModel):
     """
 
     carry_over_to: UUID | None = None
+    operation_id: UUID | None = None
 
 
 class SprintCloseReport(BaseModel):
@@ -729,6 +747,7 @@ class SprintCapacitySnapshot(BaseModel):
 
 
 class Sprint(SprintCreate):
+    version: int = Field(default=1, ge=1)
     id: UUID = Field(default_factory=uuid4)
     # Set when the sprint is closed. A closed sprint is history: its stories
     # stop moving and it no longer counts as the active one.
@@ -1690,12 +1709,16 @@ class MutationReceipt(BaseModel):
         "timer_stop",
         "triage_accept",
         "journal",
+        "sprint_create",
+        "sprint_close",
     ]
     fingerprint: str
     issues: list[Issue] = Field(default_factory=list)
     timer: TimerView | None = None
     stopped: TimerStopped | None = None
     work_entries: list[WorkEntry] = Field(default_factory=list)
+    sprint: Sprint | None = None
+    sprint_close: SprintCloseReport | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 

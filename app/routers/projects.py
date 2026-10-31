@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
@@ -183,11 +183,17 @@ def ai_status(project_id: UUID, user: dict[str, str] = Depends(current_user)) ->
 
 @router.get("/projects/{project_id}/activity", response_model=list[Activity])
 def list_project_activity(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[Activity]:
     """The last 30 things that happened, newest first, for everyone on the project."""
     require_project_member(project_id, user)
-    return store.get_project_activity(project_id)
+    activities = store.get_project_activity(project_id)
+    response.headers["X-Total-Count"] = str(len(activities))
+    return activities[offset : offset + limit] if limit else activities[offset:]
 
 
 @router.post("/projects/demo", response_model=Project, status_code=201)
@@ -203,16 +209,28 @@ def create_demo_project(user: dict[str, str] = Depends(current_user)) -> Project
 
 
 @router.get("/projects", response_model=list[Project])
-def list_projects(user: dict[str, str] = Depends(current_user)) -> list[Project]:
-    return store.get_user_projects(UUID(user["id"]))
+def list_projects(
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
+) -> list[Project]:
+    projects = store.get_user_projects(UUID(user["id"]))
+    response.headers["X-Total-Count"] = str(len(projects))
+    return projects[offset : offset + limit] if limit else projects[offset:]
 
 
 @router.get("/projects/{project_id}/members", response_model=list[Member])
 def list_project_members(
     project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Member]:
-    return store.get_project_members(require_project_member(project_id, user))
+    members = store.get_project_members(require_project_member(project_id, user))
+    response.headers["X-Total-Count"] = str(len(members))
+    return members[offset : offset + limit] if limit else members[offset:]
 
 
 @router.post("/projects/{project_id}/invitations", response_model=Invitation, status_code=201)
@@ -263,10 +281,15 @@ def invite_to_project(
 @router.get("/projects/{project_id}/invitations", response_model=list[Invitation])
 def list_project_invitations(
     project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Invitation]:
     require_project_lead(project_id, user, "see invitations")
-    return store.get_project_invitations(project_id)
+    invitations = store.get_project_invitations(project_id)
+    response.headers["X-Total-Count"] = str(len(invitations))
+    return invitations[offset : offset + limit] if limit else invitations[offset:]
 
 
 @router.delete("/projects/{project_id}/invitations/{invitation_id}", status_code=204)

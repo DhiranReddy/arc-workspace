@@ -4,8 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..company import policy
 from ..dependencies import current_user
@@ -38,9 +37,14 @@ def organization_events(organization_id, actor, admin=False):
 
 
 @router.get("/organizations")
-def organizations(user: dict[str, str] = Depends(current_user)):
+def organizations(
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
+):
     actor = UUID(user["id"])
-    return [
+    rows = [
         {
             "id": org.id,
             "name": org.name,
@@ -52,23 +56,45 @@ def organizations(user: dict[str, str] = Depends(current_user)):
         }
         for org in store.get_user_organizations(actor)
     ]
+    response.headers["X-Total-Count"] = str(len(rows))
+    return rows[offset : offset + limit] if limit else rows[offset:]
 
 
 @router.get("/organizations/{organization_id}/feed")
-def organization_feed(organization_id: UUID, user: dict[str, str] = Depends(current_user)):
+def organization_feed(
+    organization_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
+):
     org = organization_for(organization_id, user)
     actor = UUID(user["id"])
+    announcements = store.get_organization_announcements(org.id)
+    events = organization_events(org.id, actor)
+    time_off = time_off_for(org, actor)
+    response.headers["X-Announcements-Total-Count"] = str(len(announcements))
+    response.headers["X-Events-Total-Count"] = str(len(events))
+    response.headers["X-Time-Off-Total-Count"] = str(len(time_off))
+    def page(rows):
+        return rows[offset : offset + limit] if limit else rows[offset:]
     return {
         "organization_id": org.id,
         "name": org.name,
-        "announcements": store.get_organization_announcements(org.id),
-        "events": organization_events(org.id, actor),
-        "time_off": time_off_for(org, actor),
+        "announcements": page(announcements),
+        "events": page(events),
+        "time_off": page(time_off),
     }
 
 
 @router.get("/organizations/{organization_id}/dashboard")
-def organization_dashboard(organization_id: UUID, user: dict[str, str] = Depends(current_user)):
+def organization_dashboard(
+    organization_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
+):
     org = organization_for(organization_id, user, admin=True)
     projects = store.get_organization_projects(org.id)
     people = []
@@ -105,27 +131,44 @@ def organization_dashboard(organization_id: UUID, user: dict[str, str] = Depends
                 "projects": assignments,
             }
         )
+    projects_view = [
+        {
+            "id": p.id,
+            "name": p.name,
+            "key": p.key,
+            "member_count": len(p.member_ids),
+            "owner_id": p.owner_id,
+            "manager_ids": p.manager_ids,
+            "member_ids": p.member_ids,
+            "access_policy": p.access_policy,
+        }
+        for p in projects
+    ]
+    announcements = store.get_organization_announcements(org.id)
+    events = organization_events(org.id, UUID(user["id"]), admin=True)
+    time_off = time_off_for(org, UUID(user["id"]), admin=True)
+    collections = {
+        "people": people,
+        "projects": projects_view,
+        "announcements": announcements,
+        "events": events,
+        "time_off": time_off,
+    }
+    for key, rows in collections.items():
+        response.headers[f"X-{key.replace('_', '-')}-Total-Count"] = str(len(rows))
+
+    def page(rows):
+        return rows if limit is None else rows[offset : offset + limit]
+
     return {
         "organization_id": org.id,
         "name": org.name,
         "owner_id": org.owner_id,
-        "people": people,
-        "projects": [
-            {
-                "id": p.id,
-                "name": p.name,
-                "key": p.key,
-                "member_count": len(p.member_ids),
-                "owner_id": p.owner_id,
-                "manager_ids": p.manager_ids,
-                "member_ids": p.member_ids,
-                "access_policy": p.access_policy,
-            }
-            for p in projects
-        ],
-        "announcements": store.get_organization_announcements(org.id),
-        "events": organization_events(org.id, UUID(user["id"]), admin=True),
-        "time_off": time_off_for(org, UUID(user["id"]), admin=True),
+        "people": page(people),
+        "projects": page(projects_view),
+        "announcements": page(announcements),
+        "events": page(events),
+        "time_off": page(time_off),
     }
 
 

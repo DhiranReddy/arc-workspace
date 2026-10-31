@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from ..business_models import (
     BusinessDecision,
@@ -164,7 +164,14 @@ def check_version(record, expected):
 
 
 @router.get("/organizations/{org_id}/operations")
-def operations(org_id: UUID, week: date, response: Response, user=Depends(current_user)):
+def operations(
+    org_id: UUID,
+    week: date,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user=Depends(current_user),
+):
     org = organization_for(org_id, user)
     require_week(week)
     actor = UUID(user["id"])
@@ -211,6 +218,16 @@ def operations(org_id: UUID, week: date, response: Response, user=Depends(curren
             "business_decisions", record_id=row.id, organization_id=org.id
         )
     ]
+    totals = {
+        "sheets": len(sheets),
+        "review_queue": 0,
+        "expenses": len(claims),
+        "history": len(history),
+    }
+
+    def page(rows, key):
+        totals[key] = len(rows)
+        return rows if limit is None else rows[offset : offset + limit]
 
     def dto(record):
         kind = "expense" if isinstance(record, Expense) else "sheet"
@@ -238,11 +255,14 @@ def operations(org_id: UUID, week: date, response: Response, user=Depends(curren
         )
         if row.week != week and row.user_id != actor and visible(org, row, actor)
     ]
+    totals["review_queue"] = len(queue)
     allowed.update(row.user_id for row in queue)
     for person in org.member_ids:
         if person in allowed and not any(item["id"] == person for item in people):
             member = store.get_member(person)
             people.append({"id": person, "name": member.name if member else "Team member"})
+    for key, total in totals.items():
+        response.headers[f"X-{key.replace('_', '-')}-Total-Count"] = str(total)
     return {
         "organization_id": org.id,
         "name": org.name,
@@ -258,10 +278,10 @@ def operations(org_id: UUID, week: date, response: Response, user=Depends(curren
             if eligible(org, person, actor, "expense")
         ],
         "projects": projects,
-        "sheets": [dto(row) for row in sheets],
-        "review_queue": [dto(row) for row in queue],
-        "expenses": [dto(row) for row in claims],
-        "history": history,
+        "sheets": [dto(row) for row in page(sheets, "sheets")],
+        "review_queue": [dto(row) for row in page(queue, "review_queue")],
+        "expenses": [dto(row) for row in page(claims, "expenses")],
+        "history": page(history, "history"),
     }
 
 
@@ -556,6 +576,10 @@ async def upload_receipt(
     from ..receipts import scan_receipt
 
     scan_status = await asyncio.to_thread(scan_receipt, bytes(data))
+    if kind != "application/pdf":
+        from ..images import validate_image
+
+        kind = await asyncio.to_thread(validate_image, bytes(data), ("PNG", "JPEG"))
 
     def apply():
         org = organization_for(org_id, fresh_user(user))

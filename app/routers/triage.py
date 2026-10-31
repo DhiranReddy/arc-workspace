@@ -13,7 +13,16 @@ import json
 import logging
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 
 from .. import live
 from ..dependencies import current_user, require_project_lead, require_project_member
@@ -99,12 +108,18 @@ def take_in(
 
 @router.get("/projects/{project_id}/triage", response_model=list[TriageItem])
 def waiting_for_triage(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[TriageItem]:
     """What has come in and not yet been taken or dismissed, newest first."""
     require_project_member(project_id, user)
     waiting = [item for item in store.get_project_triage(project_id) if item.status == "new"]
-    return sorted(waiting, key=lambda item: item.created_at, reverse=True)
+    waiting = sorted(waiting, key=lambda item: item.created_at, reverse=True)
+    response.headers["X-Total-Count"] = str(len(waiting))
+    return waiting[offset : offset + limit] if limit else waiting[offset:]
 
 
 @router.post("/projects/{project_id}/triage/{item_id}/accept", response_model=Issue)

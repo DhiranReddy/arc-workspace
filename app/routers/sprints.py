@@ -21,6 +21,7 @@ from ..dependencies import (
 )
 from ..dependencies_graph import would_cycle
 from ..forecast import build_forecast, finish_chance
+from ..images import validate_avatar
 from ..insights import build_burndown, build_signals, story_risks
 from ..memory import event
 from ..models import (
@@ -53,6 +54,7 @@ from ..models import (
     SprintClose,
     SprintCloseReport,
     SprintCreate,
+    SprintCreation,
     SprintNarrative,
     SprintStandup,
     SprintSummary,
@@ -63,13 +65,14 @@ from ..models import (
     WorkLogCreate,
     WorkStatus,
 )
-from ..mutations import fingerprint, replay
+from ..mutations import fingerprint, replay, replay_receipt
 from ..narrator import narrate
 from ..notify import mentioned, tell_assigned, tell_comment
 from ..planner import DEFAULT_HEADROOM, build_plan, hours_per_point
 from ..planning_review import check_plan_capacity, planning_revision
 from ..standup import build_standup
 from ..store import store
+from ..transactions import atomic_write
 from ..workspace_models import CommentDraftRecord
 from .epics import check_epic
 from .timers import settle_issue_timers
@@ -102,22 +105,46 @@ class CompletionRepair(BaseModel):
 
 
 @router.post("/projects/{project_id}/sprints", response_model=Sprint, status_code=201)
+@atomic_write(lambda: store)
 def create_project_sprint(
-    project_id: UUID, payload: SprintCreate, user: dict[str, str] = Depends(current_user)
+    project_id: UUID, payload: SprintCreation, user: dict[str, str] = Depends(current_user)
 ) -> Sprint:
     project = require_project_member(project_id, user)
     require_delivery_lead(project, user)
-    sprint = store.add_sprint(Sprint(project_id=project_id, **payload.model_dump()))
+    body = payload.model_dump(mode="json", exclude={"operation_id"})
+    digest = fingerprint("sprint_create", body)
+    if payload.operation_id:
+        previous = replay_receipt(payload.operation_id, project_id, user, "sprint_create", digest)
+        if previous is not None:
+            return previous.sprint
+    sprint = store.add_sprint(Sprint(project_id=project_id, **body))
     store.record(project_id, user, f"{user['name']} started {sprint.name}", "success")
+    if payload.operation_id:
+        store.save_mutation(
+            MutationReceipt(
+                id=payload.operation_id,
+                project_id=project_id,
+                actor_id=UUID(user["id"]),
+                kind="sprint_create",
+                fingerprint=digest,
+                sprint=sprint,
+            )
+        )
     return sprint
 
 
 @router.get("/projects/{project_id}/sprints", response_model=list[Sprint])
 def list_project_sprints(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[Sprint]:
     require_project_member(project_id, user)
-    return store.get_project_sprints(project_id)
+    sprints = store.get_project_sprints(project_id)
+    response.headers["X-Total-Count"] = str(len(sprints))
+    return sprints[offset : offset + limit] if limit else sprints[offset:]
 
 
 @router.post("/projects/{project_id}/holidays", response_model=Holiday, status_code=201)
@@ -153,10 +180,12 @@ def create_project_holiday(
 @router.get("/projects/{project_id}/issues", response_model=list[Issue])
 def list_project_issues(
     project_id: UUID,
+    response: Response,
     assignee_id: UUID | None = None,
     completed_since: date | None = None,
     q: str | None = Query(default=None, max_length=200),
     limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
     """Stories across the project, optionally narrowed to one owner, to recent
@@ -183,7 +212,10 @@ def list_project_issues(
             for issue in issues
             if issue.completed_on and issue.completed_on >= completed_since
         ]
-    return issues[:limit] if limit else issues
+    if response is not None:
+        response.headers["X-Total-Count"] = str(len(issues))
+    end = offset + limit if limit else None
+    return issues[offset:end]
 
 
 def _search(issues: list[Issue], key: str, needle: str) -> list[Issue]:
@@ -316,7 +348,11 @@ def list_project_backlog(
 
 @router.get("/projects/{project_id}/holidays", response_model=list[Holiday])
 def list_project_holidays(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[Holiday]:
     """Booked leave for everyone on the project.
 
@@ -324,7 +360,7 @@ def list_project_holidays(
     way to show who is away.
     """
     project = require_project_member(project_id, user)
-    return [
+    holidays = [
         holiday
         if project.access_policy == 1
         or not holiday.member_id
@@ -333,6 +369,8 @@ def list_project_holidays(
         else holiday.model_copy(update={"reason": "Leave"})
         for holiday in store.get_project_holidays(project)
     ]
+    response.headers["X-Total-Count"] = str(len(holidays))
+    return holidays[offset : offset + limit] if limit else holidays[offset:]
 
 
 @router.delete("/projects/{project_id}/holidays/{holiday_id}", status_code=204)
@@ -371,9 +409,15 @@ def create_project_work_log(
 
 @router.get("/projects/{project_id}/work-logs", response_model=list[WorkLog])
 def list_project_work_logs(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[WorkLog]:
-    return store.get_project_work_logs(require_project_member(project_id, user))
+    logs = store.get_project_work_logs(require_project_member(project_id, user))
+    response.headers["X-Total-Count"] = str(len(logs))
+    return logs[offset : offset + limit] if limit else logs[offset:]
 
 
 @router.get("/projects/{project_id}/sprints/{sprint_id}/summary", response_model=SprintSummary)
@@ -384,7 +428,13 @@ def get_project_sprint_summary(
 
 
 @router.get("/projects/{project_id}/completion-gaps")
-def completion_gaps(project_id: UUID, user: dict[str, str] = Depends(current_user)) -> list[dict]:
+def completion_gaps(
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
+) -> list[dict]:
     """Legacy finished stories that need a reviewed date before burndown can use them."""
     project = require_project_member(project_id, user)
     require_delivery_lead(project, user)
@@ -407,7 +457,9 @@ def completion_gaps(project_id: UUID, user: dict[str, str] = Depends(current_use
                 "suggested_on": sprint.end_date,
             }
         )
-    return sorted(rows, key=lambda row: (row["end_date"], row["number"]), reverse=True)
+    rows = sorted(rows, key=lambda row: (row["end_date"], row["number"]), reverse=True)
+    response.headers["X-Total-Count"] = str(len(rows))
+    return rows[offset : offset + limit] if limit else rows[offset:]
 
 
 @router.post("/projects/{project_id}/completion-gaps/{issue_id}", response_model=Issue)
@@ -577,12 +629,19 @@ def get_project_sprint_narrative(
     "/projects/{project_id}/sprints/{sprint_id}/issues", response_model=list[IssueWithComments]
 )
 def list_project_sprint_issues(
-    project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    sprint_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[IssueWithComments]:
     """The sprint's stories, each with how many comments it has, which is what
     the board shows so a question on a story is seen without opening it."""
     project, _ = require_project_sprint(project_id, sprint_id, user)
     issues = store.get_sprint_issues(sprint_id)
+    response.headers["X-Total-Count"] = str(len(issues))
+    issues = issues[offset : offset + limit] if limit else issues[offset:]
     said = Counter(comment.issue_id for comment in store.get_comments_on([i.id for i in issues]))
     risks = _risks(project, issues)
     return [
@@ -836,7 +895,12 @@ def _shown(comment: Comment) -> CommentView:
 
 @router.get("/projects/{project_id}/issues/{issue_id}/comments", response_model=list[CommentView])
 def list_issue_comments(
-    project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    issue_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[CommentView]:
     """The discussion on a story, oldest first.
 
@@ -844,7 +908,10 @@ def list_issue_comments(
     story's comments on every re-read is the cost the workspace just shed.
     """
     _project_issue(project_id, issue_id, user)
-    return [_shown(comment) for comment in store.get_issue_comments(issue_id)]
+    comments = store.get_issue_comments(issue_id)
+    response.headers["X-Total-Count"] = str(len(comments))
+    comments = comments[offset : offset + limit] if limit else comments[offset:]
+    return [_shown(comment) for comment in comments]
 
 
 @router.get("/projects/{project_id}/issues/{issue_id}/comment-draft")
@@ -1292,17 +1359,47 @@ def update_project_member(
     if not member or member_id not in project.member_ids:
         raise HTTPException(status_code=404, detail="Member not found")
     changes = payload.model_dump(exclude_unset=True)
-    yourself = str(member_id) == user["id"]
-    if "avatar" in changes and not yourself:
-        raise HTTPException(status_code=403, detail="Only they can change their photo")
-    if "title" in changes and not (yourself or is_lead(project, user)):
-        raise HTTPException(status_code=403, detail="Only they or a lead can change their title")
-    for field, value in changes.items():
-        setattr(member, field, value)
-    return store.add_member(member)
+
+    def authorize(current_project, actor):
+        yourself = str(member_id) == actor["id"]
+        if "avatar" in changes and not yourself:
+            raise HTTPException(403, "Only they can change their photo")
+        if not (yourself or is_lead(current_project, actor)):
+            raise HTTPException(403, "Only they or a project lead can change their profile")
+
+    authorize(project, user)
+    if "avatar" in changes:
+        validate_avatar(changes["avatar"])
+
+    def apply():
+        # Decoding/waiting can outlive membership, leadership or an account.
+        fresh = store.get_user(UUID(user["id"]))
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(401, "Invalid or expired token")
+        current_project = require_project_member(project_id, fresh)
+        current = store.get_member(member_id)
+        if not current or member_id not in current_project.member_ids:
+            raise HTTPException(404, "Member not found")
+        authorize(current_project, fresh)
+        # Merge into the fresh record without mutating a live in-memory object.
+        return store.add_member(current.model_copy(update=changes))
+
+    return store.atomic(apply)
+
+
+@router.get("/projects/{project_id}/sprints/{sprint_id}", response_model=Sprint)
+def get_project_sprint(
+    project_id: UUID,
+    sprint_id: UUID,
+    response: Response,
+    user: dict[str, str] = Depends(current_user),
+) -> Sprint:
+    response.headers["Cache-Control"] = "no-store"
+    return require_project_sprint(project_id, sprint_id, user)[1]
 
 
 @router.patch("/projects/{project_id}/sprints/{sprint_id}", response_model=Sprint)
+@atomic_write(lambda: store)
 def update_project_sprint(
     project_id: UUID,
     sprint_id: UUID,
@@ -1310,10 +1407,13 @@ def update_project_sprint(
     user: dict[str, str] = Depends(current_user),
 ) -> Sprint:
     """Correct a sprint's dates, goal or commitment."""
-    _, sprint = require_project_sprint(project_id, sprint_id, user)
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    require_delivery_lead(project, user)
     if sprint.closed_at:
         raise HTTPException(status_code=409, detail="This sprint is closed")
-    changes = payload.model_dump(exclude_unset=True)
+    if payload.expected_version is not None and payload.expected_version != sprint.version:
+        raise HTTPException(409, "This sprint changed. Review the latest version before saving.")
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
     # Validate the whole shape rather than each field, so moving one date past
     # the other is caught however the two arrive.
     candidate = sprint.model_copy(update=changes)
@@ -1321,9 +1421,9 @@ def update_project_sprint(
         SprintCreate.model_validate(candidate.model_dump())
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    for field, value in changes.items():
-        setattr(sprint, field, value)
-    return store.save_sprint(sprint)
+    if changes:
+        candidate.version = sprint.version + 1
+    return store.save_sprint(candidate)
 
 
 @router.post("/projects/{project_id}/sprints/{sprint_id}/close", response_model=SprintCloseReport)
@@ -1333,6 +1433,46 @@ def close_project_sprint(
     payload: SprintClose,
     user: dict[str, str] = Depends(current_user),
 ) -> SprintCloseReport:
+    previous = _replayed_sprint_close(project_id, sprint_id, payload, user)
+    if previous is not None:
+        return previous
+    # Timer settlement intentionally survives a later failure: it freezes the
+    # time at the attempted close, so waiting to retry is not billed as work.
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    require_delivery_lead(project, user)
+    if sprint.closed_at:
+        raise HTTPException(409, "This sprint is already closed")
+    if payload.carry_over_to:
+        if payload.carry_over_to == sprint_id:
+            raise HTTPException(400, "A sprint cannot carry into itself")
+        target = store.get_sprint(payload.carry_over_to)
+        if not target or target.project_id != project_id:
+            raise HTTPException(404, "Target sprint not found")
+        if target.closed_at:
+            raise HTTPException(400, "Cannot carry work into a closed sprint")
+    settle_issue_timers(project_id, [issue.id for issue in store.get_sprint_issues(sprint_id)])
+    return _close_project_sprint(project_id, sprint_id, payload, user)
+
+
+def _sprint_close_receipt(project_id, sprint_id, payload, user):
+    if not payload.operation_id:
+        return None
+    digest = fingerprint(
+        f"sprint_close:{sprint_id}", payload.model_dump(mode="json", exclude={"operation_id"})
+    )
+    return replay_receipt(payload.operation_id, project_id, user, "sprint_close", digest)
+
+
+@atomic_write(lambda: store)
+def _replayed_sprint_close(project_id, sprint_id, payload, user):
+    project = require_project_member(project_id, user)
+    require_delivery_lead(project, user)
+    previous = _sprint_close_receipt(project_id, sprint_id, payload, user)
+    return previous.sprint_close if previous is not None else None
+
+
+@atomic_write(lambda: store)
+def _close_project_sprint(project_id, sprint_id, payload, user):
     """End a sprint and move whatever did not finish.
 
     The point of closing is that unfinished work does not silently vanish into
@@ -1340,6 +1480,10 @@ def close_project_sprint(
     reported as left behind.
     """
     project, sprint = require_project_sprint(project_id, sprint_id, user)
+    require_delivery_lead(project, user)
+    previous = _sprint_close_receipt(project_id, sprint_id, payload, user)
+    if previous is not None:
+        return previous.sprint_close
     if sprint.closed_at:
         raise HTTPException(status_code=409, detail="This sprint is already closed")
     require_delivery_lead(project, user)
@@ -1378,6 +1522,7 @@ def close_project_sprint(
         for row in closing_members
     ]
     sprint.closed_at = datetime.now(UTC)
+    sprint.version += 1
     store.save_sprint(sprint)
     store.record(project_id, user, f"{user['name']} closed {sprint.name}", "success")
     report = SprintCloseReport(
@@ -1451,6 +1596,20 @@ def close_project_sprint(
             else []
         )
     )
+    if payload.operation_id:
+        digest = fingerprint(
+            f"sprint_close:{sprint_id}", payload.model_dump(mode="json", exclude={"operation_id"})
+        )
+        store.save_mutation(
+            MutationReceipt(
+                id=payload.operation_id,
+                project_id=project_id,
+                actor_id=UUID(user["id"]),
+                kind="sprint_close",
+                fingerprint=digest,
+                sprint_close=report,
+            )
+        )
     return report
 
 
@@ -1489,6 +1648,7 @@ def delete_project_issue(
 
 
 @router.delete("/projects/{project_id}/sprints/{sprint_id}", status_code=204)
+@atomic_write(lambda: store)
 def delete_project_sprint(
     project_id: UUID, sprint_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
@@ -1498,7 +1658,8 @@ def delete_project_sprint(
     effect. Move or delete them first, or close the sprint to keep it as
     history.
     """
-    _, sprint = require_project_sprint(project_id, sprint_id, user)
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
+    require_delivery_lead(project, user)
     if sprint.closed_at:
         raise HTTPException(
             status_code=409, detail="Closed sprints are history and cannot be deleted"

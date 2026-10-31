@@ -394,7 +394,12 @@ def _prompt(ws: "Workspace", question: str, history: list[MemoryTurn]) -> str:
 
 
 def ask_streaming(
-    project: Project, asker: dict[str, str], question: str, history: list[MemoryTurn]
+    project: Project,
+    asker: dict[str, str],
+    question: str,
+    history: list[MemoryTurn],
+    *,
+    cancelled=None,
 ) -> Iterator[dict]:
     """The answer as the model writes it -- {"text": ...} pieces -- then the
     checked answer, {"done": ...}, which is what counts: it replaces what was
@@ -403,21 +408,42 @@ def ask_streaming(
     Only the prose is passed on as it comes. The ACTIONS line is held back, as
     is an answer the model wrapped in JSON: neither is for reading.
     """
+    if cancelled is not None and cancelled.is_set():
+        return
     ws = gather(project, asker)
     raw, shown = "", 0
     # Read lazily, outside the request that set the project's choice: asked here.
+    outcome = {"complete": True}
     pieces = (
-        model.stream(_system(project), _prompt(ws, question, history), 900)
+        model.stream(
+            _system(project),
+            _prompt(ws, question, history),
+            900,
+            cancelled=cancelled,
+            outcome=outcome,
+            project_id=project.id,
+        )
         if project.use_model
         else ()
     )
-    for piece in pieces:
-        raw += piece
-        readable = _readable(raw)
-        if len(readable) > shown:
-            yield {"text": readable[shown:]}
-            shown = len(readable)
-    final = _finish(project, ws, asker, question, raw.strip() or None)
+    try:
+        for piece in pieces:
+            if cancelled is not None and cancelled.is_set():
+                return
+            raw += piece
+            readable = _readable(raw)
+            if len(readable) > shown:
+                yield {"text": readable[shown:]}
+                shown = len(readable)
+    finally:
+        close = getattr(pieces, "close", None)
+        if close:
+            close()
+    if cancelled is not None and cancelled.is_set():
+        return
+    final = _finish(
+        project, ws, asker, question, (raw.strip() or None) if outcome["complete"] else None
+    )
     yield {"done": final.model_dump(mode="json")}
 
 

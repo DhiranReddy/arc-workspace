@@ -6,8 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..calculations import member_capacity
@@ -350,9 +349,17 @@ def actions(actor, user):
 
 
 @router.get("/auth/me/actions")
-def inbox(user=Depends(current_user)):
+def inbox(
+    response: Response,
+    limit: int = Query(default=100, ge=1, le=200),
+    user=Depends(current_user),
+):
     items = actions(UUID(user["id"]), user)
-    return {"unread": sum(not i["read"] for i in items), "items": items}
+    unread = sum(not i["read"] for i in items)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Action-Total-Count"] = str(len(items))
+    response.headers["X-Action-Unread-Count"] = str(unread)
+    return {"unread": unread, "items": items[:limit]}
 
 
 class ReceiptInput(BaseModel):
@@ -376,25 +383,33 @@ def read_actions(payload: ReceiptInput, user=Depends(current_user)):
         ]
         if story_ids:
             store.mark_read(actor, story_ids)
-        return inbox(user)
+        return inbox(Response(), 100, user)
 
     return store.atomic(apply)
 
 
 @router.get("/auth/me/workspace")
-def my_workspace(user=Depends(current_user)):
+def my_workspace(
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user=Depends(current_user),
+):
     actor = UUID(user["id"])
     prefs = preferences(actor)
     projects = store.get_user_projects(actor)
     orgs = store.get_user_organizations(actor)
     admin = any(actor in o.admin_ids for o in orgs)
     leader = any(is_lead(p, user) for p in projects)
+    focus = sorted(
+        store.workspace_records("focus_blocks", user_id=actor), key=lambda b: b.starts_at
+    )
+    response.headers["X-Focus-Total-Count"] = str(len(focus))
+    focus = focus if limit is None else focus[offset : offset + limit]
     return {
         "preferences": prefs,
         "appearance": next(iter(store.workspace_records("ui_preferences", user_id=actor)), None),
-        "focus": sorted(
-            store.workspace_records("focus_blocks", user_id=actor), key=lambda b: b.starts_at
-        ),
+        "focus": focus,
         "onboarding": [
             {
                 "title": "Set your workday",
@@ -565,7 +580,13 @@ def export_impact(month: str, user=Depends(current_user)):
 
 
 @router.get("/organizations/{org_id}/pulse")
-def pulse(org_id: UUID, user=Depends(current_user)):
+def pulse(
+    org_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user=Depends(current_user),
+):
     org = organization_for(org_id, user, admin=True)
     rows = []
     for project in store.get_organization_projects(org.id):
@@ -633,13 +654,23 @@ def pulse(org_id: UUID, user=Depends(current_user)):
                 ),
             }
         )
+    response.headers["X-Project-Total-Count"] = str(len(rows))
+    rows = rows if limit is None else rows[offset : offset + limit]
     return {"projects": rows, "privacy": "Delivery signals only. No journals or feedback."}
 
 
 @router.get("/organizations/{org_id}/audit")
-def audit_log(org_id: UUID, user=Depends(current_user)):
+def audit_log(
+    org_id: UUID,
+    response: Response,
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user=Depends(current_user),
+):
     organization_for(org_id, user, admin=True)
-    return store.recent_audit_events(org_id)
+    rows = store.recent_audit_events(org_id, limit=200)
+    response.headers["X-Audit-Total-Count"] = str(len(rows))
+    return rows[offset : offset + limit]
 
 
 class TimeSuggestionInput(BaseModel):

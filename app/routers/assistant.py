@@ -5,11 +5,11 @@ answers without a model, from the facts, so nothing here fails for want of one.
 """
 
 import json
+import threading
 from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
 
 from .. import ratelimit
 from ..assistant import ask, ask_streaming
@@ -39,6 +39,7 @@ from ..models import (
     WorkStatus,
 )
 from ..store import store
+from ..streaming import GenerationResponse
 from ..writer import (
     digest,
     draft_story,
@@ -78,20 +79,26 @@ def ask_assistant(
 @router.post("/projects/{project_id}/assistant/stream")
 def ask_assistant_streaming(
     project_id: UUID, payload: AssistantQuestion, user: dict[str, str] = Depends(current_user)
-) -> StreamingResponse:
+) -> GenerationResponse:
     """The same answer, as server-sent events while it is written: "text" pieces
     to show as they come, then "done" with the checked answer, which replaces
     them. A slow model's ten seconds read as an answer arriving, not a wait."""
     project = _member(project_id, user)
-    events = (
-        f"data: {json.dumps(event)}\n\n"
-        for event in ask_streaming(project, user, payload.question, payload.history)
-    )
-    return StreamingResponse(
-        events,
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    cancelled = threading.Event()
+
+    def events():
+        iterator = ask_streaming(
+            project, user, payload.question, payload.history, cancelled=cancelled
+        )
+        try:
+            for event in iterator:
+                if cancelled.is_set():
+                    return
+                yield f"data: {json.dumps(event)}\n\n"
+        finally:
+            iterator.close()
+
+    return GenerationResponse(events(), cancelled)
 
 
 @router.post("/projects/{project_id}/stories/draft", response_model=StoryDraft)

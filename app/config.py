@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     model_max_retries: int = Field(default=1, ge=0, le=2)
     model_max_input_chars: int = Field(default=120_000, ge=1_000, le=500_000)
     model_max_output_tokens: int = Field(default=4_000, ge=1, le=8_000)
+    model_max_concurrent_streams: int = Field(default=4, ge=1, le=32)
     local_model: str = "mlx-community/Qwen2.5-7B-Instruct-4bit"
     # A small model is slow, so this caps what any one call may generate.
     local_model_max_tokens: int = 1200

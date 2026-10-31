@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import ratelimit
 from ..auth import verify_password
@@ -21,9 +21,22 @@ router = APIRouter(tags=["access"])
 
 
 @router.get("/projects/{project_id}/access")
-def access(project_id: UUID, user: dict[str, str] = Depends(current_user)):
+def access(
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
+):
     project = require_project_member(project_id, user)
     actor = UUID(user["id"])
+    direct_reports = [
+        member for member in project.member_ids if is_manager_of(project, user, member)
+    ]
+    response.headers["X-Direct-Reports-Total-Count"] = str(len(direct_reports))
+    direct_reports = (
+        direct_reports if limit is None else direct_reports[offset : offset + limit]
+    )
     return {
         "project_id": project.id,
         "policy": project.access_policy,
@@ -40,9 +53,7 @@ def access(project_id: UUID, user: dict[str, str] = Depends(current_user)):
         + (["lead"] if is_lead(project, user) else [])
         + (["manager"] if actor in project.manager_ids else [])
         + (["org_admin"] if is_org_admin(project, user) else []),
-        "direct_reports": [
-            member for member in project.member_ids if is_manager_of(project, user, member)
-        ],
+        "direct_reports": direct_reports,
     }
 
 

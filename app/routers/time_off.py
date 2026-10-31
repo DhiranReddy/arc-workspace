@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..dependencies import current_user
 from ..organization_models import OrganizationTimeOff, TimeOffCreate
@@ -28,10 +28,18 @@ def time_off_for(org, actor, admin=False):
 
 
 @router.get("/organizations/{org_id}/time-off")
-def list_time_off(org_id: UUID, user=Depends(current_user)):
+def list_time_off(
+    org_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user=Depends(current_user),
+):
     org = organization_for(org_id, user)
     actor = UUID(user["id"])
-    return time_off_for(org, actor, actor in org.admin_ids)
+    rows = time_off_for(org, actor, actor in org.admin_ids)
+    response.headers["X-Total-Count"] = str(len(rows))
+    return rows[offset : offset + limit] if limit else rows[offset:]
 
 
 @router.post("/organizations/{org_id}/time-off", status_code=201)

@@ -16,8 +16,9 @@ import logging
 import queue
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Iterator
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -32,6 +33,44 @@ _local: tuple = ()
 # ponytail: requests queue behind one another; a server with several people
 # asking at once wants a hosted model.
 _one_at_a_time = threading.Lock()
+_STREAM_QUEUE_SIZE = 32
+_STREAM_CHUNK_CHARS = 4096
+_STREAM_MAX_CHARS = 128_000
+_stream_slots = threading.BoundedSemaphore(settings.model_max_concurrent_streams)
+_active_stream: ContextVar = ContextVar("active_model_stream", default=None)
+
+
+class _StreamControl:
+    def __init__(self, deadline, cancelled=None):
+        self.deadline = deadline
+        self.cancelled = cancelled
+        self.stop = threading.Event()
+        self.lock = threading.Lock()
+        self.closers = []
+
+    def stopped(self):
+        return (
+            self.stop.is_set()
+            or (self.cancelled is not None and self.cancelled.is_set())
+            or (time.monotonic() >= self.deadline)
+        )
+
+    def register(self, close):
+        with self.lock:
+            if not self.stopped():
+                self.closers.append(close)
+                return
+        close()
+
+    def cancel(self):
+        with self.lock:
+            self.stop.set()
+            closers, self.closers = self.closers, []
+        for close in reversed(closers):
+            try:
+                close()
+            except Exception as error:
+                logger.warning("Model stream cleanup failed (%s)", type(error).__name__)
 
 
 # Whether the project this work is for lets the model write. A project can
@@ -40,7 +79,8 @@ _one_at_a_time = threading.Lock()
 _allowed: ContextVar[bool] = ContextVar("model_allowed", default=True)
 _project: ContextVar[str | None] = ContextVar("model_project", default=None)
 _health_lock = threading.Lock()
-_health: dict[str, dict] = {}
+_MAX_HEALTH_PROJECTS = 1000
+_health: OrderedDict[str, dict] = OrderedDict()
 
 
 def allow(allowed: bool, project_id: UUID | str | None = None) -> None:
@@ -53,14 +93,18 @@ def _record(project_id: str | None, success: bool, elapsed: float) -> None:
     if not project_id:
         return
     with _health_lock:
-        row = _health.setdefault(
-            project_id,
-            {"calls": 0, "successes": 0, "fallbacks": 0, "total_latency_ms": 0.0},
-        )
+        row = _health.get(project_id)
+        if row is None:
+            row = {"calls": 0, "successes": 0, "fallbacks": 0, "total_latency_ms": 0.0}
+            _health[project_id] = row
+        else:
+            _health.move_to_end(project_id)
         row["calls"] += 1
         row["successes" if success else "fallbacks"] += 1
         row["total_latency_ms"] += elapsed * 1000
         row["last_call_at"] = datetime.now(UTC).isoformat()
+        while len(_health) > _MAX_HEALTH_PROJECTS:
+            _health.popitem(last=False)
 
 
 def health(project_id: UUID | str) -> dict:
@@ -174,7 +218,7 @@ def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str 
             **options,
         )
         if getattr(response, "stop_reason", None) == "refusal":
-            logger.warning("The model refused: %s", getattr(response, "stop_details", None))
+            logger.warning("The model refused the request")
             return None
         text = "".join(
             block.text
@@ -183,8 +227,8 @@ def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str 
             and isinstance(getattr(block, "text", None), str)
         ).strip()
         return text or None
-    except Exception:
-        logger.warning("The model call failed; answering from rules", exc_info=True)
+    except Exception as error:
+        logger.warning("The model call failed (%s); answering from rules", type(error).__name__)
         return None
 
 
@@ -196,10 +240,14 @@ def _ask_local(system: str, prompt: str, max_tokens: int) -> str | None:
         logger.warning("MODEL_PROVIDER=local needs mlx-lm (pip install mlx-lm) on Apple silicon")
         return None
     try:
-        with _one_at_a_time:
+        if not _one_at_a_time.acquire(timeout=settings.model_timeout_seconds):
+            return None
+        try:
             return _generate_locally(system, prompt, max_tokens, load, generate, make_sampler)
-    except Exception:
-        logger.warning("The local model failed; answering from rules", exc_info=True)
+        finally:
+            _one_at_a_time.release()
+    except Exception as error:
+        logger.warning("The local model failed (%s); answering from rules", type(error).__name__)
         return None
 
 
@@ -231,7 +279,15 @@ def _generate_locally(system, prompt, max_tokens, load, generate, make_sampler) 
     return text or None
 
 
-def stream(system: str, prompt: str, max_tokens: int = 1000) -> Iterator[str]:
+def stream(
+    system: str,
+    prompt: str,
+    max_tokens: int = 1000,
+    *,
+    cancelled=None,
+    outcome=None,
+    project_id=None,
+) -> Iterator[str]:
     """The answer as it is written, piece by piece. Nothing at all when there is
     no model, or it failed before a word -- which is the caller's cue to answer
     without one.
@@ -239,46 +295,99 @@ def stream(system: str, prompt: str, max_tokens: int = 1000) -> Iterator[str]:
     Generated on a thread of its own and handed over through a queue: a local
     model must not be driven from whichever pool thread asks for the next piece.
     """
-    if not _allowed.get():
+    if outcome is not None:
+        outcome["complete"] = False
+    if not _allowed.get() or (cancelled is not None and cancelled.is_set()):
         return
-    project_id = _project.get()
+    project_id = str(project_id) if project_id is not None else _project.get()
     started = time.monotonic()
     if not _within_budget(system, prompt):
         _record(project_id, False, time.monotonic() - started)
         return
     max_tokens = _output_budget(max_tokens)
+    if not _stream_slots.acquire(blocking=False):
+        _record(project_id, False, time.monotonic() - started)
+        return
+    control = _StreamControl(started + settings.model_timeout_seconds, cancelled)
     produce = _stream_local if settings.model_provider == "local" else _stream_anthropic
-    pieces: queue.Queue = queue.Queue()
+    pieces: queue.Queue = queue.Queue(maxsize=_STREAM_QUEUE_SIZE)
     wrote = False
     completed = False
 
-    def work() -> None:
-        try:
-            for piece in produce(system, prompt, max_tokens):
-                pieces.put(("piece", piece))
-        except Exception:
-            logger.warning("The model failed mid-answer", exc_info=True)
-        finally:
-            pieces.put(("done", None))
+    def put(kind, piece=None):
+        while not control.stopped():
+            try:
+                pieces.put((kind, piece), timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
 
-    threading.Thread(target=work, daemon=True).start()
-    deadline = started + settings.model_timeout_seconds
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            logger.warning("The model stream timed out; ending the answer")
-            break
+    def work() -> None:
+        iterator = None
+        success = False
+        total = 0
+        token = _active_stream.set(control)
         try:
-            kind, piece = pieces.get(timeout=remaining)
-        except queue.Empty:
-            logger.warning("The model stream timed out; ending the answer")
-            break
-        if kind == "done":
-            completed = True
-            break
-        wrote = True
-        yield piece
-    _record(project_id, wrote and completed, time.monotonic() - started)
+            if control.stopped():
+                return
+            iterator = iter(produce(system, prompt, max_tokens))
+            for piece in iterator:
+                if control.stopped():
+                    return
+                if not isinstance(piece, str):
+                    raise ValueError("Invalid model stream chunk")
+                total += len(piece)
+                if total > _STREAM_MAX_CHARS:
+                    raise ValueError("Model stream exceeded output budget")
+                for offset in range(0, len(piece), _STREAM_CHUNK_CHARS):
+                    if not put("piece", piece[offset : offset + _STREAM_CHUNK_CHARS]):
+                        return
+            success = not control.stopped()
+        except Exception as error:
+            logger.warning("The model stream failed (%s)", type(error).__name__)
+        finally:
+            try:
+                close = getattr(iterator, "close", None)
+                if close:
+                    try:
+                        close()
+                    except Exception as error:
+                        success = False
+                        logger.warning("Model iterator cleanup failed (%s)", type(error).__name__)
+                put("done" if success else "failed")
+            finally:
+                _active_stream.reset(token)
+                _stream_slots.release()
+
+    worker = threading.Thread(
+        target=copy_context().run, args=(work,), daemon=True, name="arc-model-stream"
+    )
+    try:
+        worker.start()
+    except Exception:
+        _stream_slots.release()
+        raise
+    try:
+        while not control.stopped():
+            try:
+                kind, piece = pieces.get(
+                    timeout=min(0.1, max(0.001, control.deadline - time.monotonic()))
+                )
+            except queue.Empty:
+                continue
+            if control.stopped():
+                break
+            if kind in {"done", "failed"}:
+                completed = kind == "done"
+                break
+            wrote = True
+            yield piece
+    finally:
+        control.cancel()
+        if outcome is not None:
+            outcome["complete"] = completed
+        _record(project_id, wrote and completed, time.monotonic() - started)
 
 
 def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
@@ -293,13 +402,25 @@ def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str
         timeout=settings.model_timeout_seconds,
         max_retries=settings.model_max_retries,
     )
-    with client.messages.stream(
-        model=settings.anthropic_model,
-        max_tokens=max_tokens,
-        system=system,
-        messages=[{"role": "user", "content": prompt}],
-    ) as answer:
-        yield from answer.text_stream
+    control = _active_stream.get()
+    try:
+        if control:
+            control.register(client.close)
+            if control.stopped():
+                return
+        with client.messages.stream(
+            model=settings.anthropic_model,
+            max_tokens=max_tokens,
+            system=system,
+            messages=[{"role": "user", "content": prompt}],
+        ) as answer:
+            if control:
+                control.register(answer.close)
+                if control.stopped():
+                    return
+            yield from answer.text_stream
+    finally:
+        client.close()
 
 
 def _stream_local(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
@@ -309,13 +430,31 @@ def _stream_local(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
     except ImportError:
         logger.warning("MODEL_PROVIDER=local needs mlx-lm (pip install mlx-lm) on Apple silicon")
         return
-    with _one_at_a_time:
+    control = _active_stream.get()
+    deadline = control.deadline if control else time.monotonic() + settings.model_timeout_seconds
+    while not _one_at_a_time.acquire(timeout=0.1):
+        if (control and control.stopped()) or time.monotonic() >= deadline:
+            return
+    generation = None
+    try:
+        if control and control.stopped():
+            return
         model, tokenizer, chat = _loaded(load, system, prompt)
-        for response in stream_generate(
+        generation = stream_generate(
             model,
             tokenizer,
             prompt=chat,
             max_tokens=min(max_tokens, settings.local_model_max_tokens),
             sampler=make_sampler(temp=0.2),
-        ):
+        )
+        for response in generation:
+            if control and control.stopped():
+                break
             yield response.text
+    finally:
+        try:
+            close = getattr(generation, "close", None)
+            if close:
+                close()
+        finally:
+            _one_at_a_time.release()

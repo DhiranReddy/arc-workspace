@@ -6,12 +6,13 @@ window into Redis when you run more than one.
 """
 
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from threading import Lock
 
 from fastapi import HTTPException, Request
 
-_hits: dict[str, deque[float]] = defaultdict(deque)
+_MAX_KEYS = 10_000
+_hits: OrderedDict[str, deque[float]] = OrderedDict()
 _lock = Lock()
 
 
@@ -19,7 +20,14 @@ def check(key: str, limit: int, window_seconds: int) -> None:
     """Record an attempt, or raise 429 if `key` has used up its allowance."""
     with _lock:
         now = time.monotonic()
-        hits = _hits[key]
+        hits = _hits.get(key)
+        if hits is None:
+            while len(_hits) >= _MAX_KEYS:
+                _hits.popitem(last=False)
+            hits = deque()
+            _hits[key] = hits
+        else:
+            _hits.move_to_end(key)
         cutoff = now - window_seconds
         while hits and hits[0] < cutoff:
             hits.popleft()
