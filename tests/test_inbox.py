@@ -79,6 +79,20 @@ def test_reading_marks_only_your_own() -> None:
     assert inbox(client, ada)['unread'] == 0
 
 
+def test_notification_reads_have_a_bounded_page_size_and_unread_metadata() -> None:
+    client = TestClient(app)
+    _, ada, grace, _, _, path, _ = story(client, owner='ada')
+    for text in ('One', 'Two', 'Three'):
+        client.post(path, headers=grace, json={'text': text})
+
+    response = client.get('/auth/me/notifications?limit=2', headers=ada)
+
+    assert response.status_code == 200
+    assert response.headers['x-unread-count'] == '3'
+    assert response.headers['cache-control'] == 'no-store'
+    assert len(response.json()['items']) == 2
+
+
 def test_someone_taken_off_a_project_loses_its_news_and_a_deleted_account_all_of_it() -> None:
     client = TestClient(app)
     project, ada, grace, grace_id, _, path, _ = story(client, owner='grace')

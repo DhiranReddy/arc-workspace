@@ -6,6 +6,8 @@ unhandled response shape is caught here rather than in production.
 """
 
 import json
+import logging
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -85,6 +87,20 @@ def test_a_refusal_falls_back_rather_than_being_treated_as_content(module) -> No
     result, _ = call_ask(module, stop_reason='refusal')
 
     assert result is None
+
+
+def test_provider_refusal_details_never_reach_logs(caplog) -> None:
+    client = fake_client(stop_reason='refusal')
+    client.messages.create.return_value.stop_details = 'private prompt marker'
+    with (
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch('anthropic.Anthropic', return_value=client),
+        caplog.at_level(logging.WARNING, logger='app.model'),
+    ):
+        assert model._ask_anthropic('system', 'prompt', 20) is None
+
+    assert 'private prompt marker' not in caplog.text
+    assert 'The model refused the request' in caplog.text
 
 
 @pytest.mark.parametrize('module', [planner, narrator], ids=['planner', 'narrator'])
@@ -168,6 +184,25 @@ def test_a_hung_stream_returns_at_the_configured_deadline() -> None:
         assert time.monotonic() - started < 0.5
 
 
+def test_a_timed_out_stream_signals_the_producer_to_stop() -> None:
+    stopped = threading.Event()
+
+    def producer(*_args):
+        try:
+            while True:
+                yield 'piece'
+        finally:
+            stopped.set()
+
+    with (
+        patch.object(model.settings, 'model_provider', 'anthropic'),
+        patch.object(model.settings, 'model_timeout_seconds', 0.05),
+        patch('app.model._stream_anthropic', side_effect=producer),
+    ):
+        list(model.stream('system', 'prompt'))
+    assert stopped.wait(0.5)
+
+
 def test_the_narrative_is_asked_for_once_per_distinct_sprint_state() -> None:
     """The dashboard re-renders constantly; each render must not cost a call."""
     narrator._generate.cache_clear()
@@ -199,6 +234,25 @@ def test_the_provider_decides_who_answers_and_what_it_is_called() -> None:
         # A local model needs no key to be available.
         with patch.object(model.settings, 'anthropic_api_key', None):
             assert model.available() is True
+
+
+def test_model_health_evicts_old_project_rows_at_a_fixed_bound() -> None:
+    previous = model._health
+    try:
+        model._health = model.OrderedDict()
+        model._MAX_HEALTH_PROJECTS = 2
+        model._record("first", True, 0)
+        model._record("second", True, 0)
+        model._record("first", True, 0)
+        model._record("third", False, 0)
+
+        assert list(model._health) == ["first", "third"]
+        assert model.health("first")["calls"] == 2
+        assert model.health("second")["calls"] == 0
+        assert model.health("third")["fallbacks"] == 1
+    finally:
+        model._health = previous
+        model._MAX_HEALTH_PROJECTS = 1000
 
 
 def test_a_local_model_is_asked_plainly_and_capped() -> None:

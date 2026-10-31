@@ -35,6 +35,11 @@ def test_complete_production_configuration_is_ready() -> None:
     assert report.blockers == ()
 
 
+def test_production_preflight_rejects_multiple_workers() -> None:
+    report = deployment_report(configured(web_concurrency=2))
+    assert any("WEB_CONCURRENCY must be 1" in item for item in report.blockers)
+
+
 def test_report_rejects_unsafe_production_defaults_without_echoing_secrets() -> None:
     secret = "do-not-print-this-secret"
     report = deployment_report(

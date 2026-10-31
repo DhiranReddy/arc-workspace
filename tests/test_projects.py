@@ -65,6 +65,44 @@ def test_project_creator_owns_project_and_can_invite() -> None:
     ).status_code == 403
 
 
+def test_project_collections_support_bounded_pages_and_totals() -> None:
+    client = TestClient(app)
+    _, token = auth(client, 'Pager', 'pager@example.com')
+    headers = {'Authorization': f'Bearer {token}'}
+    for index in range(3):
+        created = client.post(
+            '/projects',
+            headers=headers,
+            json={'name': f'Workspace {index}', 'key': f'WS{index}'},
+        )
+        assert created.status_code == 201
+
+    page = client.get('/projects', headers=headers, params={'limit': 2, 'offset': 1})
+
+    assert page.status_code == 200
+    assert page.headers['x-total-count'] == '3'
+    assert [project['name'] for project in page.json()] == ['Workspace 1', 'Workspace 2']
+
+
+def test_project_names_are_trimmed_and_blank_names_cannot_be_created_or_saved() -> None:
+    client = TestClient(app)
+    _, token = auth(client, 'Owner', 'names@example.com')
+    headers = {'Authorization': f'Bearer {token}'}
+    blank = client.post('/projects', headers=headers, json={'name': '   ', 'key': 'BAD'})
+    assert blank.status_code == 422
+    assert client.get('/projects', headers=headers).json() == []
+    saved = client.post('/projects', headers=headers, json={'name': ' Atlas ', 'key': 'ATL'})
+    assert saved.status_code == 201
+    project = saved.json()
+    assert project['name'] == 'Atlas'
+    path = f"/projects/{project['id']}"
+    assert client.patch(path, headers=headers, json={'name': '   '}).status_code == 422
+    assert client.get('/projects', headers=headers).json()[0]['name'] == 'Atlas'
+    renamed = client.patch(path, headers=headers, json={'name': '  Launch  '})
+    assert renamed.status_code == 200
+    assert renamed.json()['name'] == 'Launch'
+
+
 def test_owner_can_list_and_cancel_invitation() -> None:
     client = TestClient(app)
     _, token = auth(client, 'Owner', 'cancel-owner@example.com')

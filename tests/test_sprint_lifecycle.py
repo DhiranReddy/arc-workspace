@@ -1,8 +1,13 @@
 """Closing a sprint, and what happens to work that did not finish."""
 
+from concurrent.futures import ThreadPoolExecutor
+from uuid import UUID
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.store import store
 
 PASSWORD = "correct horse battery staple"
 
@@ -191,6 +196,172 @@ def test_a_sprint_can_be_corrected_while_it_is_open() -> None:
     assert updated.json()["goal"] == "Ship the beta"
     assert updated.json()["committed_story_points"] == 26
     assert updated.json()["end_date"] == "2026-09-25"
+
+
+def test_sprint_version_conflicts_preserve_latest_state_and_support_reviewed_retry():
+    client = TestClient(app)
+    headers, project = workspace(client)
+    sprint = make_sprint(client, headers, project, "Sprint", "2026-09-07", "2026-09-18")
+    path = f"/projects/{project['id']}/sprints/{sprint['id']}"
+    assert sprint["version"] == 1
+    first = client.patch(path, headers=headers, json={"goal": "New goal", "expected_version": 1})
+    assert first.status_code == 200
+    assert first.json()["version"] == 2
+    stale = client.patch(path, headers=headers, json={"goal": "Stale goal", "expected_version": 1})
+    assert stale.status_code == 409
+    latest = client.get(path, headers=headers)
+    assert latest.json()["goal"] == "New goal"
+    assert latest.json()["version"] == 2
+    reviewed = client.patch(
+        path, headers=headers, json={"goal": "Reviewed goal", "expected_version": 2}
+    )
+    assert reviewed.status_code == 200
+    assert reviewed.json()["version"] == 3
+    assert "expected_version" not in reviewed.json()
+    assert client.patch(path, headers=headers, json={"expected_version": 3}).json()["version"] == 3
+    closed = client.post(path + "/close", headers=headers, json={})
+    assert closed.json()["sprint"]["version"] == 4
+    assert (
+        client.patch(
+            path, headers=headers, json={"goal": "Late", "expected_version": 4}
+        ).status_code
+        == 409
+    )
+
+
+def test_simultaneous_sprint_edits_have_one_version_winner():
+    client = TestClient(app)
+    headers, project = workspace(client)
+    sprint = make_sprint(client, headers, project, "Sprint", "2026-09-07", "2026-09-18")
+    path = f"/projects/{project['id']}/sprints/{sprint['id']}"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(
+                lambda goal: client.patch(
+                    path, headers=headers, json={"goal": goal, "expected_version": 1}
+                ),
+                ["First", "Second"],
+            )
+        )
+    assert sorted(response.status_code for response in results) == [200, 409]
+    winner = next(response.json() for response in results if response.status_code == 200)
+    assert client.get(path, headers=headers).json() == winner
+
+
+def test_sprint_read_is_project_scoped_and_old_records_default_to_version_one():
+    from app.models import Sprint
+
+    client = TestClient(app)
+    headers, project = workspace(client)
+    sprint = make_sprint(client, headers, project, "Sprint", "2026-09-07", "2026-09-18")
+    legacy = dict(sprint)
+    legacy.pop("version")
+    assert Sprint.model_validate(legacy).version == 1
+    other = client.post("/projects", headers=headers, json={"name": "Other", "key": "OTHER"}).json()
+    assert (
+        client.get(f"/projects/{other['id']}/sprints/{sprint['id']}", headers=headers).status_code
+        == 404
+    )
+    assert client.get(f"/projects/{project['id']}/sprints/{sprint['id']}").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "field", ["name", "goal", "start_date", "end_date", "committed_story_points"]
+)
+def test_sprint_null_edits_leave_stored_data_unchanged(field):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    sprint = make_sprint(client, headers, project, "Sprint", "2026-09-07", "2026-09-18")
+    before = store.get_sprint(UUID(sprint["id"])).model_dump()
+    response = client.patch(
+        f"/projects/{project['id']}/sprints/{sprint['id']}", headers=headers, json={field: None}
+    )
+    assert response.status_code == 422
+    assert store.get_sprint(UUID(sprint["id"])).model_dump() == before
+
+
+def test_scoped_members_cannot_edit_or_close_sprints():
+    from tests.test_review import team
+
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    current = store.get_project(UUID(project["id"]))
+    current.access_policy = 2
+    store.save_project(current)
+    sprint = make_sprint(client, ada, project, "Sprint", "2026-09-07", "2026-09-18")
+    path = f"/projects/{project['id']}/sprints/{sprint['id']}"
+    assert client.patch(path, headers=grace, json={"goal": "Override"}).status_code == 403
+    assert client.post(path + "/close", headers=grace, json={}).status_code == 403
+    assert client.delete(path, headers=grace).status_code == 403
+    assert client.patch(path, headers=ada, json={"goal": "Reviewed goal"}).status_code == 200
+
+
+def test_failed_sprint_closure_rolls_back_carried_work_and_closed_state(monkeypatch):
+    client = TestClient(app, raise_server_exceptions=False)
+    headers, project = workspace(client)
+    first = make_sprint(client, headers, project, "First", "2026-09-07", "2026-09-18")
+    second = make_sprint(client, headers, project, "Next", "2026-09-21", "2026-10-02")
+    issue = make_issue(client, headers, project, first, "Unfinished", 3)
+    before_issue = store.get_issue(UUID(issue["id"])).model_dump()
+    before_sprint = store.get_sprint(UUID(first["id"])).model_dump()
+    before_activity = [row.model_dump() for row in store.get_project_activity(UUID(project["id"]))]
+    before_memories = [row.model_dump() for row in store.get_project_memories(UUID(project["id"]))]
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("Synthetic memory-write failure")
+
+    monkeypatch.setattr(store, "add_memories", fail)
+    response = client.post(
+        f"/projects/{project['id']}/sprints/{first['id']}/close",
+        headers=headers,
+        json={"carry_over_to": second["id"]},
+    )
+    assert response.status_code == 500
+    assert store.get_sprint(UUID(first["id"])).model_dump() == before_sprint
+    assert store.get_issue(UUID(issue["id"])).model_dump() == before_issue
+    assert [
+        row.model_dump() for row in store.get_project_activity(UUID(project["id"]))
+    ] == before_activity
+    assert [
+        row.model_dump() for row in store.get_project_memories(UUID(project["id"]))
+    ] == before_memories
+
+
+@pytest.mark.parametrize("action", ["edit", "close"])
+@pytest.mark.parametrize("change,expected", [("removed", 404), ("revoked", 401), ("closed", 409)])
+def test_sprint_mutations_recheck_state_after_transaction_wait(
+    monkeypatch, action, change, expected
+):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    sprint = make_sprint(client, headers, project, "Sprint", "2026-09-07", "2026-09-18")
+    project_id, sprint_id = UUID(project["id"]), UUID(sprint["id"])
+    original = store.atomic
+
+    def changed_then_apply(callback):
+        if change == "removed":
+            current = store.get_project(project_id)
+            current.member_ids.remove(current.owner_id)
+            store.save_project(current)
+        elif change == "revoked":
+            current = store.get_user(UUID(project["owner_id"]))
+            store.add_user({**current, "token_version": "99"})
+        else:
+            from datetime import UTC, datetime
+
+            current = store.get_sprint(sprint_id)
+            store.save_sprint(current.model_copy(update={"closed_at": datetime.now(UTC)}))
+        return original(callback)
+
+    monkeypatch.setattr(store, "atomic", changed_then_apply)
+    path = f"/projects/{project_id}/sprints/{sprint_id}"
+    response = (
+        client.patch(path, headers=headers, json={"goal": "Late edit"})
+        if action == "edit"
+        else client.post(path + "/close", headers=headers, json={})
+    )
+    assert response.status_code == expected
+    assert store.get_sprint(sprint_id).goal != "Late edit"
 
 
 def test_an_edit_that_breaks_the_dates_is_refused() -> None:

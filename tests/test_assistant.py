@@ -224,6 +224,32 @@ def test_a_model_that_fails_mid_answer_ends_the_stream_rather_than_hanging_it() 
         assert list(model.stream("system", "prompt")) == ["Half an "]
 
 
+def test_failed_stream_discards_partial_proposals_and_finishes_with_rules() -> None:
+    import json
+
+    client = TestClient(app)
+    project, ada, *_, base = setup(client)
+
+    def broken(*args, outcome, **kwargs):
+        outcome["complete"] = False
+        yield (
+            'Unfinished recommendation\nACTIONS: [{"type":"create_story", "title":"Unsafe draft"}]'
+        )
+
+    with patch("app.model.stream", broken):
+        response = client.post(
+            f"{base}/assistant/stream", headers=ada, json={"question": "What is Grace doing?"}
+        )
+    events = [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
+    final = events[-1]["done"]
+    assert final["generated_by"] == "rules"
+    assert final["actions"] == []
+    assert "Unfinished recommendation" not in final["answer"]
+    assert "Shared: fixed retries" in final["answer"]
+
+
 def test_proposals_written_as_a_list_still_count_and_guessed_pronouns_stay_off_buttons() -> None:
     client = TestClient(app)
     project, ada, grace, grace_id, refunds, _, base = setup(client)

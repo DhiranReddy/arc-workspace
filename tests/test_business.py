@@ -2,12 +2,13 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 from app.company_models import Policy
 from app.store import store
+from tests.image_fixtures import raster
 from tests.test_organization import organization as organization
 
 
@@ -141,6 +142,21 @@ def test_weekly_time_all_users_role_scope_and_locking(organization):
     )
 
 
+def test_operations_supports_bounded_pages_and_filtered_totals(organization):
+    client, org, _, _, _, headers = organization
+    claims = [expense(client, org, headers["member"]) for _ in range(3)]
+
+    page = client.get(
+        f"/organizations/{org.id}/operations?week={week()}&offset=1&limit=1",
+        headers=headers["admin"],
+    )
+
+    assert page.status_code == 200
+    assert page.headers["x-expenses-total-count"] == "3"
+    assert len(page.json()["expenses"]) == 1
+    assert page.json()["expenses"][0]["id"] == claims[1]["id"]
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -269,11 +285,22 @@ def test_expense_receipt_approval_reimbursement_and_exact_retries(organization):
     )
     assert uploaded.status_code == 200, uploaded.text
     claim = uploaded.json()
+    receipt_id = claim["receipt_id"]
     assert (
         client.post(
             path + "/receipt?expected_version=1", headers=headers["member"], content=receipt
         ).json()
         == claim
+    )
+    assert len(store.workspace_records("expense_receipts", organization_id=org.id)) == 1
+    rejected = client.post(
+        path + "/receipt?expected_version=1",
+        headers=headers["member"],
+        content=b"%PDF-1.4 Different receipt",
+    )
+    assert rejected.status_code == 409
+    assert store.workspace_records("expense_receipts", organization_id=org.id)[0].id == UUID(
+        receipt_id
     )
     assert client.get(path + "/receipt").status_code == 401
     assert client.get(path + "/receipt", headers=headers["lead"]).status_code == 404
@@ -335,6 +362,19 @@ def test_expense_receipt_approval_reimbursement_and_exact_retries(organization):
     assert [row["action"] for row in history] == ["submitted", "approve", "record_paid"]
 
 
+@pytest.mark.parametrize("kind", ["PNG", "JPEG"])
+def test_image_receipts_are_decodable_and_preserve_the_original_bytes(organization, kind):
+    client, org, _, _, _, headers = organization
+    claim = expense(client, org, headers["member"])
+    path = f"/organizations/{org.id}/expenses/{claim['id']}/receipt"
+    image = raster(kind)
+    saved = client.post(path + "?expected_version=1", headers=headers["member"], content=image)
+    assert saved.status_code == 200
+    downloaded = client.get(path, headers=headers["member"])
+    assert downloaded.content == image
+    assert downloaded.headers["content-type"] == f"image/{kind.lower()}"
+
+
 @pytest.mark.parametrize("amount", ["-1", "0", "1.001", "NaN", "Infinity"])
 def test_money_is_positive_exact_decimal(organization, amount):
     client, org, _, _, _, headers = organization
@@ -353,6 +393,11 @@ def test_private_receipt_types_limits_and_csv_formula_safety(organization):
     enable_timesheets(org)
     claim = expense(client, org, headers["member"])
     path = f"/organizations/{org.id}/expenses/{claim['id']}/receipt?expected_version=1"
+    malformed = client.post(
+        path, headers=headers["member"], content=b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+    )
+    assert malformed.status_code == 422
+    assert store.workspace_records("expense_receipts") == []
     assert (
         client.post(path, headers=headers["member"], content=b"<svg>script</svg>").status_code
         == 415

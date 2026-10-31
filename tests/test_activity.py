@@ -6,6 +6,7 @@ from app.auth import create_access_token
 from app.main import app
 from app.routers import auth
 from app.store import store
+from tests.test_review import team
 
 
 def test_memory_mode_does_not_pretend_to_have_durable_database_history():
@@ -16,6 +17,24 @@ def test_memory_mode_does_not_pretend_to_have_durable_database_history():
     assert response.json() == {"items": [], "next_cursor": None, "durable": False}
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-request-id"]
+
+
+def test_project_activity_supports_bounded_pages_and_total_count():
+    client = TestClient(app)
+    project, ada, _, _ = team(client)
+    base = f"/projects/{project['id']}"
+    for index in range(5):
+        assert client.post(
+            f'{base}/issues',
+            headers=ada,
+            json={'title': f'Activity story {index}'},
+        ).status_code == 201
+
+    page = client.get(f'{base}/activity', headers=ada, params={'limit': 2, 'offset': 2})
+
+    assert page.status_code == 200
+    assert int(page.headers['x-total-count']) >= 5
+    assert len(page.json()) == 2
 
 
 def test_appearance_is_scoped_exported_and_rejects_a_forged_owner():

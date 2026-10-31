@@ -71,6 +71,32 @@ def test_a_github_issue_is_drafted_and_accepted_into_the_backlog() -> None:
     assert client.get(f"{base}/triage", headers=ada).json() == []
 
 
+def test_triage_listing_supports_bounded_pages_and_total_count() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    secret = client.post(f"{base}/integrations/github", headers=ada).json()["secret"]
+    with patch("app.model.ask", return_value=None):
+        for index in range(5):
+            payload = {
+                "action": "opened",
+                "issue": {
+                    "id": 100 + index,
+                    "number": 20 + index,
+                    "title": f"Incoming {index}",
+                    "body": "Details",
+                    "html_url": f"https://github.com/acme/app/issues/{20 + index}",
+                },
+            }
+            assert signed(client, project["id"], secret, payload, event="issues").status_code == 204
+
+    page = client.get(f"{base}/triage", headers=ada, params={"limit": 2, "offset": 2})
+
+    assert page.status_code == 200
+    assert page.headers["x-total-count"] == "5"
+    assert [item["title"] for item in page.json()] == ["Incoming 2", "Incoming 1"]
+
+
 def test_an_unlinked_merged_pull_request_enters_triage_once() -> None:
     client = TestClient(app)
     project, ada, *_ = team(client)

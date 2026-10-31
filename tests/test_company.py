@@ -8,7 +8,7 @@ import pytest
 
 from app import ratelimit
 from app.company import employee, leave_balance
-from app.company_models import Policy
+from app.company_models import CompanyInvitation, Policy
 from app.models import Sprint, WorkEntry, WorkLog
 from app.store import store
 from tests.test_business import command, enable_timesheets, expense, sheet, submit, week
@@ -507,6 +507,54 @@ def test_company_invites_and_onboarding_need_no_project_and_cannot_escalate(orga
         json=command(profile["version"], completed_tasks=["profile", "security"]),
     )
     assert saved.status_code == 200 and saved.json()["completed_tasks"] == ["profile", "security"]
+
+
+def test_company_hub_supports_bounded_pages_and_admin_scoped_totals(organization):
+    client, org, _, _, _, headers = organization
+    path = f"/organizations/{org.id}/company-invitations"
+    for index in range(3):
+        created = client.post(
+            path,
+            headers=headers["admin"],
+            json={"id": str(uuid4()), "email": f"company-page-{index}@example.com"},
+        )
+        assert created.status_code == 201, created.text
+
+    page = client.get(
+        f"/organizations/{org.id}/company?offset=1&limit=1",
+        headers=headers["admin"],
+    )
+
+    assert page.status_code == 200
+    assert page.headers["x-invitations-total-count"] == "3"
+    assert len(page.json()["invitations"]) == 1
+    assert page.headers["x-people-total-count"] == "3"
+    assert len(page.json()["people"]) == 1
+
+
+def test_company_invitation_discovery_supports_bounded_pages(organization):
+    client, org, _, _, ids, headers = organization
+    created = client.post(
+        f"/organizations/{org.id}/company-invitations",
+        headers=headers["admin"],
+        json={"id": str(uuid4()), "email": "outsider@example.com"},
+    )
+    assert created.status_code == 201, created.text
+    store.save_workspace_record(
+        "company_invitations",
+        CompanyInvitation(
+            organization_id=org.id,
+            invited_by=ids["admin"],
+            email="outsider@example.com",
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+        ),
+    )
+
+    page = client.get("/company-invitations?offset=1&limit=1", headers=headers["outsider"])
+
+    assert page.status_code == 200
+    assert page.headers["x-total-count"] == "2"
+    assert len(page.json()) == 1
 
 
 def test_company_invites_deduplicate_expire_and_have_an_admin_budget(organization, monkeypatch):

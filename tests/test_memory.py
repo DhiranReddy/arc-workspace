@@ -195,6 +195,20 @@ def test_memories_are_recorded_listed_newest_first_and_forgotten() -> None:
     assert [m['summary'] for m in client.get(base, headers=headers).json()] == ['Old fact']
 
 
+def test_memory_listing_supports_bounded_pages_and_total_count() -> None:
+    client = TestClient(app)
+    headers, project = workspace(client)
+    base = f"/projects/{project['id']}/memories"
+    for index in range(5):
+        client.post(base, headers=headers, json=[{'summary': f'Fact {index}'}])
+
+    page = client.get(base, headers=headers, params={'limit': 2, 'offset': 2})
+
+    assert page.status_code == 200
+    assert page.headers['x-total-count'] == '5'
+    assert [memory['summary'] for memory in page.json()] == ['Fact 2', 'Fact 1']
+
+
 def test_one_team_cannot_read_ask_or_erase_another_teams_memory() -> None:
     client = TestClient(app)
     headers, project = workspace(client)
@@ -321,4 +335,3 @@ def test_what_someone_has_been_doing_reaches_the_planner_unless_they_kept_it_pri
     assert person['recent_work'] == [
         'Migrated billing to the new provider', 'Built the refund webhooks',
     ]
-

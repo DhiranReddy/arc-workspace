@@ -21,7 +21,8 @@ SPRINT = Sprint(
 )
 
 
-def member(name: str, hours: float = 8, skills: str = '') -> Member:
+# Capacity fixtures explicitly record a shared domain; matching tests override it.
+def member(name: str, hours: float = 8, skills: str = 'Billing') -> Member:
     return Member(
         name=name, email=f'{name.lower()}@example.com',
         capacity_hours_per_day=hours, skills=skills,
@@ -33,6 +34,7 @@ def issue(title: str, points: int = 0, assignee=None) -> Issue:
         project_id=SPRINT.project_id,
         sprint_id=SPRINT.id,
         title=title,
+        description='Billing and payments maintenance',
         story_points=points,
         assignee_id=assignee,
     )
@@ -128,10 +130,10 @@ def test_nobody_is_assigned_beyond_capacity_and_the_overflow_is_reported() -> No
     assert row.utilization_percent <= 100
     assert len(result.assignments) == 1          # 8 points = 48h, a second would overflow
     assert len(result.unplanned) == 5
-    assert 'No one has' in result.unplanned[0].reason
+    assert 'No suitable backup owner' in result.unplanned[0].reason
 
 
-def test_work_the_model_piles_on_one_person_is_moved_to_someone_free() -> None:
+def test_work_the_model_piles_on_one_person_is_not_moved_to_an_unmatched_person() -> None:
     ada, grace = member('Ada'), member('Grace')
     issues = [issue('First'), issue('Second')]
     # The model wants both 13-pointers on Ada; only one fits in 80 hours.
@@ -141,10 +143,93 @@ def test_work_the_model_piles_on_one_person_is_moved_to_someone_free() -> None:
     })
 
     owners = sorted(a.assignee_name for a in result.assignments)
-    assert owners == ['Ada', 'Grace']
+    assert owners == ['Ada']
+    assert len(result.unplanned) == 1
+    assert 'No suitable backup owner' in result.unplanned[0].reason
+
+
+def test_overflow_uses_a_recommended_backup_and_its_own_evidence() -> None:
+    ada, grace, other = member('Ada'), member('Grace', skills='Payments'), member('Other')
+    stories = [issue('First', 13), issue('Second', 13)]
+    result = plan([ada, grace, other], stories, proposals={
+        str(story.id): {
+            'points': 13, 'assignee_id': str(ada.id), 'reason': 'Ada owns payments',
+            'alternatives': [{
+                'assignee_id': str(grace.id), 'reason': 'Grace has payments experience',
+                'confidence': 'medium', 'evidence': ['Skill: Payments'],
+            }],
+        } for story in stories
+    })
+    assert {row.assignee_id for row in result.assignments} == {ada.id, grace.id}
+    moved = next(row for row in result.assignments if row.assignee_id == grace.id)
+    assert moved.match_evidence == ['Matching recorded skill: payment']
+    assert moved.confidence == 'medium'
+    assert 'Matches recorded skills' in moved.reason
     assert result.unplanned == []
-    moved = next(a for a in result.assignments if a.assignee_name == 'Grace')
-    assert 'Ada is full this sprint' in moved.reason
+
+
+@pytest.mark.parametrize('evidence', [None, [], 'Skill: Payments', {'skill': 'Payments'}, [42]])
+def test_a_backup_without_a_valid_list_of_evidence_is_not_an_automatic_fallback(evidence) -> None:
+    full, free = member('Full', hours=1), member('Free', skills='Payments')
+    story = issue('Payments recovery', 3)
+    result = plan([full, free], [story], proposals={str(story.id): {
+        'points': 3, 'assignee_id': str(full.id),
+        'alternatives': [{'assignee_id': str(free.id), 'reason': 'Payments', 'evidence': evidence}],
+    }})
+    assert result.assignments == []
+    assert result.unplanned[0].issue_id == story.id
+
+
+def test_a_story_missing_from_a_partial_model_answer_is_left_for_review() -> None:
+    ada = member('Ada')
+    answered, omitted = issue('Answered', 3), issue('Omitted', 3)
+    result = plan([ada], [answered, omitted], proposals={str(answered.id): {
+        'points': 3, 'assignee_id': str(ada.id), 'reason': 'Related work',
+    }})
+    assert [row.issue_id for row in result.assignments] == [answered.id]
+    assert [row.issue_id for row in result.unplanned] == [omitted.id]
+
+
+@pytest.mark.parametrize('entries', [None, 7, {'owner': 'unknown'}, 'not a list'])
+def test_malformed_model_assignment_containers_use_the_labeled_rules_fallback(entries) -> None:
+    ada = member('Ada')
+    with patch('app.planner._ask', return_value=json.dumps({'assignments': entries})):
+        result = build_plan(SPRINT, [ada], [], [], [issue('Work', 3)], TODAY)
+    assert result.generated_by == 'rules'
+    assert result.assignments[0].confidence == 'medium'
+    assert result.assignments[0].match_evidence == ['Matching recorded skill: billing']
+
+
+def test_only_bounded_completed_work_from_the_current_project_and_team_reaches_the_model() -> None:
+    from app.models import WorkStatus
+
+    ada, grace = member('Ada'), member('Grace')
+    completed = []
+    for day in range(1, 13):
+        past = issue(f'History {day}', 3, ada.id)
+        past.status = WorkStatus.DONE
+        past.completed_on = date(2026, 8, day)
+        past.description = 'X' * 800
+        completed.append(past)
+    foreign = issue('Foreign secret', 3, ada.id)
+    foreign.project_id = uuid4()
+    foreign.status = WorkStatus.DONE
+    unfinished = issue('Unfinished work', 3, ada.id)
+    split = issue('Replaced story', 3, ada.id)
+    split.status = WorkStatus.DONE
+    split.split_into = [uuid4()]
+    outsider = issue('Former member work', 3, uuid4())
+    outsider.status = WorkStatus.DONE
+    with patch('app.planner._ask', return_value=None) as ask:
+        build_plan(SPRINT, [ada, grace], [], [], [issue('New work', 3)], TODAY,
+                   finished=[*completed, foreign, unfinished, split, outsider])
+    team = {row['name']: row for row in json.loads(ask.call_args.args[0])['team']}
+    history = team['Ada']['completed_work']
+    assert len(history) == 10
+    assert history[0]['title'] == 'History 12'
+    assert len(history[0]['description']) == 500
+    assert team['Grace']['completed_work'] == []
+    assert {row['issue_id'] for row in history} == {str(item.id) for item in completed[2:]}
 
 
 def test_existing_assignments_are_counted_before_new_work_is_placed() -> None:
@@ -171,7 +256,9 @@ def test_an_invented_assignee_id_is_ignored() -> None:
         str(story.id): {'points': 3, 'assignee_id': str(uuid4()), 'reason': 'someone'},
     })
 
-    assert result.assignments[0].assignee_id == ada.id
+    assert result.assignments == []
+    assert result.unplanned[0].issue_id == story.id
+    assert 'No suitable owner was recommended' in result.unplanned[0].reason
 
 
 def test_off_scale_estimates_are_snapped_to_the_point_scale() -> None:
@@ -305,10 +392,10 @@ def test_a_reason_never_contradicts_the_assignment_it_sits_next_to() -> None:
     })
 
     by_title = {a.title: a for a in result.assignments}
-    assert 'No suitable skills' not in by_title['Nobody wants this'].reason
-    assert 'No clear owner' in by_title['Nobody wants this'].reason
+    assert 'Nobody wants this' not in by_title
+    assert result.unplanned[0].issue_id == declined.id
     # A reason that still matches its assignment is kept.
-    assert by_title['Everyone wants this'].reason == 'Ada knows this area'
+    assert by_title['Everyone wants this'].reason == 'Matches recorded skills.'
     # And every reason names the person it was actually assigned to, or explains.
     for assignment in result.assignments:
         assert assignment.reason
@@ -317,6 +404,7 @@ def test_a_reason_never_contradicts_the_assignment_it_sits_next_to() -> None:
 def test_owner_match_explains_confidence_and_evidence_without_trusting_unknown_values() -> None:
     ada = member('Ada', skills='Postgres, billing')
     matched, vague = issue('Reconcile billing ledger'), issue('Investigate unknown work')
+    vague.description = ''
 
     result = plan([ada], [matched, vague], proposals={
         str(matched.id): {
@@ -336,12 +424,12 @@ def test_owner_match_explains_confidence_and_evidence_without_trusting_unknown_v
     })
 
     by_title = {assignment.title: assignment for assignment in result.assignments}
-    assert by_title['Reconcile billing ledger'].confidence == 'high'
+    assert by_title['Reconcile billing ledger'].confidence == 'medium'
     assert by_title['Reconcile billing ledger'].match_evidence == [
-        'Skill: Postgres',
-        'Recent work: billing reconciliation',
+        'Matching recorded skill: billing',
     ]
-    assert by_title['Investigate unknown work'].confidence == 'low'
+    assert 'Investigate unknown work' not in by_title
+    assert result.unplanned[0].issue_id == vague.id
 
 
 def test_only_real_available_backup_owners_are_offered() -> None:
@@ -382,7 +470,7 @@ def test_only_real_available_backup_owners_are_offered() -> None:
 
     [assignment] = result.assignments
     assert [(row.assignee_name, row.confidence) for row in assignment.alternatives] == [
-        ('Grace', 'high')
+        ('Grace', 'medium')
     ]
 
 

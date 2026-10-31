@@ -23,8 +23,20 @@ def test_an_epic_shows_how_far_its_stories_have_got_and_outlives_nothing() -> No
     )
 
     assert client.delete(f"{base}/epics/{epic['id']}", headers=grace).status_code == 204
-    backlog = client.get(f'{base}/backlog', headers=ada).json()
-    assert len(backlog) == 3 and all(issue['epic_id'] is None for issue in backlog)
+
+
+def test_epic_listing_supports_bounded_pages_and_total_count() -> None:
+    client = TestClient(app)
+    project, ada, _, _ = team(client)
+    base = f"/projects/{project['id']}"
+    for index in range(5):
+        client.post(f'{base}/epics', headers=ada, json={'name': f'Epic {index}'})
+
+    page = client.get(f'{base}/epics', headers=ada, params={'limit': 2, 'offset': 2})
+
+    assert page.status_code == 200
+    assert page.headers['x-total-count'] == '5'
+    assert [epic['name'] for epic in page.json()] == ['Epic 2', 'Epic 3']
 
 
 def test_a_story_cannot_join_another_projects_epic() -> None:

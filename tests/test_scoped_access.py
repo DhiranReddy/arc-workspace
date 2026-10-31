@@ -45,6 +45,20 @@ def workspace():
     return TestClient(app), project, ids, headers
 
 
+def test_planning_profile_changes_require_self_or_delivery_lead(workspace):
+    client, project, ids, headers = workspace
+    path = f"/projects/{project.id}/members/{ids['member']}"
+    for role in ("manager", "peer"):
+        assert (
+            client.patch(path, headers=headers[role], json={"skills": "Override"}).status_code
+            == 403
+        )
+    assert (
+        client.patch(path, headers=headers["lead"], json={"skills": "Postgres"}).status_code == 200
+    )
+    assert client.patch(path, headers=headers["member"], json={"skills": ""}).status_code == 200
+
+
 def test_people_access_is_relationship_based_not_a_role_hierarchy(workspace):
     client, project, ids, headers = workspace
     path = f"/projects/{project.id}/members/{ids['member']}/review?period={datetime.now(UTC).year}"
@@ -125,6 +139,25 @@ def test_admin_assigns_combined_roles_and_prevents_cycles_and_self_promotion(wor
         == 403
     )
     assert store.get_project(project.id).reporting_lines.get(str(ids["manager"])) is None
+
+
+def test_project_access_supports_bounded_direct_report_pages(workspace):
+    client, project, ids, headers = workspace
+    project.manager_ids = [ids["manager"]]
+    project.reporting_lines = {
+        str(ids["lead"]): ids["manager"],
+        str(ids["member"]): ids["manager"],
+    }
+    store.save_project(project)
+
+    page = client.get(
+        f"/projects/{project.id}/access?offset=1&limit=1",
+        headers=headers["manager"],
+    )
+
+    assert page.status_code == 200
+    assert page.headers["x-direct-reports-total-count"] == "2"
+    assert page.json()["direct_reports"] == [str(ids["member"])]
 
 
 def test_reassignment_revokes_former_manager_and_does_not_share_their_draft(workspace):
@@ -242,6 +275,28 @@ def test_recognition_is_private_until_recipient_shares_it(workspace):
     assert client.post(share, headers=headers["lead"]).status_code == 404
     assert client.post(share, headers=headers["member"]).status_code == 200
     assert len(client.get(path, headers=headers["peer"]).json()) == 1
+
+
+def test_recognitions_support_bounded_pages_and_total_count(workspace):
+    client, project, ids, headers = workspace
+    path = f"/projects/{project.id}/recognitions"
+    for index in range(5):
+        response = client.post(
+            path,
+            headers=headers["lead"],
+            json={
+                "member_id": str(ids["member"]),
+                "message": f"Great work {index}",
+                "kind": "craft",
+            },
+        )
+        assert response.status_code == 201
+
+    page = client.get(path, headers=headers["member"], params={"limit": 2, "offset": 2})
+
+    assert page.status_code == 200
+    assert page.headers["x-total-count"] == "5"
+    assert [row["message"] for row in page.json()] == ["Great work 2", "Great work 1"]
 
 
 def test_other_organizations_and_projects_cannot_grant_access(workspace):

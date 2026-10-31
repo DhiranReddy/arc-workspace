@@ -187,6 +187,24 @@ def test_search_finds_any_story_in_the_project_best_match_first() -> None:
     assert search("nothing like this") == []
 
 
+def test_project_issue_search_supports_stable_pages_and_total_count() -> None:
+    client = TestClient(app)
+    ada, project = workspace(client)
+    base = f"/projects/{project['id']}"
+    for n in range(5):
+        client.post(f"{base}/issues", headers=ada, json={"title": f"Story {n}"})
+
+    page = client.get(
+        f"{base}/issues",
+        headers=ada,
+        params={"limit": 2, "offset": 2},
+    )
+
+    assert page.status_code == 200
+    assert page.headers["x-total-count"] == "5"
+    assert [issue["title"] for issue in page.json()] == ["Story 2", "Story 3"]
+
+
 def test_search_stays_inside_the_project() -> None:
     client = TestClient(app)
     ada, project = workspace(client)

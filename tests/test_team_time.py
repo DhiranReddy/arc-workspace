@@ -256,3 +256,27 @@ def test_someone_who_leaves_still_counts_in_the_sprint_they_worked_on() -> None:
     # No capacity to measure them against, so they are not read as idle.
     assert gone[0]['available_hours'] == 0 and gone[0]['utilization_percent'] == 0
     assert summary['total_hours_worked'] == 12
+
+
+def test_holiday_listing_supports_bounded_pages_and_total_count() -> None:
+    client = TestClient(app)
+    project, ada, _, _ = team(client)
+    base = f"/projects/{project['id']}"
+    for index in range(5):
+        response = client.post(
+            f'{base}/holidays',
+            headers=ada,
+            json={
+                'member_id': None,
+                'start_date': f'2026-09-{17 + index:02d}',
+                'end_date': f'2026-09-{17 + index:02d}',
+                'reason': f'Holiday {index}',
+            },
+        )
+        assert response.status_code == 201
+
+    page = client.get(f'{base}/holidays', headers=ada, params={'limit': 2, 'offset': 2})
+
+    assert page.status_code == 200
+    assert page.headers['x-total-count'] == '5'
+    assert [holiday['reason'] for holiday in page.json()] == ['Holiday 2', 'Holiday 3']

@@ -1,5 +1,8 @@
 """Reviewed plans must still match the work and availability being approved."""
 
+import json
+from unittest.mock import patch
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,6 +12,11 @@ from tests.test_sprint_lifecycle import make_issue, make_sprint, workspace
 
 def setup_plan(client):
     headers, project = workspace(client)
+    client.patch(
+        f"/projects/{project['id']}/members/{project['owner_id']}",
+        headers=headers,
+        json={"skills": "Payments"},
+    )
     sprint = make_sprint(
         client, headers, project, "A deliberate sprint", "2026-10-12", "2026-10-23"
     )
@@ -59,6 +67,30 @@ def test_a_fresh_reviewed_plan_assigns_the_expected_versions():
     }
 
 
+def test_model_abstention_is_returned_for_review_without_mutating_ownership():
+    client = TestClient(app)
+    headers, _, _, story, base, path, _, _ = setup_plan(client)
+    response = {
+        "assignments": [
+            {
+                "issue_id": story["id"],
+                "points": 3,
+                "assignee_id": None,
+                "reason": "No matching skills",
+            }
+        ]
+    }
+    with patch("app.planner._ask", return_value=json.dumps(response)):
+        preview = client.post(f"{path}/plan", headers=headers)
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["assignments"] == []
+    assert body["unplanned"][0]["issue_id"] == story["id"]
+    assert body["unplanned"][0]["expected_version"] == story["version"]
+    current = client.get(f"{base}/issues", headers=headers).json()
+    assert next(row for row in current if row["id"] == story["id"])["assignee_id"] is None
+
+
 def test_closing_a_sprint_records_outcomes_for_reviewed_suggestions():
     client = TestClient(app)
     headers, project, sprint, story, base, path, proposal, body = setup_plan(client)
@@ -87,7 +119,7 @@ def test_closing_a_sprint_records_outcomes_for_reviewed_suggestions():
 
 
 @pytest.mark.parametrize(
-    "change", ["story", "leave", "capacity", "sprint", "new_story", "timezone"]
+    "change", ["story", "leave", "capacity", "skills", "sprint", "new_story", "timezone"]
 )
 def test_changed_planning_facts_reject_the_entire_review_before_writes(change):
     client = TestClient(app)
@@ -111,6 +143,10 @@ def test_changed_planning_facts_reject_the_entire_review_before_writes(change):
             f"{base}/members/{project['owner_id']}",
             headers=headers,
             json={"capacity_hours_per_day": 2},
+        )
+    elif change == "skills":
+        client.patch(
+            f"{base}/members/{project['owner_id']}", headers=headers, json={"skills": "React"}
         )
     elif change == "sprint":
         client.patch(path, headers=headers, json={"end_date": "2026-10-16"})

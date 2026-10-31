@@ -1,15 +1,18 @@
 """Images pasted into stories: kept, served as images, and nothing else accepted."""
 
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from fastapi.testclient import TestClient
 
+from app import images
 from app.main import app
 from app.routers import attachments
 from app.store import store
+from tests.image_fixtures import raster
 from tests.test_review import team
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+PNG = raster()
 
 
 def test_an_image_is_kept_and_served_as_what_its_bytes_say() -> None:
@@ -72,11 +75,82 @@ def test_project_attachment_storage_has_an_atomic_quota(monkeypatch) -> None:
     monkeypatch.setattr(attachments, "MAX_PROJECT_BYTES", len(PNG))
 
     first = client.post(path, headers=ada, content=PNG)
-    over = client.post(path, headers=ada, content=PNG)
+    over = client.post(path, headers=ada, content=raster(color="blue"))
 
     assert first.status_code == 201
     assert over.status_code == 413
     assert "storage limit" in over.json()["detail"]
+
+
+def test_exact_retry_reuses_the_attachment_even_when_quota_is_full(monkeypatch):
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    path = f"/projects/{project['id']}/attachments"
+    monkeypatch.setattr(attachments, "MAX_PROJECT_BYTES", len(PNG))
+    first = client.post(path, headers=ada, content=PNG)
+    again = client.post(path, headers=ada, content=PNG)
+    assert first.status_code == again.status_code == 201
+    assert first.json() == again.json()
+    assert len(store.get_project_attachments(UUID(project["id"]))) == 1
+
+
+def test_identical_images_from_different_uploaders_are_not_reused():
+    client = TestClient(app)
+    project, ada, grace, *_ = team(client)
+    path = f"/projects/{project['id']}/attachments"
+    first = client.post(path, headers=ada, content=PNG)
+    other = client.post(path, headers=grace, content=PNG)
+    assert first.status_code == other.status_code == 201
+    assert first.json()["id"] != other.json()["id"]
+
+
+def test_concurrent_exact_uploads_create_one_attachment():
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    path = f"/projects/{project['id']}/attachments"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: client.post(path, headers=ada, content=PNG), range(2)))
+    assert all(response.status_code == 201 for response in responses)
+    assert responses[0].json() == responses[1].json()
+    assert len(store.get_project_attachments(UUID(project["id"]))) == 1
+
+
+def test_same_upload_in_another_project_has_its_own_attachment():
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    other = client.post(
+        "/projects", headers=ada, json={"name": "Other team", "key": "OTHER"}
+    ).json()
+    first = client.post(f"/projects/{project['id']}/attachments", headers=ada, content=PNG)
+    second = client.post(f"/projects/{other['id']}/attachments", headers=ada, content=PNG)
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] != second.json()["id"]
+
+
+def test_invalid_image_data_never_reaches_storage():
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    path = f"/projects/{project['id']}/attachments"
+    for data in (b"\x89PNG\r\n\x1a\n" + b"\0" * 32, PNG[:-12], PNG + b"<script>bad</script>"):
+        assert client.post(path, headers=ada, content=data).status_code == 422
+    assert store.get_project_attachments(UUID(project["id"])) == []
+
+
+def test_busy_validation_returns_retryable_error_without_saving(monkeypatch):
+    import threading
+
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(images, "_decoders", slots)
+    slots.acquire()
+    path = f"/projects/{project['id']}/attachments"
+    try:
+        assert client.post(path, headers=ada, content=PNG).status_code == 503
+        assert store.get_project_attachments(UUID(project["id"])) == []
+    finally:
+        slots.release()
+    assert client.post(path, headers=ada, content=PNG).status_code == 201
 
 
 def test_membership_is_rechecked_after_the_upload_body_arrives(monkeypatch) -> None:
@@ -92,9 +166,7 @@ def test_membership_is_rechecked_after_the_upload_body_arrives(monkeypatch) -> N
         return original_atomic(callback)
 
     monkeypatch.setattr(store, "atomic", revoke_then_apply)
-    response = client.post(
-        f"/projects/{project['id']}/attachments", headers=ada, content=PNG
-    )
+    response = client.post(f"/projects/{project['id']}/attachments", headers=ada, content=PNG)
 
     assert response.status_code == 404
     assert store.get_project_attachments(project_id) == []

@@ -35,8 +35,8 @@ def sprint_for(client, headers, project, name="Sprint 1") -> dict:
     ).json()
 
 
-def add(client, headers, project, title, sprint=None, points=3) -> dict:
-    body = {"title": title, "story_points": points}
+def add(client, headers, project, title, sprint=None, points=3, description="") -> dict:
+    body = {"title": title, "story_points": points, "description": description}
     if sprint:
         body["sprint_id"] = sprint["id"]
     return client.post(f"/projects/{project['id']}/issues", headers=headers, json=body).json()
@@ -119,9 +119,12 @@ def test_a_backlog_story_can_be_edited_and_deleted_without_a_sprint() -> None:
 def test_planning_can_pull_the_backlog_into_the_sprint() -> None:
     client = TestClient(app)
     headers, project, me = workspace(client)
+    client.patch(
+        f"/projects/{project['id']}/members/{me}", headers=headers, json={"skills": "Billing"}
+    )
     sprint = sprint_for(client, headers, project)
-    add(client, headers, project, "Waiting A", points=2)
-    add(client, headers, project, "Waiting B", points=2)
+    add(client, headers, project, "Waiting A", points=2, description="Billing maintenance")
+    add(client, headers, project, "Waiting B", points=2, description="Billing maintenance")
 
     ignored = client.post(
         f"/projects/{project['id']}/sprints/{sprint['id']}/plan", headers=headers, json={}
@@ -351,10 +354,15 @@ def test_a_ranked_story_moves_up_the_backlog_and_into_the_plan_first() -> None:
 
     client = TestClient(app)
     headers, project, _ = workspace(client)
+    client.patch(
+        f"/projects/{project['id']}/members/{project['owner_id']}",
+        headers=headers,
+        json={"skills": "Billing"},
+    )
     base = f"/projects/{project['id']}"
     sprint = sprint_for(client, headers, project)
     first, second, urgent = (
-        add(client, headers, project, title, points=points)
+        add(client, headers, project, title, points=points, description="Billing maintenance")
         for title, points in (("First", 5), ("Second", 5), ("Urgent", 8))
     )
 

@@ -68,6 +68,29 @@ def test_time_off_role_scope_private_audience_and_export(organization):
     )
 
 
+def test_time_off_listing_supports_bounded_pages_and_total_count(organization):
+    client, org, _, _, ids, headers = organization
+    base = f"/organizations/{org.id}/time-off"
+    for index in range(5):
+        response = client.post(
+            base,
+            json=time_off_payload(
+                label=f"Company day {index}",
+                member_ids=[str(ids["member"])],
+                start_date=str((datetime.now(UTC) + timedelta(days=20 + index)).date()),
+                end_date=str((datetime.now(UTC) + timedelta(days=20 + index)).date()),
+            ),
+            headers=headers["admin"],
+        )
+        assert response.status_code == 201
+
+    page = client.get(base, headers=headers["member"], params={"limit": 2, "offset": 2})
+
+    assert page.status_code == 200
+    assert page.headers["x-total-count"] == "5"
+    assert [row["label"] for row in page.json()] == ["Company day 2", "Company day 3"]
+
+
 def test_time_off_idempotency_cancel_and_future_members(organization):
     client, org, project, _, ids, headers = organization
     base = f"/organizations/{org.id}/time-off"

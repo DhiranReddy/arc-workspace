@@ -86,3 +86,21 @@ def test_a_new_sign_in_prunes_session_records_past_token_retention() -> None:
 
     assert old.id not in store.sessions
     assert client.get('/auth/me', headers=current).status_code == 200
+
+
+def test_session_listing_supports_bounded_pages_and_total_count() -> None:
+    client = TestClient(app)
+    client.post(
+        '/auth/signup',
+        json={'name': 'Ada', 'email': 'ada@example.com', 'password': PASSWORD},
+    )
+    current = sign_in(client, MAC)
+    sign_in(client, PHONE)
+    sign_in(client, 'Mozilla/5.0 (X11; Linux x86_64) Chrome/120.0')
+
+    page = client.get('/auth/me/sessions', headers=current, params={'limit': 1, 'offset': 1})
+
+    assert page.status_code == 200
+    assert int(page.headers['x-total-count']) >= 3
+    assert len(page.json()) == 1
+    assert not page.json()[0]['current']

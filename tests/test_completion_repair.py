@@ -53,3 +53,22 @@ def test_completion_repair_rejects_stale_or_already_dated_changes():
     assert client.post(path, headers=headers, json=body).status_code == 200
     changed = {**body, "completed_on": "2026-09-16"}
     assert client.post(path, headers=headers, json=changed).status_code == 409
+
+
+def test_completion_gaps_support_bounded_pages():
+    client = TestClient(app)
+    headers, project = workspace(client)
+    _, first_issue = legacy_story(client, headers, project)
+    _, second_issue = legacy_story(client, headers, project)
+    base = f"/projects/{project['id']}/completion-gaps"
+
+    first = client.get(f"{base}?limit=1&offset=0", headers=headers)
+    second = client.get(f"{base}?limit=1&offset=1", headers=headers)
+
+    assert first.status_code == second.status_code == 200
+    assert first.headers["X-Total-Count"] == second.headers["X-Total-Count"] == "2"
+    assert first.json()[0]["issue_id"] != second.json()[0]["issue_id"]
+    assert {first.json()[0]["issue_id"], second.json()[0]["issue_id"]} == {
+        str(first_issue.id),
+        str(second_issue.id),
+    }

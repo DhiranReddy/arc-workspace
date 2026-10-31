@@ -131,6 +131,28 @@ def test_inbox_approvals_announcements_privacy_ack_and_revocation(workspace):
     assert client.get("/auth/me/actions", headers=headers[employee]).json()["items"] == []
 
 
+def test_action_inbox_supports_bounded_pages_and_preserves_unread_total(workspace):
+    client, manager, _, _, org, _, headers, _ = workspace
+    for index in range(3):
+        store.save_organization_announcement(
+            OrganizationAnnouncement(
+                organization_id=org.id,
+                author_id=manager,
+                title=f"Update {index}",
+                message="Team update",
+            )
+        )
+
+    page = client.get("/auth/me/actions?limit=1", headers=headers[manager])
+
+    assert page.status_code == 200
+    assert page.headers["x-action-total-count"] == "3"
+    assert page.headers["x-action-unread-count"] == "3"
+    assert page.headers["cache-control"] == "no-store"
+    assert page.json()["unread"] == 3
+    assert len(page.json()["items"]) == 1
+
+
 def test_capacity_union_leave_focus_and_plan_revision(workspace):
     _, manager, employee, _, org, project, _, _ = workspace
     current = sprint(project)
@@ -169,8 +191,12 @@ def test_capacity_union_leave_focus_and_plan_revision(workspace):
 def test_focus_private_idempotent_preferences_validate_and_cannot_impersonate(workspace):
     client, manager, employee, stranger, _, _, headers, _ = workspace
     body = dict(id=str(uuid4()), starts_at="2026-10-12T09:00:00Z", ends_at="2026-10-12T11:00:00Z")
-    assert client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
-    assert client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
+    assert (
+        client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
+    )
+    assert (
+        client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
+    )
     assert client.post("/auth/me/focus", json=body, headers=headers[stranger]).status_code == 409
     assert client.get("/auth/me/workspace", headers=headers[manager]).json()["focus"] == []
     assert (
@@ -194,6 +220,30 @@ def test_focus_private_idempotent_preferences_validate_and_cannot_impersonate(wo
         "focus_blocks"
     ]
     assert "encrypted_refresh" not in client.get("/auth/me/export", headers=headers[employee]).text
+
+
+def test_workspace_focus_supports_bounded_pages_and_private_totals(workspace):
+    client, _, employee, stranger, _, _, headers, _ = workspace
+    for hour in (9, 10, 11):
+        body = dict(
+            id=str(uuid4()),
+            starts_at=f"2026-10-12T{hour:02d}:00:00Z",
+            ends_at=f"2026-10-12T{hour + 1:02d}:00:00Z",
+        )
+        assert (
+            client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
+        )
+    page = client.get(
+        "/auth/me/workspace?offset=1&limit=1",
+        headers=headers[employee],
+    )
+    outsider = client.get("/auth/me/workspace?limit=1", headers=headers[stranger])
+
+    assert page.status_code == 200
+    assert page.headers["x-focus-total-count"] == "3"
+    assert len(page.json()["focus"]) == 1
+    assert outsider.headers["x-focus-total-count"] == "0"
+    assert outsider.json()["focus"] == []
 
 
 def test_impact_dated_evidence_own_only_no_manager_draft_and_cas(workspace):
@@ -313,6 +363,31 @@ def test_pulse_audit_admin_only_and_busy_suggestions_recheck(workspace):
         ).status_code
         == 400
     )
+
+
+def test_pulse_and_audit_support_bounded_pages_and_totals(workspace):
+    client, manager, _, _, org, _, headers, _ = workspace
+    for index in range(2):
+        created = client.post(
+            f"/organizations/{org.id}/announcements",
+            headers=headers[manager],
+            json={"title": f"Launch {index}", "message": "Team update"},
+        )
+        assert created.status_code == 201
+
+    pulse = client.get(
+        f"/organizations/{org.id}/pulse?offset=0&limit=1",
+        headers=headers[manager],
+    )
+    audit = client.get(
+        f"/organizations/{org.id}/audit?offset=0&limit=1",
+        headers=headers[manager],
+    )
+
+    assert pulse.headers["x-project-total-count"] == "1"
+    assert len(pulse.json()["projects"]) == 1
+    assert audit.headers["x-audit-total-count"] == "2"
+    assert len(audit.json()) == 1
 
 
 def test_calendar_unconfigured_no_credentials_in_dto_and_denied_consent(workspace, monkeypatch):

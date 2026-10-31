@@ -121,6 +121,21 @@ def test_the_board_counts_what_has_been_said_on_each_story() -> None:
     assert counts == {issue['title']: 2, quiet['title']: 0}
 
 
+def test_issue_comments_support_bounded_pages_and_total_count() -> None:
+    client = TestClient(app)
+    _, ada, _, _, _, path, _ = story(client)
+    for index in range(5):
+        assert (
+            client.post(path, headers=ada, json={'text': f'Comment {index}'}).status_code == 201
+        )
+
+    page = client.get(path, headers=ada, params={'limit': 2, 'offset': 2})
+
+    assert page.status_code == 200
+    assert page.headers['x-total-count'] == '5'
+    assert [comment['text'] for comment in page.json()] == ['Comment 2', 'Comment 3']
+
+
 def test_a_mention_is_a_full_name_or_a_first_name_nobody_else_shares() -> None:
     priya, marcus, sam_a, sam_b = (
         Member(id=uuid4(), name=name, email=f'{n}@example.com')

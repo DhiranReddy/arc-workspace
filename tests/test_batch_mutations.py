@@ -315,7 +315,12 @@ def test_receipt_is_an_immutable_snapshot_and_rechecks_membership(batch_store):
 def test_plan_later_version_conflict_rolls_back_earlier_assignments(batch_store, monkeypatch):
     client = TestClient(app)
     headers, project, sprint, _, base, root, _, _ = setup_plan(client)
-    make_issue(client, headers, project, sprint, "Second story", 1)
+    second = make_issue(client, headers, project, sprint, "Second story", 1)
+    client.patch(
+        f"{base}/issues/{second['id']}",
+        headers=headers,
+        json={"description": "Payments maintenance"},
+    )
     proposal = client.post(f"{root}/plan", headers=headers).json()
     body = {
         "revision": proposal["revision"],

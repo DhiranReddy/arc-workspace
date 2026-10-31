@@ -126,6 +126,71 @@ def test_directory_is_admin_only_org_scoped_and_independent_of_project_membershi
     )
 
 
+def test_organization_dashboard_supports_bounded_pages_and_collection_totals(organization):
+    client, org, _, _, _, headers = organization
+    announcement = client.post(
+        f"/organizations/{org.id}/announcements",
+        headers=headers["admin"],
+        json={"title": "Launch", "message": "Team update"},
+    )
+    assert announcement.status_code == 201
+
+    page = client.get(
+        f"/organizations/{org.id}/dashboard?offset=1&limit=1",
+        headers=headers["admin"],
+    )
+
+    assert page.status_code == 200
+    assert page.headers["x-people-total-count"] == "3"
+    assert page.headers["x-projects-total-count"] == "1"
+    assert page.headers["x-announcements-total-count"] == "1"
+    assert len(page.json()["people"]) == 1
+    assert len(page.json()["projects"]) == 0
+    assert len(page.json()["announcements"]) == 0
+
+
+def test_organization_directory_supports_bounded_pages_and_total_count(organization):
+    client, org, _, _, ids, headers = organization
+    for index in range(5):
+        store.save_organization(
+            Organization(
+                name=f"Northstar {index}",
+                owner_id=ids["admin"],
+                admin_ids=[ids["admin"]],
+                member_ids=[ids["admin"]],
+            )
+        )
+
+    page = client.get("/organizations", headers=headers["admin"], params={"limit": 2, "offset": 1})
+
+    assert page.status_code == 200
+    assert page.headers["x-total-count"] == "6"
+    assert [row["name"] for row in page.json()] == ["Northstar 0", "Northstar 1"]
+
+
+def test_organization_feed_supports_bounded_pages_and_collection_totals(organization):
+    client, org, _, _, _, headers = organization
+    path = f"/organizations/{org.id}/feed"
+    for index in range(5):
+        response = client.post(
+            f"/organizations/{org.id}/announcements",
+            headers=headers["admin"],
+            json={"title": f"Announcement {index}", "message": "Details"},
+        )
+        assert response.status_code == 201
+
+    page = client.get(path, headers=headers["admin"], params={"limit": 2, "offset": 2})
+
+    assert page.status_code == 200
+    assert page.headers["x-announcements-total-count"] == "5"
+    assert page.headers["x-events-total-count"] == "0"
+    assert page.headers["x-time-off-total-count"] == "0"
+    assert [item["title"] for item in page.json()["announcements"]] == [
+        "Announcement 2",
+        "Announcement 1",
+    ]
+
+
 def test_directory_does_not_hide_registered_members_without_work_profiles(organization):
     client, org, _, _, ids, headers = organization
     store.delete_where("members", id=ids["member"])
