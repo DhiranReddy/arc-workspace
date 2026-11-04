@@ -1,6 +1,5 @@
 """Versioned timesheets and expense approvals. No payroll or money movement."""
 
-import asyncio
 import base64
 import csv
 import hashlib
@@ -11,6 +10,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 
 from ..business_models import (
     BusinessDecision,
@@ -547,12 +547,16 @@ async def upload_receipt(
     user=Depends(current_user),
 ):
     # Authenticate before reading the file. Never share the story attachment URL.
-    org = organization_for(org_id, user)
-    require_expenses(org)
     actor = UUID(user["id"])
-    initial = record_for(org, "expense_claims", record_id, actor)
-    if initial.user_id != actor:
-        raise HTTPException(403, "Only the requester attaches receipts")
+
+    def initial_scope():
+        org = organization_for(org_id, user)
+        require_expenses(org)
+        initial = record_for(org, "expense_claims", record_id, actor)
+        if initial.user_id != actor:
+            raise HTTPException(403, "Only the requester attaches receipts")
+
+    await run_in_threadpool(initial_scope)
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > 5 * 1024 * 1024:
@@ -575,11 +579,11 @@ async def upload_receipt(
     digest = hashlib.sha256(data).hexdigest()
     from ..receipts import scan_receipt
 
-    scan_status = await asyncio.to_thread(scan_receipt, bytes(data))
+    scan_status = await run_in_threadpool(scan_receipt, bytes(data))
     if kind != "application/pdf":
         from ..images import validate_image
 
-        kind = await asyncio.to_thread(validate_image, bytes(data), ("PNG", "JPEG"))
+        kind = await run_in_threadpool(validate_image, bytes(data), ("PNG", "JPEG"))
 
     def apply():
         org = organization_for(org_id, fresh_user(user))
@@ -620,7 +624,7 @@ async def upload_receipt(
         record.receipt_id = receipt.id
         return bump("expense_claims", record)
 
-    return store.atomic(apply)
+    return await run_in_threadpool(store.atomic, apply)
 
 
 @router.get("/organizations/{org_id}/expenses/{record_id}/receipt")

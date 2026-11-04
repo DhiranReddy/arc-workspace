@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator
 from uuid import UUID
 
 from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pymongo import CursorType
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 # stream is what lets the server restart without waiting on open connections.
 STREAM_SECONDS = 30
 MAX_STREAMS_PER_USER_PROJECT = 3
+MAX_STREAMS_PER_PROJECT = 100
+MAX_STREAMS_TOTAL = 1000
 
 _watchers: dict[UUID, set[asyncio.Queue]] = {}
 _watcher_counts: dict[tuple[UUID, UUID | None], int] = {}
@@ -52,6 +55,8 @@ ASKING = re.compile(
 # Where changes go when more than one process may be listening: a MongoDB
 # collection every process follows. None: this process alone.
 _changes = None
+_relay_stop: threading.Event | None = None
+_relay_thread: threading.Thread | None = None
 
 
 def publish(project_id: UUID) -> None:
@@ -67,7 +72,8 @@ def publish(project_id: UUID) -> None:
 
 def _deliver(project_id: UUID) -> None:
     """Tell this process's pages watching the project."""
-    if _loop is None:
+    loop = _loop
+    if loop is None:
         return
     for queue in list(_watchers.get(project_id, ())):
         # A page re-reads current state, so ten changes before it wakes are no
@@ -76,22 +82,54 @@ def _deliver(project_id: UUID) -> None:
             if target.empty():
                 target.put_nowait("changed")
 
-        _loop.call_soon_threadsafe(announce)
+        try:
+            loop.call_soon_threadsafe(announce)
+        except RuntimeError:
+            # A worker can finish its event loop while a thread is publishing
+            # an already-committed change. Invalidation is best effort.
+            logger.warning("Live invalidation loop is closed; dropping stale watchers")
+            _watchers.pop(project_id, None)
+            for key in [key for key in _watcher_counts if key[0] == project_id]:
+                del _watcher_counts[key]
+            break
 
 
 def relay_through(database) -> threading.Event:
     """Announce changes through MongoDB, and follow them there, from now on.
     Setting the event it returns stops the following."""
-    global _changes
+    global _changes, _relay_stop, _relay_thread
+    if _relay_thread is not None and _relay_thread.is_alive():
+        if not stop_relay(_relay_stop):
+            raise RuntimeError("The previous live database relay did not stop")
     changes = _capped(database)
     # Marked before anything is announced, so nothing announced is missed.
     marker = changes.insert_one({"project_id": None}).inserted_id
     _changes = changes
     stop = threading.Event()
-    threading.Thread(
+    thread = threading.Thread(
         target=_follow, args=(changes, marker, stop), daemon=True, name="live-relay"
-    ).start()
+    )
+    _relay_stop, _relay_thread = stop, thread
+    thread.start()
     return stop
+
+
+def stop_relay(stop: threading.Event | None = None, timeout: float = 3.0) -> bool:
+    """Signal and join the database relay; return whether its thread stopped."""
+    global _changes, _relay_stop, _relay_thread
+    target = stop or _relay_stop
+    if target is None:
+        return True
+    target.set()
+    thread = _relay_thread if target is _relay_stop else None
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=max(0.0, timeout))
+    stopped = thread is None or not thread.is_alive()
+    if stopped and target is _relay_stop:
+        _changes = None
+        _relay_stop = None
+        _relay_thread = None
+    return stopped
 
 
 def _capped(database):
@@ -115,15 +153,19 @@ def _follow(changes, marker, stop: threading.Event) -> None:
             # it was written, is news; what came before it is not. (It also keeps
             # the collection from being empty, which kills a tailable cursor.)
             marker = marker or changes.insert_one({"project_id": None}).inserted_id
-            cursor = changes.find(cursor_type=CursorType.TAILABLE_AWAIT)
+            cursor = changes.find(cursor_type=CursorType.TAILABLE_AWAIT).max_await_time_ms(500)
             caught_up = False
-            while cursor.alive and not stop.is_set():
-                # Each pass waits on the server for up to a second for more.
-                for change in cursor:
-                    if not caught_up:
-                        caught_up = change["_id"] == marker
-                    elif change.get("project_id"):
-                        _deliver(UUID(change["project_id"]))
+            try:
+                while cursor.alive and not stop.is_set():
+                    for change in cursor:
+                        if not caught_up:
+                            caught_up = change["_id"] == marker
+                        elif change.get("project_id"):
+                            _deliver(UUID(change["project_id"]))
+                        if stop.is_set():
+                            break
+            finally:
+                cursor.close()
         except Exception:
             logger.warning("Lost the live relay; reconnecting", exc_info=True)
         marker = None  # a fresh one when reconnecting
@@ -136,6 +178,14 @@ def watch(project_id: UUID, watcher_id: UUID | None = None) -> AsyncIterator[str
     key = (project_id, watcher_id)
     if _watcher_counts.get(key, 0) >= MAX_STREAMS_PER_USER_PROJECT:
         raise HTTPException(429, "Too many live project connections")
+    project_streams = sum(
+        count for (active_project, _), count in _watcher_counts.items()
+        if active_project == project_id
+    )
+    if project_streams >= MAX_STREAMS_PER_PROJECT:
+        raise HTTPException(429, "This project has too many live connections")
+    if sum(_watcher_counts.values()) >= MAX_STREAMS_TOTAL:
+        raise HTTPException(429, "The server has too many live connections")
     _watcher_counts[key] = _watcher_counts.get(key, 0) + 1
 
     async def stream():
@@ -153,12 +203,16 @@ def watch(project_id: UUID, watcher_id: UUID | None = None) -> AsyncIterator[str
                     break
                 yield "data: changed\n\n"
         finally:
-            _watchers[project_id].discard(queue)
-            if not _watchers[project_id]:
-                del _watchers[project_id]
-            _watcher_counts[key] -= 1
-            if not _watcher_counts[key]:
-                del _watcher_counts[key]
+            project_watchers = _watchers.get(project_id)
+            if project_watchers is not None:
+                project_watchers.discard(queue)
+                if not project_watchers:
+                    _watchers.pop(project_id, None)
+            active = _watcher_counts.get(key, 0)
+            if active <= 1:
+                _watcher_counts.pop(key, None)
+            else:
+                _watcher_counts[key] = active - 1
 
     return stream()
 
@@ -209,7 +263,7 @@ class AnnounceChanges:
                     return store.get_organization_projects(org_id) if org_id else []
 
                 try:
-                    for project in await asyncio.to_thread(affected):
+                    for project in await run_in_threadpool(affected):
                         publish(project.id)
                 except Exception:
                     logger.warning("Calendar saved, but live refresh could not be relayed")

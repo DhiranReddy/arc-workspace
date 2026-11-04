@@ -192,10 +192,15 @@ def robots(request: Request) -> Response:
     origin = (settings.public_url or str(request.base_url)).rstrip("/")
     body = (
         "User-agent: *\n"
-        "Disallow: /\n"
-        "Allow: /$\n"
-        "Allow: /download$\n"
-        "Allow: /static/\n"
+        "Disallow: /api/\n"
+        "Disallow: /auth/\n"
+        "Disallow: /projects/\n"
+        "Disallow: /organizations/\n"
+        "Disallow: /workspaces/\n"
+        "Disallow: /calendar/\n"
+        "Disallow: /stories/\n"
+        "Disallow: /docs\n"
+        "Disallow: /openapi.json\n"
         f"Sitemap: {origin}/sitemap.xml\n"
     )
     return Response(body, media_type="text/plain", headers={"Cache-Control": "no-cache"})

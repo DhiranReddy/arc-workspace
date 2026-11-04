@@ -22,7 +22,8 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
         "font-src 'self'",
-        "connect-src 'self' ws: wss:",
+        # The product uses authenticated fetch-based SSE, not WebSockets.
+        "connect-src 'self'",
         "manifest-src 'self'",
         "worker-src 'self' blob:",
     )
@@ -105,6 +106,11 @@ class SecurityHeaders:
                 for name, value in SECURITY_HEADERS.items():
                     if name not in headers:
                         headers[name] = value
+                # Dynamic responses are private by default. Static assets and
+                # public documents set their own deliberate revalidation policy.
+                dynamic = not scope.get("path", "").startswith("/static/")
+                if dynamic and "cache-control" not in headers:
+                    headers["cache-control"] = "no-store"
             await send(message)
 
         await self.app(scope, receive, secure)

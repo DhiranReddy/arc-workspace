@@ -567,6 +567,7 @@ def estimate_backlog(project: Project) -> BacklogEstimates:
                 issue_id=issue.id,
                 label=_ref(project, issue).label,
                 story_points=points,
+                expected_version=issue.version,
                 why="" if GUESSED_PRONOUN.search(why) else why,
             )
         )

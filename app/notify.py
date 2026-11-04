@@ -42,7 +42,9 @@ def post_to_slack(webhook_url: str, text: str) -> bool:
         method="POST",
     )
     try:
-        with open_without_redirects(request, timeout=10) as response:
+        with open_without_redirects(
+            request, timeout=10, allowed_hosts={"hooks.slack.com"}
+        ) as response:
             return 200 <= response.status < 300
     except Exception:
         logger.warning("Posting to Slack failed", exc_info=True)
