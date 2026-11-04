@@ -23,6 +23,7 @@ from fastapi import (
     Request,
     Response,
 )
+from fastapi.concurrency import run_in_threadpool
 
 from .. import live
 from ..dependencies import current_user, require_project_lead, require_project_member
@@ -303,7 +304,7 @@ async def sentry_event(
     """A new error in Sentry, into triage. Nobody signs in for this, so the
     signature -- the body signed with the integration's client secret -- is the
     whole of the authentication, checked before anything in it is read."""
-    secret = store.get_integrations(project_id).sentry_secret
+    secret = await run_in_threadpool(lambda: store.get_integrations(project_id).sentry_secret)
     if not secret:
         raise HTTPException(status_code=404, detail="Sentry is not connected to this project")
     body = bytearray()
@@ -336,7 +337,8 @@ async def sentry_event(
         return
     if not external or not found.get("title"):
         return
-    take_in(
+    await run_in_threadpool(
+        take_in,
         project_id,
         "sentry",
         external,

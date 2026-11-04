@@ -168,11 +168,46 @@ def queue(org, actor):
 
 
 @router.get("/organizations/{org_id}/company")
-def hub(org_id: UUID, response: Response, user=Depends(current_user)):
+def hub(
+    org_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user=Depends(current_user),
+):
     org = organization_for(org_id, user)
     actor = UUID(user["id"])
     admin = actor in org.admin_ids
     response.headers["Cache-Control"] = "no-store"
+    approvals = queue(org, actor)
+    delegations = [
+        row
+        for row in store.workspace_records("company_delegations", organization_id=org.id)
+        if admin or actor in (row.user_id, row.delegate_id)
+    ]
+    people = [
+        dict(
+            **employee(org, person).model_dump(),
+            name=public_name(person),
+            finance=person in org.finance_ids,
+            admin=person in org.admin_ids,
+        )
+        for person in org.member_ids
+    ] if admin else []
+    offboarded = [
+        dict(**row.model_dump(), name=public_name(row.user_id))
+        for row in store.workspace_records(
+            "company_employees", organization_id=org.id, status="offboarded"
+        )
+    ] if admin else []
+    invitations = (
+        store.workspace_records("company_invitations", organization_id=org.id) if admin else []
+    )
+
+    def page(rows, key):
+        response.headers[f"X-{key.replace('_', '-')}-Total-Count"] = str(len(rows))
+        return rows if limit is None else rows[offset : offset + limit]
+
     return dict(
         organization_id=org.id,
         name=org.name,
@@ -181,40 +216,17 @@ def hub(org_id: UUID, response: Response, user=Depends(current_user)):
         readiness=readiness() if admin else None,
         policy=policy(org),
         employee=employee(org, actor),
-        approvals=queue(org, actor),
+        approvals=page(approvals, "approvals"),
         leave_balance=leave_balance(org, actor, datetime.now(UTC).year),
-        delegations=[
-            row
-            for row in store.workspace_records("company_delegations", organization_id=org.id)
-            if admin or actor in (row.user_id, row.delegate_id)
-        ],
+        delegations=page(delegations, "delegations"),
         delegation_targets=[
             dict(id=person, name=public_name(person))
             for person in org.member_ids
             if person != actor
         ],
-        people=[
-            dict(
-                **employee(org, person).model_dump(),
-                name=public_name(person),
-                finance=person in org.finance_ids,
-                admin=person in org.admin_ids,
-            )
-            for person in org.member_ids
-        ]
-        if admin
-        else [],
-        offboarded=[
-            dict(**row.model_dump(), name=public_name(row.user_id))
-            for row in store.workspace_records(
-                "company_employees", organization_id=org.id, status="offboarded"
-            )
-        ]
-        if admin
-        else [],
-        invitations=store.workspace_records("company_invitations", organization_id=org.id)
-        if admin
-        else [],
+        people=page(people, "people"),
+        offboarded=page(offboarded, "offboarded"),
+        invitations=page(invitations, "invitations"),
     )
 
 
@@ -408,9 +420,14 @@ def invite(org_id: UUID, payload: CompanyInvitationCreate, user=Depends(current_
 
 
 @router.get("/company-invitations")
-def my_invitations(response: Response, user=Depends(current_user)):
+def my_invitations(
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user=Depends(current_user),
+):
     response.headers["Cache-Control"] = "no-store"
-    return [
+    invitations = [
         dict(
             id=row.id, organization_id=row.organization_id, name=org.name, expires_at=row.expires_at
         )
@@ -419,6 +436,8 @@ def my_invitations(response: Response, user=Depends(current_user)):
         and row.expires_at > datetime.now(UTC)
         and (org := store.get_organization(row.organization_id))
     ]
+    response.headers["X-Total-Count"] = str(len(invitations))
+    return invitations if limit is None else invitations[offset : offset + limit]
 
 
 @router.post("/company-invitations/{record_id}/accept")

@@ -16,7 +16,7 @@ from fastapi.responses import RedirectResponse
 
 from ..config import settings
 from ..dependencies import current_user, oauth2_scheme
-from ..outbound_http import open_without_redirects
+from ..outbound_http import open_without_redirects, read_limited
 from ..store import store
 from ..workspace import identity
 from ..workspace_models import BusyInterval, CalendarConnection
@@ -33,6 +33,12 @@ PROVIDERS = {
         "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
         "offline_access User.Read Calendars.ReadBasic",
     ),
+}
+OUTBOUND_HOSTS = {
+    "accounts.google.com",
+    "login.microsoftonline.com",
+    "oauth2.googleapis.com",
+    "www.googleapis.com",
 }
 
 
@@ -72,8 +78,8 @@ def call(url, *, form=None, body=None, token=None):
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers)
     try:
-        with open_without_redirects(request, timeout=15) as result:
-            return json.loads(result.read(2_000_000))
+        with open_without_redirects(request, timeout=15, allowed_hosts=OUTBOUND_HOSTS) as result:
+            return json.loads(read_limited(result, maximum_bytes=2_000_000))
     except Exception as error:
         # Never log a URL, provider body or token; these can contain secrets.
         raise HTTPException(

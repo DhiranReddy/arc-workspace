@@ -1108,6 +1108,11 @@ def plan_project_sprint(
         ),
         finished=issues,
     )
+    fresh_user = store.get_user(UUID(user["id"]))
+    if not fresh_user or fresh_user.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    fresh_project = require_project_member(project_id, fresh_user)
+    require_delivery_lead(fresh_project, fresh_user)
     plan.revision = revision
     return plan
 

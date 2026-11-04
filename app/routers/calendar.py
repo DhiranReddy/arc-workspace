@@ -139,5 +139,6 @@ def calendar_file(token: str) -> Response:
     return Response(
         feed(project),
         media_type="text/calendar; charset=utf-8",
-        headers={"Cache-Control": "private, max-age=900"},
+        # The URL itself grants access, so a shared device must not retain it.
+        headers={"Cache-Control": "private, no-store"},
     )

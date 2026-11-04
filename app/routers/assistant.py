@@ -61,6 +61,19 @@ def _member(project_id: UUID, user: dict[str, str]) -> Project:
     return project
 
 
+def _still_member(project_id: UUID, user: dict[str, str]) -> Project:
+    """Recheck identity and membership after work that may outlive access."""
+    fresh = store.get_user(UUID(user["id"]))
+    if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return require_project_member(project_id, fresh)
+
+
+def _checked(project_id: UUID, user: dict[str, str], result):
+    _still_member(project_id, user)
+    return result
+
+
 def _story(project_id: UUID, issue_id: UUID) -> Issue:
     issue = store.get_issue(issue_id)
     if not issue or issue.project_id != project_id:
@@ -73,7 +86,8 @@ def ask_assistant(
     project_id: UUID, payload: AssistantQuestion, user: dict[str, str] = Depends(current_user)
 ) -> AssistantAnswer:
     """Ask anything about the workspace. Answered from what the asker can see."""
-    return ask(_member(project_id, user), user, payload.question, payload.history)
+    result = ask(_member(project_id, user), user, payload.question, payload.history)
+    return _checked(project_id, user, result)
 
 
 @router.post("/projects/{project_id}/assistant/stream")
@@ -94,6 +108,10 @@ def ask_assistant_streaming(
             for event in iterator:
                 if cancelled.is_set():
                     return
+                try:
+                    _still_member(project_id, user)
+                except HTTPException:
+                    return
                 yield f"data: {json.dumps(event)}\n\n"
         finally:
             iterator.close()
@@ -106,7 +124,7 @@ def draft_a_story(
     project_id: UUID, payload: StoryIdea, user: dict[str, str] = Depends(current_user)
 ) -> StoryDraft:
     """A whole story from one line. Nothing is saved: the draft fills the form."""
-    return draft_story(_member(project_id, user), payload.idea)
+    return _checked(project_id, user, draft_story(_member(project_id, user), payload.idea))
 
 
 @router.post("/projects/{project_id}/issues/{issue_id}/split", response_model=StorySplit)
@@ -121,7 +139,7 @@ def split_a_story(
     if story.sprint_id:
         require_open_project_sprint(project_id, story.sprint_id, user)
     ratelimit.ai_budget(user["id"])
-    return split_story(project, story)
+    return _checked(project_id, user, split_story(project, story))
 
 
 @router.post("/projects/{project_id}/sprints/{sprint_id}/retro", response_model=Retrospective)
@@ -131,7 +149,9 @@ def sprint_retrospective(
     """A draft retrospective. Kept only if the team saves it to its memory."""
     project, sprint = require_project_sprint(project_id, sprint_id, user)
     ratelimit.ai_budget(user["id"])
-    return retrospective(project, sprint, project_today(project))
+    return _checked(
+        project_id, user, retrospective(project, sprint, project_today(project))
+    )
 
 
 @router.post(
@@ -144,7 +164,7 @@ def summarise_discussion(
     issue = _story(project_id, issue_id)
     if len(store.get_issue_comments(issue.id)) < 2:
         raise HTTPException(status_code=422, detail="There is not enough said to sum up yet")
-    return summarise_thread(project, issue)
+    return _checked(project_id, user, summarise_thread(project, issue))
 
 
 @router.get("/projects/{project_id}/digest", response_model=Digest)
@@ -152,7 +172,7 @@ def since_you_looked(
     project_id: UUID, since: datetime, user: dict[str, str] = Depends(current_user)
 ) -> Digest:
     """What others did in the project since `since`, which the page remembers."""
-    return digest(_member(project_id, user), user, since)
+    return _checked(project_id, user, digest(_member(project_id, user), user, since))
 
 
 @router.get("/projects/{project_id}/backlog/review", response_model=BacklogReview)
@@ -162,7 +182,7 @@ def review_the_backlog(
     """What in the backlog needs attention: duplication, unclear scope,
     estimates, acceptance, size, dependencies and skill coverage. Computed;
     no model is asked."""
-    return review_backlog(require_project_member(project_id, user))
+    return _checked(project_id, user, review_backlog(require_project_member(project_id, user)))
 
 
 @router.post("/projects/{project_id}/backlog/estimate", response_model=BacklogEstimates)
@@ -171,7 +191,7 @@ def estimate_the_backlog(
 ) -> BacklogEstimates:
     """Proposed points for up to twenty unestimated backlog stories, judged
     against the team's own. Nothing is saved: a person accepts them."""
-    return estimate_backlog(_member(project_id, user))
+    return _checked(project_id, user, estimate_backlog(_member(project_id, user)))
 
 
 @router.post("/projects/{project_id}/stories/from-notes", response_model=StoriesFromNotes)
@@ -180,8 +200,12 @@ def stories_from_meeting_notes(
 ) -> StoriesFromNotes:
     """The work a meeting's notes ask for, as draft stories. Nothing is saved:
     a person ticks the ones to add."""
-    return stories_from_notes(
-        _member(project_id, user), payload.notes, private=payload.context == "private_1on1"
+    return _checked(
+        project_id,
+        user,
+        stories_from_notes(
+            _member(project_id, user), payload.notes, private=payload.context == "private_1on1"
+        ),
     )
 
 
@@ -192,4 +216,4 @@ def write_stakeholder_update(
     """The week, written for people outside the team, to edit and send. Nothing
     is sent from here."""
     project = _member(project_id, user)
-    return stakeholder_update(project, project_today(project))
+    return _checked(project_id, user, stakeholder_update(project, project_today(project)))
