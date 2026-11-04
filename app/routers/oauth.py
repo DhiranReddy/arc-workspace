@@ -29,7 +29,7 @@ from ..auth import (
     hash_password,
 )
 from ..config import settings
-from ..outbound_http import open_without_redirects
+from ..outbound_http import open_without_redirects, read_limited
 from ..store import store
 from .auth import _token_for
 
@@ -56,6 +56,13 @@ PROVIDERS = {
         token="https://github.com/login/oauth/access_token",
         scope="read:user user:email",
     ),
+}
+OUTBOUND_HOSTS = {
+    "accounts.google.com",
+    "api.github.com",
+    "github.com",
+    "oauth2.googleapis.com",
+    "openidconnect.googleapis.com",
 }
 
 
@@ -86,8 +93,8 @@ def _call(url: str, data: dict | None = None, token: str = "") -> dict | list:
         headers["Authorization"] = f"Bearer {token}"
     body = urllib.parse.urlencode(data).encode() if data is not None else None
     request = urllib.request.Request(url, body, headers)
-    with open_without_redirects(request, timeout=10) as reply:
-        return json.loads(reply.read(2_000_000))
+    with open_without_redirects(request, timeout=10, allowed_hosts=OUTBOUND_HOSTS) as reply:
+        return json.loads(read_limited(reply, maximum_bytes=2_000_000))
 
 
 def _who(name: str, access_token: str) -> tuple[str, str]:

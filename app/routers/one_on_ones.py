@@ -8,7 +8,7 @@ a second list here.
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..dependencies import current_user, is_manager_of, require_project_member
 from ..models import OneOnOne, OneOnOneCreate
@@ -22,12 +22,16 @@ RUNNING = timedelta(hours=2)
 
 @router.get("/projects/{project_id}/one-on-ones", response_model=list[OneOnOne])
 def list_one_on_ones(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[OneOnOne]:
     """Upcoming one-to-ones, soonest first: everyone's for a lead, else your own."""
     project = require_project_member(project_id, user)
     since = datetime.now(UTC) - RUNNING
-    return sorted(
+    meetings = sorted(
         (
             meeting
             for meeting in store.get_project_one_on_ones(project_id)
@@ -39,6 +43,8 @@ def list_one_on_ones(
         ),
         key=lambda meeting: meeting.at,
     )
+    response.headers["X-Total-Count"] = str(len(meetings))
+    return meetings[offset : offset + limit] if limit else meetings[offset:]
 
 
 @router.post(

@@ -16,6 +16,7 @@ from urllib.parse import parse_qs
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 
 from ..auth import create_slack_link, decode_slack_link
 from ..config import settings
@@ -68,7 +69,9 @@ def disconnect_slack_command(
 
 @router.post("/integrations/slack/{project_id}/command")
 async def standup_command(project_id: UUID, request: Request) -> dict[str, str]:
-    secret = store.get_integrations(project_id).slack_signing_secret
+    secret = await run_in_threadpool(
+        lambda: store.get_integrations(project_id).slack_signing_secret
+    )
     if not secret:
         raise HTTPException(status_code=404, detail="Slack is not connected to this project")
     body = bytearray()
@@ -93,11 +96,12 @@ async def standup_command(project_id: UUID, request: Request) -> dict[str, str]:
         raise HTTPException(status_code=400, detail="Slack command must be valid UTF-8") from error
     form = {key: values[0] for key, values in parse_qs(decoded).items()}
     slack_user, text = form.get("user_id", ""), form.get("text", "").strip()
-    project = store.get_project(project_id)
+    project = await run_in_threadpool(store.get_project, project_id)
+    members = await run_in_threadpool(store.get_project_members, project)
     member = next(
         (
             m
-            for m in store.get_project_members(project)
+            for m in members
             if slack_user and m.slack_user_id == slack_user
         ),
         None,
@@ -117,7 +121,8 @@ async def standup_command(project_id: UUID, request: Request) -> dict[str, str]:
         for part in chunk.split(";")
         if part.strip(" -•")
     ][:10]
-    store.add_work_entries(
+    await run_in_threadpool(
+        store.add_work_entries,
         [
             WorkEntry(
                 project_id=project_id,

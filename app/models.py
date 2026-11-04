@@ -1642,6 +1642,9 @@ class EstimateProposal(BaseModel):
     issue_id: UUID
     label: str
     story_points: int
+    # The issue revision used to prepare this proposal. Applying it to a newer
+    # revision requires a fresh review rather than silently overwriting edits.
+    expected_version: int = Field(ge=1)
     why: str = ""
 
 

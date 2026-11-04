@@ -59,6 +59,11 @@ def queue_assignments(project, actor_id, sprint, issues_by_member, event_id) -> 
 
 def drain_outbox(now: datetime | None = None) -> list[str]:
     now = now or datetime.now(UTC)
+    # Keep committed intent pending until a delivery channel is configured.
+    # emailer.send_assignment intentionally no-ops without SMTP, which must
+    # not be mistaken for provider acceptance by this durable queue.
+    if not emailer.delivers():
+        return []
     sent = []
     for candidate in store.workspace_records("outbox_deliveries"):
         delivery_id = candidate.id
@@ -108,6 +113,34 @@ def drain_outbox(now: datetime | None = None) -> list[str]:
         if success:
             sent.append(str(row.id))
     return sent
+
+
+def failed_deliveries(limit: int = 200) -> list[OutboxDelivery]:
+    if not 1 <= limit <= 1000:
+        raise ValueError("limit must be between 1 and 1000")
+    failures = [
+        row for row in store.workspace_records("outbox_deliveries") if row.failed_at is not None
+    ]
+    return sorted(failures, key=lambda row: row.failed_at or row.next_attempt, reverse=True)[:limit]
+
+
+def replay_failed(delivery_id: UUID, now: datetime | None = None) -> bool:
+    """Requeue one exhausted mail item after an explicit operator decision."""
+    now = now or datetime.now(UTC)
+
+    def replay():
+        rows = store.workspace_records("outbox_deliveries", id=delivery_id)
+        if not rows or rows[0].failed_at is None:
+            return False
+        row = rows[0]
+        row.attempts = 0
+        row.failed_at = None
+        row.lease_until = None
+        row.next_attempt = now
+        store.save_workspace_record("outbox_deliveries", row)
+        return True
+
+    return store.atomic(replay)
 
 
 def _deliver(row: OutboxDelivery) -> tuple[bool, bool]:

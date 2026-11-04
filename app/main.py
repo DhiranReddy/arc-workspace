@@ -1,4 +1,5 @@
 import asyncio
+import html
 import json
 import logging
 import mimetypes
@@ -7,7 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import live, ratelimit
@@ -55,8 +56,18 @@ async def _every_minute() -> None:
     from .notify import run_due
 
     while True:
+        tick = asyncio.create_task(asyncio.to_thread(run_due, datetime.now(UTC)))
         try:
-            await asyncio.to_thread(run_due, datetime.now(UTC))
+            # Shield the worker from task cancellation. If shutdown lands during
+            # a send, wait for the bounded provider call to finish so the
+            # outbox can record its result before the process exits.
+            await asyncio.shield(tick)
+        except asyncio.CancelledError:
+            try:
+                await asyncio.shield(tick)
+            except Exception:
+                logger.exception("Scheduled messages failed during shutdown")
+            raise
         except Exception:
             # A failed tick must not stop tomorrow's standup.
             logger.exception("Scheduled messages failed this minute")
@@ -66,12 +77,30 @@ async def _every_minute() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # With MongoDB there may be several workers or servers: changes go through it.
+    relay_stop = None
     if isinstance(store, MongoStore) and not hasattr(store, "postgres"):
-        live.relay_through(store.database)
+        relay_stop = live.relay_through(store.database)
     ticker = asyncio.create_task(_every_minute()) if settings.scheduler_enabled else None
-    yield
-    if ticker:
-        ticker.cancel()
+    try:
+        yield
+    finally:
+        if ticker:
+            ticker.cancel()
+            try:
+                await ticker
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.exception("Scheduled-message task failed during shutdown")
+        try:
+            if relay_stop:
+                stopped = await asyncio.to_thread(live.stop_relay, relay_stop)
+                if not stopped:
+                    logger.error("Live database relay did not stop within its shutdown deadline")
+        finally:
+            client = getattr(store, "client", None)
+            if client is not None:
+                await asyncio.to_thread(client.close)
 
 
 # Browsers want a manifest served as one; Python's table does not know the
@@ -101,12 +130,12 @@ class Revalidated(StaticFiles):
 app.mount("/static", Revalidated(directory=FRONTEND), name="static")
 # Pages watching a project hear when it changes, and re-read it.
 app.add_middleware(AnnounceChanges)
-app.add_middleware(AuditContext)
 app.add_middleware(ProductionHosts, settings=settings)
 app.add_middleware(RequestBodyLimits)
-# Starlette places the last registered middleware outermost, so even routing
-# errors and responses produced by the other middleware receive the policy.
+# Starlette places later middleware outside earlier ones. Security policy and
+# request attribution therefore wrap host/body rejections as well as routes.
 app.add_middleware(SecurityHeaders)
+app.add_middleware(AuditContext)
 app.include_router(auth_router)
 app.include_router(oauth_router)
 app.include_router(account_router)
@@ -133,8 +162,8 @@ app.include_router(assistant_router)
 
 
 @app.get("/", include_in_schema=False)
-def frontend():
-    return FileResponse(FRONTEND / "landing.html", headers={"Cache-Control": "no-cache"})
+def frontend(request: Request):
+    return _public_page(request, "landing.html", "/")
 
 
 @app.get("/login", include_in_schema=False)
@@ -144,8 +173,44 @@ def product_entry():
 
 
 @app.get("/download", include_in_schema=False)
-def desktop_download_page():
-    return FileResponse(FRONTEND / "downloads.html", headers={"Cache-Control": "no-cache"})
+def desktop_download_page(request: Request):
+    return _public_page(request, "downloads.html", "/download")
+
+
+def _public_page(request: Request, filename: str, path: str) -> HTMLResponse:
+    """Render public metadata against the configured canonical public origin."""
+    origin = (settings.public_url or str(request.base_url)).rstrip("/")
+    safe_origin = html.escape(origin, quote=True)
+    content = (FRONTEND / filename).read_text(encoding="utf-8")
+    content = content.replace("{{PUBLIC_ORIGIN}}", safe_origin)
+    content = content.replace("{{CANONICAL_URL}}", html.escape(f"{origin}{path}", quote=True))
+    return HTMLResponse(content, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots(request: Request) -> Response:
+    origin = (settings.public_url or str(request.base_url)).rstrip("/")
+    body = (
+        "User-agent: *\n"
+        "Disallow: /\n"
+        "Allow: /$\n"
+        "Allow: /download$\n"
+        "Allow: /static/\n"
+        f"Sitemap: {origin}/sitemap.xml\n"
+    )
+    return Response(body, media_type="text/plain", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap(request: Request) -> Response:
+    origin = html.escape((settings.public_url or str(request.base_url)).rstrip("/"))
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"<url><loc>{origin}/</loc></url><url><loc>{origin}/download</loc></url>"
+        "</urlset>"
+    )
+    return Response(body, media_type="application/xml", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/downloads/macos", include_in_schema=False)

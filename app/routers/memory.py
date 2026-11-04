@@ -66,12 +66,27 @@ def _limit(user: dict[str, str]) -> None:
     ratelimit.ai_budget(user["id"])
 
 
+def _fresh_member(project_id: UUID, user: dict[str, str]) -> tuple[dict[str, str], Project]:
+    fresh = store.get_user(UUID(user["id"]))
+    if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return fresh, require_project_member(project_id, fresh)
+
+
 @router.get("/projects/{project_id}/memories", response_model=list[Memory])
-def list_memories(project_id: UUID, user: dict[str, str] = Depends(current_user)) -> list[Memory]:
+def list_memories(
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
+) -> list[Memory]:
     require_project_member(project_id, user)
-    return sorted(
+    memories = sorted(
         store.get_project_memories(project_id), key=lambda memory: memory.created_at, reverse=True
     )
+    response.headers["X-Total-Count"] = str(len(memories))
+    return memories[offset : offset + limit] if limit else memories[offset:]
 
 
 @router.post("/projects/{project_id}/memories", response_model=list[Memory], status_code=201)
@@ -121,12 +136,14 @@ def ask(
     """
     project = require_project_member(project_id, user)
     _limit(user)
-    return answer(
+    result = answer(
         payload.question,
         store.get_project_memories(project_id),
         store.get_project_members(project),
         payload.history,
     )
+    _fresh_member(project_id, user)
+    return result
 
 
 @router.post("/projects/{project_id}/memories/extract", response_model=list[MemoryCreate])
@@ -136,7 +153,9 @@ def extract_memories(
     """Propose memories from pasted notes. A preview: save the ones you keep."""
     project = require_project_member(project_id, user)
     _limit(user)
-    return extract(payload.text, store.get_project_members(project))
+    result = extract(payload.text, store.get_project_members(project))
+    _fresh_member(project_id, user)
+    return result
 
 
 # -- the work journal ------------------------------------------------------
@@ -257,7 +276,10 @@ def log_work(
 @router.get("/projects/{project_id}/work-entries", response_model=list[WorkEntry])
 def my_work(
     project_id: UUID,
+    response: Response,
     since: date | None = None,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[WorkEntry]:
     """Your own journal since `since` (default: the last 30 days), newest first.
@@ -271,7 +293,9 @@ def my_work(
         since or today - timedelta(days=30),
         today + timedelta(days=1),
     )
-    return sorted(entries, key=lambda entry: (entry.day, entry.created_at), reverse=True)
+    entries = sorted(entries, key=lambda entry: (entry.day, entry.created_at), reverse=True)
+    response.headers["X-Total-Count"] = str(len(entries))
+    return entries[offset : offset + limit] if limit else entries[offset:]
 
 
 @router.delete("/projects/{project_id}/work-entries/{entry_id}", status_code=204)
@@ -302,7 +326,10 @@ def review_work(
     """
     project, member = _person(project_id, member_id, user)
     _limit(user)
-    return _review(project, member, period)
+    result = _review(project, member, period)
+    fresh_user, _ = _fresh_member(project_id, user)
+    _person(project_id, member_id, fresh_user)
+    return result
 
 
 def _person(project_id: UUID, member_id: UUID, user: dict[str, str]) -> tuple[Project, Member]:
@@ -335,14 +362,21 @@ def _review(project: Project, member: Member, period: str) -> WorkReview:
 
 @router.get("/projects/{project_id}/members/{member_id}/goals", response_model=list[Goal])
 def list_goals(
-    project_id: UUID, member_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    member_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[Goal]:
     """Every goal set for this person, soonest period first."""
     _person(project_id, member_id, user)
-    return sorted(
+    goals = sorted(
         store.get_member_goals(project_id, member_id),
         key=lambda goal: (parse_period(goal.period)[0], goal.created_at),
     )
+    response.headers["X-Total-Count"] = str(len(goals))
+    return goals[offset : offset + limit] if limit else goals[offset:]
 
 
 @router.post(
@@ -379,11 +413,16 @@ def drop_goal(
 
 @router.get("/projects/{project_id}/members/{member_id}/reviews", response_model=list[SavedReview])
 def list_saved_reviews(
-    project_id: UUID, member_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    member_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[SavedReview]:
     """Reviews kept for past one-to-ones, newest first."""
     _person(project_id, member_id, user)
-    return [
+    reviews = [
         review_for(saved, user)
         for saved in sorted(
             store.get_saved_reviews(project_id, member_id),
@@ -391,6 +430,8 @@ def list_saved_reviews(
             reverse=True,
         )
     ]
+    response.headers["X-Total-Count"] = str(len(reviews))
+    return reviews[offset : offset + limit] if limit else reviews[offset:]
 
 
 @router.post(
@@ -555,7 +596,7 @@ def review_team(
     visible = {member.id for member in members}
     _limit(user)
     start, end = parse_period(period)
-    return build_team_review(
+    result = build_team_review(
         period,
         members,
         [
@@ -569,3 +610,21 @@ def review_team(
         store.get_project_sprints(project_id),
         project_today(project),
     )
+    fresh_user, fresh_project = _fresh_member(project_id, user)
+    if fresh_project.access_policy == 1:
+        require_project_lead(project_id, fresh_user, "see the team review")
+    elif fresh_project.access_policy == 2:
+        fresh_visible = {
+            member.id
+            for member in store.get_project_members(fresh_project)
+            if is_manager_of(fresh_project, fresh_user, member.id)
+        }
+        if not fresh_visible:
+            raise HTTPException(
+                status_code=403, detail="Only managers can review their assigned reports"
+            )
+        if fresh_visible != visible:
+            raise HTTPException(
+                status_code=403, detail="Report access changed while the review was generated"
+            )
+    return result

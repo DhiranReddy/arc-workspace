@@ -156,7 +156,7 @@ async def project_events(project_id: UUID, user: dict[str, str] = Depends(curren
     return StreamingResponse(
         watch(project_id, UUID(user["id"])),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
 
 

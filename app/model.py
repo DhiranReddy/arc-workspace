@@ -81,6 +81,8 @@ _project: ContextVar[str | None] = ContextVar("model_project", default=None)
 _health_lock = threading.Lock()
 _MAX_HEALTH_PROJECTS = 1000
 _health: OrderedDict[str, dict] = OrderedDict()
+_cache_lock = threading.Lock()
+_cache_generation = 0
 
 
 def allow(allowed: bool, project_id: UUID | str | None = None) -> None:
@@ -123,19 +125,46 @@ def health(project_id: UUID | str) -> dict:
 
 
 def cached(maxsize: int):
-    """lru_cache, kept apart for projects that use the model and those that do
-    not, so a written answer cached for one never reaches the other."""
+    """Cache successful answers by policy and model config, never fallbacks.
+
+    A provider outage must not cache ``None`` (or an empty query expansion)
+    indefinitely: the next request should be able to use a recovered provider.
+    """
 
     def wrap(function):
         @functools.lru_cache(maxsize=maxsize)
-        def keyed(allowed: bool, *args):
+        def keyed(allowed: bool, scope: tuple, generation: int, *args):
+            del scope, generation  # They partition entries; the function uses live config.
             return function(*args)
 
         @functools.wraps(function)
         def call(*args):
-            return keyed(_allowed.get(), *args)
+            global _cache_generation
+            with _cache_lock:
+                generation = _cache_generation
+            scope = (
+                settings.model_provider,
+                settings.anthropic_model,
+                settings.local_model,
+                settings.model_max_input_chars,
+                settings.model_max_output_tokens,
+                configured(),
+            )
+            allowed = _allowed.get()
+            value = keyed(allowed, scope, generation, *args)
+            if allowed and (value is None or isinstance(value, frozenset) and not value):
+                with _cache_lock:
+                    if generation == _cache_generation:
+                        _cache_generation += 1
+            return value
 
-        call.cache_clear = keyed.cache_clear
+        def clear():
+            global _cache_generation
+            keyed.cache_clear()
+            with _cache_lock:
+                _cache_generation += 1
+
+        call.cache_clear = clear
         return call
 
     return wrap

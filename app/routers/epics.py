@@ -3,7 +3,7 @@
 from datetime import timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..dependencies import current_user, project_today, require_project_member
 from ..forecast import build_forecast
@@ -40,11 +40,17 @@ def _project_epic(project_id: UUID, epic_id: UUID, user: dict[str, str]) -> Epic
 
 @router.get("/projects/{project_id}/epics", response_model=list[EpicProgress])
 def list_epics(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(current_user),
 ) -> list[EpicProgress]:
     """Every epic, oldest first, with how far its stories have got, the sprints
     they were in, and when it is likely to be finished."""
-    return epic_progress(require_project_member(project_id, user))
+    epics = epic_progress(require_project_member(project_id, user))
+    response.headers["X-Total-Count"] = str(len(epics))
+    return epics[offset : offset + limit] if limit else epics[offset:]
 
 
 def epic_progress(project: Project) -> list[EpicProgress]:

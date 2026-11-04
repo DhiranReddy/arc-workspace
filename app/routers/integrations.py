@@ -7,6 +7,7 @@ import secrets
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 
 from ..dependencies import (
     current_user,
@@ -150,7 +151,7 @@ async def github_event(
     authentication: the body is checked against the project's secret before
     anything in it is read.
     """
-    secret = store.get_integrations(project_id).github_secret
+    secret = await run_in_threadpool(lambda: store.get_integrations(project_id).github_secret)
     if not secret:
         raise HTTPException(status_code=404, detail="GitHub is not connected to this project")
     body = bytearray()
@@ -172,7 +173,8 @@ async def github_event(
         if payload.get("action") == "opened" and "pull_request" not in opened:
             from .triage import take_in
 
-            take_in(
+            await run_in_threadpool(
+                take_in,
                 project_id,
                 "github",
                 str(opened.get("id") or opened.get("number")),
@@ -194,7 +196,7 @@ async def github_event(
         return
     merged = bool(pull.get("merged"))
 
-    project = store.get_project(project_id)
+    project = await run_in_threadpool(store.get_project, project_id)
     text = " ".join(
         str(part or "")
         for part in (pull.get("title"), pull.get("body"), (pull.get("head") or {}).get("ref"))
@@ -203,22 +205,22 @@ async def github_event(
         int(match) for match in re.findall(rf"\b{re.escape(project.key)}-(\d+)\b", text, re.I)
     }
     login = str((pull.get("user") or {}).get("login", "")).lower()
+    members = await run_in_threadpool(store.get_project_members, project)
     author = next(
         (
             member
-            for member in store.get_project_members(project)
+            for member in members
             if member.github_login and member.github_login.lower() == login
         ),
         None,
     )
-    closed_sprints = {
-        sprint.id for sprint in store.get_project_sprints(project_id) if sprint.closed_at
-    }
+    sprints = await run_in_threadpool(store.get_project_sprints, project_id)
+    closed_sprints = {sprint.id for sprint in sprints if sprint.closed_at}
     # A delayed webhook must not change an archived delivery record. Stories
     # carried into an open sprint (or the backlog) still receive their PRs.
     by_number = {
         issue.number: issue
-        for issue in store.get_project_issues(project)
+        for issue in await run_in_threadpool(store.get_project_issues, project)
         if issue.sprint_id not in closed_sprints
     }
     url = str(pull.get("html_url") or "")
@@ -238,7 +240,8 @@ async def github_event(
             )
             if part
         )
-        take_in(
+        await run_in_threadpool(
+            take_in,
             project_id,
             "github",
             "pull-request:"
@@ -256,20 +259,34 @@ async def github_event(
     if not matched:
         return
     if url.startswith("https://"):
+        incoming_state = (
+            "merged" if merged else "closed" if pull.get("state") == "closed" else "open"
+        )
         link = PullRequestLink(
             url=url,
             number=int(pull.get("number") or 0),
             title=str(pull.get("title") or "")[:200],
-            state="merged" if merged else "closed" if pull.get("state") == "closed" else "open",
+            state=incoming_state,
             author=login,
         )
         for number in matched:
             if issue := by_number.get(number):
+                previous = next((pr for pr in issue.pull_requests if pr.url == url), None)
+                # Webhooks can arrive late or be replayed. A stale opened/edited
+                # event cannot undo a close; an explicit reopened event can.
+                if previous and previous.state == "merged":
+                    link.state = "merged"
+                elif (
+                    previous
+                    and previous.state == "closed"
+                    and payload.get("action") in ("opened", "edited")
+                ):
+                    link.state = "closed"
                 # Its version is left alone: nobody edits this list, so it must
                 # not make someone's open edit of the story look out of date.
                 others = [pr for pr in issue.pull_requests if pr.url != url]
                 issue.pull_requests = [link, *others][:10]
-                store.save_issue(issue)
+                await run_in_threadpool(store.save_issue, issue)
     if not merged:
         return
     for number in matched:
@@ -282,8 +299,9 @@ async def github_event(
         if author and not issue.assignee_id:
             issue.assignee_id = author.id
         issue.version += 1
-        store.save_issue(issue)
-        store.record(
+        await run_in_threadpool(store.save_issue, issue)
+        await run_in_threadpool(
+            store.record,
             project_id,
             None,
             f"{project.key}-{number} {issue.title} was finished by "

@@ -5,6 +5,8 @@ import time
 from contextvars import ContextVar
 from uuid import uuid4
 
+from starlette.responses import JSONResponse
+
 context = ContextVar("arc_audit_context", default=None)
 logger = logging.getLogger("app.requests")
 
@@ -33,11 +35,13 @@ class AuditContext:
         token = context.set({"actor": "", "request": request_id})
         started = time.monotonic()
         status = 500
+        response_started = False
 
         async def respond(message):
-            nonlocal status
+            nonlocal status, response_started
             if message["type"] == "http.response.start":
                 status = message["status"]
+                response_started = True
                 message = {
                     **message,
                     "headers": [
@@ -49,6 +53,20 @@ class AuditContext:
 
         try:
             await self.app(scope, receive, respond)
+        except Exception as error:
+            if response_started:
+                raise
+            # Do not echo exception messages, request bodies or resource IDs.
+            # The request ID and exception type are enough to correlate a safe
+            # client error with an operator's structured logs.
+            logger.error(
+                "Unhandled request failure",
+                extra={"request_id": request_id, "error_type": type(error).__name__},
+            )
+            response = JSONResponse(
+                {"detail": "Internal server error", "outcome": "unknown"}, status_code=500
+            )
+            await response(scope, receive, respond)
         finally:
             # The matched route is a template (/projects/{project_id}), so logs
             # remain useful without recording resource IDs or query strings.
