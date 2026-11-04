@@ -1,12 +1,16 @@
 """Reviewed plans must still match the work and availability being approved."""
 
 import json
+from datetime import date
 from unittest.mock import patch
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.models import Memory, MemoryKind, WorkEntry
+from app.store import store
 from tests.test_sprint_lifecycle import make_issue, make_sprint, workspace
 
 
@@ -89,6 +93,84 @@ def test_model_abstention_is_returned_for_review_without_mutating_ownership():
     assert body["unplanned"][0]["expected_version"] == story["version"]
     current = client.get(f"{base}/issues", headers=headers).json()
     assert next(row for row in current if row["id"] == story["id"])["assignee_id"] is None
+
+
+def test_planner_prompt_contains_only_project_scoped_shared_context():
+    client = TestClient(app)
+    headers, project, sprint, _, _, path, _, _ = setup_plan(client)
+    member_id = UUID(project["owner_id"])
+    other_project = client.post(
+        "/projects", headers=headers, json={"name": "Private project", "key": "PRV"}
+    ).json()
+    store.add_memories(
+        [
+            Memory(
+                project_id=UUID(project["id"]), member_id=member_id, author_id=member_id,
+                summary="Shared skill note: payment services", kind=MemoryKind.FACT,
+            ),
+            Memory(
+                project_id=UUID(project["id"]), member_id=member_id, author_id=None,
+                summary="Private internal event marker", kind=MemoryKind.EVENT,
+            ),
+            Memory(
+                project_id=UUID(other_project["id"]), member_id=member_id,
+                summary="Foreign project secret marker", kind=MemoryKind.FACT,
+            ),
+        ]
+    )
+    store.add_work_entries(
+        [
+            WorkEntry(
+                project_id=UUID(project["id"]), member_id=member_id, day=date.today(),
+                text="Shared recent payment work marker", shared=True,
+            ),
+            WorkEntry(
+                project_id=UUID(project["id"]), member_id=member_id, day=date.today(),
+                text="Private journal secret marker", shared=False,
+            ),
+            WorkEntry(
+                project_id=UUID(other_project["id"]), member_id=member_id, day=date.today(),
+                text="Foreign project journal marker", shared=True,
+            ),
+        ]
+    )
+    captured = {}
+
+    def capture(facts):
+        captured.update(json.loads(facts))
+        return None
+
+    with patch("app.planner._ask", side_effect=capture):
+        response = client.post(f"{path}/plan", headers=headers)
+
+    assert response.status_code == 200
+    person = captured["team"][0]
+    assert person["notes"] == ["Shared skill note: payment services"]
+    assert person["recent_work"] == ["Shared recent payment work marker"]
+    prompt = json.dumps(captured)
+    for private_marker in (
+        "Private internal event marker",
+        "Foreign project secret marker",
+        "Private journal secret marker",
+        "Foreign project journal marker",
+    ):
+        assert private_marker not in prompt
+
+
+def test_planner_does_not_return_a_preview_after_project_access_is_removed():
+    client = TestClient(app)
+    headers, project, _, _, _, path, _, _ = setup_plan(client)
+
+    def revoke_access(_facts):
+        current = store.get_project(UUID(project["id"]))
+        current.member_ids.remove(current.owner_id)
+        store.save_project(current)
+        return None
+
+    with patch("app.planner._ask", side_effect=revoke_access):
+        response = client.post(f"{path}/plan", headers=headers)
+
+    assert response.status_code == 404
 
 
 def test_closing_a_sprint_records_outcomes_for_reviewed_suggestions():

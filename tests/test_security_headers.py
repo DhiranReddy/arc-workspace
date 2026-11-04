@@ -32,6 +32,8 @@ def test_content_policy_blocks_active_third_party_content() -> None:
     assert "script-src 'self'" in policy
     assert "object-src 'none'" in policy
     assert "frame-ancestors 'none'" in policy
+    assert "connect-src 'self'" in policy
+    assert "ws:" not in policy and "wss:" not in policy
     assert "script-src 'self' 'unsafe-inline'" not in policy
 
 

@@ -62,6 +62,38 @@ def test_model_health_records_only_project_scoped_operational_metadata() -> None
     model.allow(True)
 
 
+def test_cached_fallbacks_retry_and_config_changes_select_fresh_entries() -> None:
+    model.allow(True)
+    responses = iter([None, "provider recovered"])
+
+    @model.cached(maxsize=4)
+    def transient_answer():
+        return next(responses)
+
+    assert transient_answer() is None
+    assert transient_answer() == "provider recovered"
+
+    expansions = iter([frozenset(), frozenset({"invoice"})])
+
+    @model.cached(maxsize=4)
+    def query_expansion():
+        return next(expansions)
+
+    assert query_expansion() == frozenset()
+    assert query_expansion() == frozenset({"invoice"})
+
+    @model.cached(maxsize=4)
+    def model_identity():
+        return model.settings.anthropic_model
+
+    with patch.object(model.settings, "anthropic_model", "arc-model-a"):
+        assert model_identity() == "arc-model-a"
+    with patch.object(model.settings, "anthropic_model", "arc-model-b"):
+        assert model_identity() == "arc-model-b"
+
+    model.allow(True)
+
+
 def test_rules_only_blocks_the_streaming_provider_at_the_model_boundary() -> None:
     model.allow(False, uuid4())
     with patch.object(model, '_stream_anthropic', return_value=iter(['private'])) as streamed:

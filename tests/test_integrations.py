@@ -86,8 +86,14 @@ def test_a_merged_pull_request_finishes_the_story_it_names() -> None:
         secret["secret"],
         merged_pull(branch=f"feature/{project['key']}-1-refunds"),
     )
+    replayed = signed(
+        client,
+        project["id"],
+        secret["secret"],
+        merged_pull(branch=f"feature/{project['key']}-1-refunds"),
+    )
 
-    assert sent.status_code == 204
+    assert (sent.status_code, replayed.status_code) == (204, 204)
     stories = client.get(f"{base}/issues", headers=ada).json()
     [issue] = [story_json for story_json in stories if story_json["id"] == story["id"]]
     assert issue["status"] == "done" and issue["number"] == 1
@@ -98,6 +104,73 @@ def test_a_merged_pull_request_finishes_the_story_it_names() -> None:
         .json()[0]["message"]
         .startswith(f"{project['key']}-1 Refund webhooks was finished by @gracehopper")
     )
+    activities = client.get(f"{base}/activity", headers=ada).json()
+    assert (
+        sum(
+            f"{project['key']}-1 Refund webhooks was finished" in row["message"]
+            for row in activities
+        )
+        == 1
+    )
+
+
+def test_stale_open_event_does_not_regress_a_closed_pull_request() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    sprint = make_sprint(client, ada, project, "Sprint 5", "2026-09-14", "2026-09-25")
+    story = make_issue(client, ada, project, sprint, "Refund webhooks", 5)
+    secret = client.post(f"{base}/integrations/github", headers=ada).json()["secret"]
+
+    def deliver(action, state, merged=False):
+        payload = merged_pull(title=f"{project['key']}-1: refunds")
+        payload["action"] = action
+        payload["pull_request"].update(
+            {
+                "html_url": "https://github.com/acme/app/pull/7",
+                "number": 7,
+                "merged": merged,
+                "state": state,
+            }
+        )
+        return signed(client, project["id"], secret, payload)
+
+    assert deliver("closed", "closed").status_code == 204
+    assert deliver("opened", "open").status_code == 204
+    [updated] = [
+        row
+        for row in client.get(f"{base}/issues", headers=ada).json()
+        if row["id"] == story["id"]
+    ]
+    assert updated["pull_requests"][0]["state"] == "closed"
+
+    assert deliver("reopened", "open").status_code == 204
+    [reopened] = [
+        row
+        for row in client.get(f"{base}/issues", headers=ada).json()
+        if row["id"] == story["id"]
+    ]
+    assert reopened["pull_requests"][0]["state"] == "open"
+
+
+def test_github_secret_rotation_rejects_the_previous_secret() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    base = f"/projects/{project['id']}"
+    previous = client.post(f"{base}/integrations/github", headers=ada).json()["secret"]
+    current = client.post(f"{base}/integrations/github", headers=ada).json()["secret"]
+    assert previous != current
+    assert signed(client, project["id"], previous, {}, event="push").status_code == 401
+    assert signed(client, project["id"], current, {}, event="push").status_code == 204
+
+
+def test_missing_pull_request_payload_is_ignored_after_signature_check() -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    secret = client.post(f"/projects/{project['id']}/integrations/github", headers=ada).json()[
+        "secret"
+    ]
+    assert signed(client, project["id"], secret, {}, event="pull_request").status_code == 204
 
 
 def test_an_event_without_a_matching_signature_changes_nothing() -> None:

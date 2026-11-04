@@ -4,7 +4,7 @@ import json
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -14,6 +14,7 @@ from app import model
 from app import review as engine
 from app.main import app
 from app.models import Goal, Holiday, Issue, Member, WorkEntry, WorkLog, WorkStatus
+from app.store import store
 from tests.test_sprint_lifecycle import PASSWORD, workspace
 
 PROJECT = uuid4()
@@ -313,6 +314,93 @@ def test_only_the_lead_can_open_the_team_review() -> None:
 
     assert client.get(path, headers=ada).status_code == 200
     assert client.get(path, headers=grace).status_code == 403
+
+
+def test_manager_team_review_prompt_contains_only_assigned_reports() -> None:
+    client = TestClient(app)
+    project, ada, grace, grace_id = team(client)
+    owner_id = project['owner_id']
+    current = store.get_project(UUID(project['id']))
+    current.access_policy = 2
+    current.manager_ids = [UUID(owner_id)]
+    current.reporting_lines = {grace_id: UUID(owner_id)}
+    store.save_project(current)
+    today = datetime.now(UTC).date().isoformat()
+    client.post(
+        f"/projects/{project['id']}/work-entries",
+        headers=grace,
+        json=[{'day': today, 'text': 'REPORT_WORK_SENTINEL'}],
+    )
+    client.post(
+        f"/projects/{project['id']}/work-entries",
+        headers=ada,
+        json=[{'day': today, 'text': 'UNASSIGNED_MANAGER_PRIVATE_SENTINEL'}],
+    )
+    captured = {}
+
+    def inspect_prompt(_system, facts_json):
+        captured['facts'] = json.loads(facts_json)
+        return json.dumps({'summary': 'Summary', 'delivery': 'Delivery',
+                           'collaboration': 'Collaboration', 'highlights': []})
+
+    with patch('app.review._review_text', side_effect=inspect_prompt):
+        response = client.get(
+            f"/projects/{project['id']}/review?period={datetime.now(UTC).year}",
+            headers=ada,
+        )
+
+    assert response.status_code == 200
+    prompt = json.dumps(captured['facts'])
+    assert 'REPORT_WORK_SENTINEL' in prompt
+    assert 'UNASSIGNED_MANAGER_PRIVATE_SENTINEL' not in prompt
+    assert [person['name'] for person in captured['facts']['people']] == ['Grace']
+
+
+def test_manager_team_review_is_withheld_if_one_report_is_revoked_mid_generation() -> None:
+    client = TestClient(app)
+    project, ada, grace, grace_id = team(client)
+    owner_id = UUID(project['owner_id'])
+    invitation = client.post(
+        f"/projects/{project['id']}/invitations",
+        headers=ada,
+        json={'email': 'bob@example.com'},
+    ).json()
+    signup = client.post(
+        '/auth/signup',
+        json={'name': 'Bob', 'email': 'bob@example.com', 'password': PASSWORD},
+    ).json()
+    bob = {'Authorization': f"Bearer {signup['access_token']}"}
+    client.post(f"/invitations/{invitation['id']}/accept", headers=bob)
+    current = store.get_project(UUID(project['id']))
+    current.access_policy = 2
+    current.manager_ids = [owner_id]
+    current.reporting_lines = {grace_id: owner_id, signup['user']['id']: owner_id}
+    store.save_project(current)
+    today = datetime.now(UTC).date().isoformat()
+    for headers, text in ((grace, 'Grace report'), (bob, 'Bob report')):
+        client.post(
+            f"/projects/{project['id']}/work-entries",
+            headers=headers,
+            json=[{'day': today, 'text': text}],
+        )
+
+    build = engine.build_team_review
+
+    def revoke_one_report(*args):
+        result = build(*args)
+        latest = store.get_project(UUID(project['id']))
+        latest.reporting_lines.pop(grace_id)
+        store.save_project(latest)
+        return result
+
+    with patch('app.routers.memory.build_team_review', side_effect=revoke_one_report):
+        response = client.get(
+            f"/projects/{project['id']}/review?period={datetime.now(UTC).year}",
+            headers=ada,
+        )
+
+    assert response.status_code == 403
+    assert response.json()['detail'] == 'Report access changed while the review was generated'
 
 
 # -- the standup -----------------------------------------------------------

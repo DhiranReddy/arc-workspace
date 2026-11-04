@@ -80,7 +80,9 @@ def test_signing_out_everywhere_invalidates_every_token_already_issued() -> None
             json={'email': 'grace@example.com', 'password': 'correct horse battery staple'},
         ).json()['access_token']}"""
     }
-    assert client.get('/auth/me', headers=laptop).status_code == 200
+    profile = client.get('/auth/me', headers=laptop)
+    assert profile.status_code == 200
+    assert profile.headers['cache-control'] == 'no-store'
     assert client.get('/auth/me', headers=phone).status_code == 200
 
     assert client.post('/auth/logout?everywhere=true', headers=laptop).status_code == 204

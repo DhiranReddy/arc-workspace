@@ -7,9 +7,11 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import observability
+from app.audit_context import AuditContext
 from app.config import settings
 from app.main import app
 from app.store import MongoStore
@@ -90,6 +92,77 @@ def test_json_logs_are_one_object_a_line() -> None:
     assert line["version"] == "dev"
 
 
+def test_json_and_plain_exception_logs_keep_location_but_hide_exception_text() -> None:
+    try:
+        raise ValueError("private journal text and smtp-password-sentinel")
+    except ValueError:
+        exc_info = sys.exc_info()
+    record = logging.LogRecord("app.x", logging.ERROR, __file__, 1, "Delivery failed", (), None)
+    record.exc_info = exc_info
+
+    structured = json.loads(observability.JsonLines().format(record))
+    plain = observability.SafeFormatter("%(levelname)s %(message)s").format(record)
+
+    assert structured["error"]["type"] == "ValueError"
+    assert structured["error"]["frames"][-1]["function"] == (
+        "test_json_and_plain_exception_logs_keep_location_but_hide_exception_text"
+    )
+    assert "private journal text" not in json.dumps(structured) + plain
+    assert "smtp-password-sentinel" not in json.dumps(structured) + plain
+
+
+def test_sentry_scrubber_removes_exception_messages_breadcrumbs_and_url_secrets():
+    event = {
+        "message": "private story sentinel",
+        "logentry": {"message": "smtp password sentinel"},
+        "breadcrumbs": {"values": [{"message": "journal sentinel"}]},
+        "extra": {"token": "provider-token-sentinel"},
+        "user": {"email": "person@example.test"},
+        "contexts": {"custom": {"private": "context sentinel"}},
+        "tags": {"other": "secret-tag", "request_id": "request-123"},
+        "transaction": "/calendar/abcdefghijklmnopqrstuvwxyz123456.ics?token=query-sentinel",
+        "request": {
+            "url": (
+                "https://url-user:url-password@example.test/calendar/"
+                "abcdefghijklmnopqrstuvwxyz123456.ics?token=query-sentinel"
+            ),
+            "data": "private-body-sentinel",
+            "headers": {"Authorization": "Bearer header-sentinel"},
+            "query_string": "token=query-sentinel",
+        },
+        "exception": {
+            "values": [
+                {
+                    "type": "RuntimeError",
+                    "value": "exception-message-sentinel",
+                    "stacktrace": {
+                        "frames": [
+                            {"vars": {"secret": "local-sentinel"}, "context_line": "private"}
+                        ]
+                    },
+                }
+            ]
+        },
+    }
+    with patch("app.observability.request_id", return_value="request-123"):
+        cleaned = observability._scrub_error_event(event, {})
+
+    serialized = json.dumps(cleaned)
+    for secret in (
+        "private story sentinel", "smtp password sentinel", "journal sentinel",
+        "provider-token-sentinel", "person@example.test", "context sentinel",
+        "query-sentinel", "url-user", "url-password", "private-body-sentinel",
+        "header-sentinel", "exception-message-sentinel", "local-sentinel", "secret-tag",
+    ):
+        assert secret not in serialized
+    assert cleaned["tags"] == {"request_id": "request-123"}
+    assert cleaned["exception"]["values"][0]["type"] == "RuntimeError"
+    assert cleaned["exception"]["values"][0]["value"] == "Unhandled exception"
+    assert cleaned["request"]["url"] == (
+        "https://example.test/calendar/:redacted.ics"
+    )
+
+
 def test_requests_are_correlated_without_logging_ids_or_query_strings(caplog) -> None:
     client = TestClient(app)
     with caplog.at_level(logging.INFO, logger="app.requests"):
@@ -104,6 +177,42 @@ def test_requests_are_correlated_without_logging_ids_or_query_strings(caplog) ->
     line = json.loads(observability.JsonLines().format(record))
     assert line["request_id"] == response.headers["x-request-id"]
     assert line["http_route"] == "/health"
+
+
+def test_unhandled_errors_are_sanitized_and_keep_the_request_id(caplog) -> None:
+    service = FastAPI()
+    service.add_middleware(AuditContext)
+
+    @service.get("/failure")
+    def failure():
+        raise RuntimeError("private story content and secret token")
+
+    client = TestClient(service, raise_server_exceptions=False)
+    with caplog.at_level(logging.ERROR, logger="app.requests"):
+        response = client.get("/failure")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error", "outcome": "unknown"}
+    assert response.headers["x-request-id"]
+    record = next(record for record in caplog.records if record.name == "app.requests")
+    assert record.request_id == response.headers["x-request-id"]
+    assert record.error_type == "RuntimeError"
+    assert "private story content" not in response.text + caplog.text
+    assert "secret token" not in response.text + caplog.text
+
+
+def test_host_rejections_are_also_correlated() -> None:
+    client = TestClient(app)
+    with patch.multiple(
+        settings,
+        environment="production",
+        public_url="https://arc.example.com",
+        trusted_hosts="",
+    ):
+        response = client.get("/health", headers={"host": "attacker.example"})
+
+    assert response.status_code == 400
+    assert response.headers["x-request-id"]
 
 
 def test_errors_go_to_sentry_only_when_asked_and_without_personal_data() -> None:
@@ -158,6 +267,33 @@ def test_public_landing_and_product_login_are_separate_entry_points() -> None:
     assert 'href="/download"' in landing.text
     assert "/static/product.js" not in landing.text
     assert "/static/product.js" in login.text
+
+
+def test_public_page_metadata_uses_configured_origin_and_private_shell_is_noindex(monkeypatch):
+    client = TestClient(app)
+    monkeypatch.setattr(settings, "public_url", "https://arc.example.test")
+
+    landing = client.get("/")
+    downloads = client.get("/download")
+    product = client.get("/app")
+    robots = client.get("/robots.txt")
+    sitemap = client.get("/sitemap.xml")
+
+    assert '<link rel="canonical" href="https://arc.example.test/"' in landing.text
+    assert '<meta property="og:url" content="https://arc.example.test/"' in landing.text
+    assert (
+        '<meta property="og:image" '
+        'content="https://arc.example.test/static/icons/icon-512.png"'
+    ) in landing.text
+    assert '<link rel="canonical" href="https://arc.example.test/download"' in downloads.text
+    assert 'name="robots" content="noindex, nofollow, noarchive"' in product.text
+    assert "Disallow: /projects/" in robots.text
+    assert "Disallow: /docs" in robots.text
+    assert "Disallow: /\n" not in robots.text
+    assert "Sitemap: https://arc.example.test/sitemap.xml" in robots.text
+    assert "https://arc.example.test/" in sitemap.text
+    assert "https://arc.example.test/download" in sitemap.text
+    assert "https://arc.example.test/login" not in sitemap.text
 
 
 def test_desktop_download_page_and_platform_redirects(monkeypatch) -> None:

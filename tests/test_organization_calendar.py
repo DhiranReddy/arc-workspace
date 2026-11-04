@@ -314,8 +314,10 @@ def test_reschedule_rollback_and_conflicts(organization, monkeypatch):
         return original(collection, record)
 
     monkeypatch.setattr(store, "save_workspace_record", fail)
-    with pytest.raises(RuntimeError):
-        client.post(path, json=payload, headers=headers["admin"])
+    failed = client.post(path, json=payload, headers=headers["admin"])
+    assert failed.status_code == 500
+    assert failed.json() == {"detail": "Internal server error", "outcome": "unknown"}
+    assert failed.headers.get("x-request-id")
     assert store.get_organization_event(UUID(event["id"])).model_dump(mode="json") == event
     assert store.workspace_records("organization_operations") == []
     monkeypatch.setattr(store, "save_workspace_record", original)

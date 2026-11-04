@@ -207,8 +207,10 @@ def test_week_time_idempotency_cas_and_transaction_rollback(organization, monkey
         return original(collection, record)
 
     monkeypatch.setattr(store, "save_workspace_record", fail)
-    with pytest.raises(RuntimeError):
-        client.put(path, json=command(1, entries=[]), headers=headers["member"])
+    failed = client.put(path, json=command(1, entries=[]), headers=headers["member"])
+    assert failed.status_code == 500
+    assert failed.json() == {"detail": "Internal server error", "outcome": "unknown"}
+    assert failed.headers.get("x-request-id")
     assert store.workspace_records("time_sheets")[0].version == 1
 
 

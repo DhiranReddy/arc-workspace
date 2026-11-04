@@ -4,8 +4,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-import pytest
-
 from app import ratelimit
 from app.company import employee, leave_balance
 from app.company_models import CompanyInvitation, Policy
@@ -193,8 +191,10 @@ def test_policy_cas_receipt_retry_and_rollback(organization, monkeypatch):
         return save(collection, row)
 
     monkeypatch.setattr(store, "save_workspace_record", fail)
-    with pytest.raises(RuntimeError):
-        client.put(path, headers=headers["admin"], json=command(1, annual_leave_days="15"))
+    failed = client.put(path, headers=headers["admin"], json=command(1, annual_leave_days="15"))
+    assert failed.status_code == 500
+    assert failed.json() == {"detail": "Internal server error", "outcome": "unknown"}
+    assert failed.headers.get("x-request-id")
     assert store.workspace_records("company_policies")[0].annual_leave_days == Decimal("12")
 
 
@@ -626,8 +626,10 @@ def test_offboarding_is_transactional_preserves_history_and_revokes_sessions(
         return original(collection, row)
 
     monkeypatch.setattr(store, "save_workspace_record", fail)
-    with pytest.raises(RuntimeError):
-        client.post(path, headers=headers["admin"], json=payload)
+    failed = client.post(path, headers=headers["admin"], json=payload)
+    assert failed.status_code == 500
+    assert failed.json() == {"detail": "Internal server error", "outcome": "unknown"}
+    assert failed.headers.get("x-request-id")
     assert ids["member"] in store.get_organization(org.id).member_ids
     assert store.get_user(ids["member"]).get("token_version", "1") == "1"
     monkeypatch.setattr(store, "save_workspace_record", original)

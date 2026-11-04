@@ -24,6 +24,7 @@ def test_the_feed_carries_sprints_leave_and_the_standup() -> None:
     ics = client.get(urlparse(url).path)  # no sign-in: a calendar app has none
 
     assert ics.headers['content-type'].startswith('text/calendar')
+    assert ics.headers['cache-control'] == 'private, no-store'
     text = ics.text
     assert 'SUMMARY:Sprint 5' in text
     assert 'DTSTART;VALUE=DATE:20260914' in text and 'DTEND;VALUE=DATE:20260926' in text

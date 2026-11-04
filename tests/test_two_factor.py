@@ -24,11 +24,16 @@ def turned_on(client):
     headers = {'Authorization': f"Bearer {ada['access_token']}"}
     setup = client.post('/auth/2fa/setup', headers=headers).json()
     assert setup['link'].startswith('otpauth://totp/Arc%3Aada%40example.com?')
-    wrong = client.post('/auth/2fa/enable', headers=headers, json={'code': '000000'})
+    wrong = client.post('/auth/2fa/enable', headers=headers,
+                        json={'code': '000000', 'password': PASSWORD})
     assert wrong.status_code == 400
+    wrong_password = client.post('/auth/2fa/enable', headers=headers,
+                                 json={'code': code(setup['secret']), 'password': 'wrong password'})
+    assert wrong_password.status_code == 401
     # A step earlier than now, so the next code is new and not a replay.
     enabled = client.post('/auth/2fa/enable', headers=headers,
-                          json={'code': code(setup['secret'], time.time() - 30)})
+                          json={'code': code(setup['secret'], time.time() - 30),
+                                'password': PASSWORD})
     return headers, setup['secret'], enabled.json()['recovery_codes']
 
 
@@ -76,6 +81,46 @@ def test_a_recovery_code_works_once_and_turning_off_needs_both() -> None:
     assert no_code.status_code == 401
     assert off.json()['two_factor'] is False
     assert 'access_token' in plain.json()
+
+
+def test_changing_two_factor_ends_every_other_signed_in_device() -> None:
+    client = TestClient(app)
+    signup = client.post('/auth/signup', json={
+        'name': 'Ada', 'email': 'ada@example.com', 'password': PASSWORD,
+    }).json()
+    current = {'Authorization': f"Bearer {signup['access_token']}"}
+    other_token = client.post('/auth/login', json={
+        'email': 'ada@example.com', 'password': PASSWORD,
+    }).json()['access_token']
+    other = {'Authorization': f'Bearer {other_token}'}
+
+    setup = client.post('/auth/2fa/setup', headers=current).json()
+    enabled = client.post(
+        '/auth/2fa/enable',
+        headers=current,
+        json={'code': code(setup['secret'], time.time() - 30), 'password': PASSWORD},
+    )
+
+    assert enabled.status_code == 200
+    assert client.get('/auth/me', headers=current).status_code == 200
+    assert client.get('/auth/me', headers=other).status_code == 401
+
+    signed_in = client.post('/auth/login', json={
+        'email': 'ada@example.com', 'password': PASSWORD,
+    }).json()
+    challenge = signed_in['challenge']
+    fresh = client.post('/auth/2fa/verify', json={
+        'challenge': challenge, 'code': code(setup['secret']),
+    }).json()
+    fresh_headers = {'Authorization': f"Bearer {fresh['access_token']}"}
+    recovery = enabled.json()['recovery_codes'][0]
+    disabled = client.post('/auth/2fa/disable', headers=fresh_headers, json={
+        'password': PASSWORD, 'code': recovery,
+    })
+
+    assert disabled.status_code == 200
+    assert client.get('/auth/me', headers=fresh_headers).status_code == 200
+    assert client.get('/auth/me', headers=current).status_code == 401
 
 
 def test_a_reset_link_and_a_provider_still_ask_for_the_code() -> None:

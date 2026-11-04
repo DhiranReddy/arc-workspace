@@ -70,9 +70,12 @@ def test_estimates_are_checked_against_the_backlog_and_the_scale() -> None:
     with patch("app.model.available", return_value=False):
         offline = client.post(f"{base}/backlog/estimate", headers=ada).json()
 
-    assert [(e["issue_id"], e["story_points"], e["why"]) for e in result["estimates"]] == [
-        (first["id"], 3, "Like Search, smaller."),
-        (second["id"], 2, ""),  # a guessed pronoun is not repeated
+    assert [
+        (e["issue_id"], e["story_points"], e["expected_version"], e["why"])
+        for e in result["estimates"]
+    ] == [
+        (first["id"], 3, first["version"], "Like Search, smaller."),
+        (second["id"], 2, second["version"], ""),  # a guessed pronoun is not repeated
     ]
     assert offline["estimates"] == [] and "needs a model" in offline["note"]
 

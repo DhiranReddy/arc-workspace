@@ -32,6 +32,7 @@ def heard(client, headers, base, meanwhile, seconds=1.5) -> list[str]:
         worker.start()
         with client.stream('GET', f'{base}/events', headers=headers) as stream:
             assert stream.headers['content-type'].startswith('text/event-stream')
+            assert stream.headers['cache-control'] == 'no-store'
             events = [line for line in stream.iter_lines() if line.startswith('data:')]
         worker.join()
     return events
@@ -117,6 +118,60 @@ def test_live_streams_are_limited_per_person_and_bursts_are_coalesced() -> None:
     asyncio.run(burst())
 
 
+def test_live_streams_are_also_bounded_per_project_and_server() -> None:
+    first_project, second_project = uuid4(), uuid4()
+    async def bounded():
+        with patch.object(live, 'MAX_STREAMS_PER_USER_PROJECT', 4), \
+             patch.object(live, 'MAX_STREAMS_PER_PROJECT', 2), \
+             patch.object(live, 'MAX_STREAMS_TOTAL', 2):
+            first = live.watch(first_project, uuid4())
+            second = live.watch(first_project, uuid4())
+            try:
+                assert await anext(first) == ': watching\n\n'
+                assert await anext(second) == ': watching\n\n'
+                with pytest.raises(Exception) as project_limit:
+                    live.watch(first_project, uuid4())
+                assert project_limit.value.status_code == 429
+                with pytest.raises(Exception) as server_limit:
+                    live.watch(second_project, uuid4())
+                assert server_limit.value.status_code == 429
+            finally:
+                await first.aclose()
+                await second.aclose()
+
+    asyncio.run(bounded())
+
+
+def test_stream_cleanup_is_safe_after_closed_loop_cleanup_removed_its_watchers():
+    project_id, person_id = uuid4(), uuid4()
+    async def cleanup():
+        stream = live.watch(project_id, person_id)
+        assert await anext(stream) == ': watching\n\n'
+        # Relay recovery can clear stale in-memory watcher state while a
+        # response is closing; its finally block must remain idempotent.
+        live._watchers.pop(project_id, None)
+        live._watcher_counts.pop((project_id, person_id), None)
+        await stream.aclose()
+
+    asyncio.run(cleanup())
+
+
+def test_delivery_ignores_a_closed_event_loop() -> None:
+    project_id = uuid4()
+    person_id = uuid4()
+    closed = asyncio.new_event_loop()
+    closed.close()
+    live._loop = closed
+    live._watchers[project_id] = {asyncio.Queue(maxsize=1)}
+    live._watcher_counts[(project_id, person_id)] = 2
+
+    live._deliver(project_id)
+
+    assert project_id not in live._watchers
+    assert (project_id, person_id) not in live._watcher_counts
+    live._loop = None
+
+
 def test_a_change_made_in_one_process_reaches_pages_watching_another() -> None:
     """Two workers, one MongoDB: what one announces, the other's pages hear.
 
@@ -157,7 +212,6 @@ def test_a_change_made_in_one_process_reaches_pages_watching_another() -> None:
                 return heard
 
             assert asyncio.run(watch()) == ['data: changed\n\n']
-            stop.set()
-            time.sleep(1.2)  # its last wait on the server runs out
+            assert live.stop_relay(stop)
     finally:
         MongoClient('mongodb://localhost:27017').drop_database(database)
