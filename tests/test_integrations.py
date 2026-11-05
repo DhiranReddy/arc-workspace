@@ -3,10 +3,12 @@
 import hashlib
 import hmac
 import json
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.store import store
 from tests.test_review import team
 from tests.test_sprint_lifecycle import make_issue, make_sprint
 
@@ -32,6 +34,33 @@ def test_members_can_read_connection_status_but_never_secrets_or_change_connecti
     }
     assert "private-secret" not in status.text
     assert client.delete(f"{base}/slack", headers=grace).status_code == 403
+
+
+def test_connecting_integration_rechecks_token_before_persisting_secret(monkeypatch) -> None:
+    client = TestClient(app)
+    project, ada, _, _ = team(client)
+    actor = UUID(project["owner_id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(actor)
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.put(
+        f"/projects/{project['id']}/integrations/slack",
+        headers=ada,
+        json={"webhook_url": "https://hooks.slack.com/services/T/B/private"},
+    )
+
+    assert response.status_code == 401
+    assert store.get_integrations(UUID(project["id"])).slack_webhook_url is None
 
 
 JIRA = """Summary,Description,Issue Type,Story Points,Status,Assignee,Labels

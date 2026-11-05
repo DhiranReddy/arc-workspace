@@ -1,9 +1,28 @@
 """Epics and labels: grouping stories, and what a story may be grouped under."""
 
+from uuid import UUID
+
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.store import store
 from tests.test_review import team
+
+
+def revoke_member_on_next_write(monkeypatch, project_id, member_id):
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            project = store.get_project(project_id)
+            project.member_ids.remove(member_id)
+            store.save_project(project)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, 'atomic', revoke_then_run)
 
 
 def test_an_epic_shows_how_far_its_stories_have_got_and_outlives_nothing() -> None:
@@ -127,3 +146,52 @@ def test_an_epic_is_forecast_from_where_its_last_story_sits_in_the_queue() -> No
     assert shown['Search']['finish_if_typical'] == (today + timedelta(days=32)).isoformat()
     assert 'after 15 points' in shown['Payments']['forecast_note']
     assert [s['name'] for s in shown['Payments']['sprints']] == []  # all in the backlog
+
+
+def test_epic_creation_rechecks_live_membership_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    project_id = UUID(project['id'])
+    revoke_member_on_next_write(monkeypatch, project_id, UUID(project['owner_id']))
+
+    response = client.post(f"/projects/{project_id}/epics", headers=ada, json={'name': 'Nope'})
+
+    assert response.status_code == 404
+    assert store.get_project_epics(project_id) == []
+
+
+def test_epic_update_rechecks_live_membership_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    project_id = UUID(project['id'])
+    epic = client.post(
+        f"/projects/{project_id}/epics", headers=ada, json={'name': 'Original'}
+    ).json()
+    revoke_member_on_next_write(monkeypatch, project_id, UUID(project['owner_id']))
+
+    response = client.patch(
+        f"/projects/{project_id}/epics/{epic['id']}", headers=ada, json={'name': 'Changed'}
+    )
+
+    assert response.status_code == 404
+    assert store.get_epic(UUID(epic['id'])).name == 'Original'
+
+
+def test_epic_delete_rechecks_live_membership_before_unlinking_stories(monkeypatch):
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    project_id = UUID(project['id'])
+    epic = client.post(
+        f"/projects/{project_id}/epics", headers=ada, json={'name': 'Original'}
+    ).json()
+    story = client.post(
+        f"/projects/{project_id}/issues", headers=ada,
+        json={'title': 'Linked story', 'epic_id': epic['id']},
+    ).json()
+    revoke_member_on_next_write(monkeypatch, project_id, UUID(project['owner_id']))
+
+    response = client.delete(f"/projects/{project_id}/epics/{epic['id']}", headers=ada)
+
+    assert response.status_code == 404
+    assert store.get_epic(UUID(epic['id'])) is not None
+    assert store.get_issue(UUID(story['id'])).epic_id == UUID(epic['id'])

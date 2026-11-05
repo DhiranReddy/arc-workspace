@@ -1,8 +1,9 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.store import store
 from tests.test_backlog import workspace
 
 
@@ -72,3 +73,62 @@ def test_journal_batch_exact_retry_returns_original_entries():
     assert first.json() == repeated.json()
     assert changed.status_code == 409
     assert len(client.get(path, headers=headers).json()) == 1
+
+
+def test_journal_draft_write_rechecks_membership_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    headers, project, owner_id = workspace(client)
+    project_id = UUID(project["id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(UUID(owner_id))
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.put(
+        f"/projects/{project_id}/work-entry-draft", headers=headers, json=note()
+    )
+
+    assert response.status_code == 404
+    assert (
+        client.get(f"/projects/{project_id}/work-entry-draft", headers=headers).status_code
+        == 404
+    )
+
+
+def test_journal_entry_delete_rechecks_membership_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    headers, project, owner_id = workspace(client)
+    project_id = UUID(project["id"])
+    response = client.post(
+        f"/projects/{project_id}/work-entries",
+        headers=headers,
+        json=[{"day": "2026-10-25", "text": "Keep if access is revoked"}],
+    )
+    entry = response.json()[0]
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(UUID(owner_id))
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    deleted = client.delete(
+        f"/projects/{project_id}/work-entries/{entry['id']}", headers=headers
+    )
+
+    assert deleted.status_code == 404
+    assert store.get_work_entry(UUID(entry["id"])) is not None

@@ -153,6 +153,31 @@ def test_action_inbox_supports_bounded_pages_and_preserves_unread_total(workspac
     assert len(page.json()["items"]) == 1
 
 
+def test_focus_write_rechecks_token_revocation_inside_atomic_write(workspace, monkeypatch):
+    client, manager, _, _, _, _, headers, _ = workspace
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(manager)
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        "/auth/me/focus",
+        headers=headers[manager],
+        json={"starts_at": "2026-11-10T10:00:00Z", "ends_at": "2026-11-10T11:00:00Z"},
+    )
+
+    assert response.status_code == 401
+    assert store.workspace_records("focus_blocks", user_id=manager) == []
+
+
 def test_capacity_union_leave_focus_and_plan_revision(workspace):
     _, manager, employee, _, org, project, _, _ = workspace
     current = sprint(project)

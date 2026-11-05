@@ -1,6 +1,7 @@
 """A person's own data: exporting it, and erasing it."""
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
@@ -114,3 +115,30 @@ def test_destructive_password_guesses_share_one_account_level_limit() -> None:
     assert blocked.headers['Retry-After'].isdigit()
     # A remembered correct password is not locked out by guesses from a stolen session.
     assert erase(client, ada, PASSWORD).status_code == 409
+
+
+def test_account_deletion_rechecks_live_token_before_erasing_data() -> None:
+    client = TestClient(app)
+    project, ada, _, _ = team(client)
+    actor = UUID(project["owner_id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(actor)
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    store.atomic = revoke_then_run
+    try:
+        response = erase(client, ada)
+    finally:
+        store.atomic = original_atomic
+
+    assert response.status_code == 401
+    assert store.get_user(actor) is not None
+    assert store.get_project(UUID(project["id"])) is not None

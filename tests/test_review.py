@@ -546,3 +546,34 @@ def test_a_lead_does_not_write_the_leads_comment_on_their_own_review() -> None:
 
     response = client.patch(reviews, headers=ada, json={'lead_comment': 'Great job, me'})
     assert response.status_code == 403
+
+
+def test_publishing_review_rechecks_live_manager_identity_inside_transaction(monkeypatch):
+    client = TestClient(app)
+    project, ada, grace, grace_id = team(client)
+    year = datetime.now(UTC).year
+    reviews = f"/projects/{project['id']}/members/{grace_id}/reviews/{year}"
+    assert client.post(reviews, headers=ada).status_code == 200
+    assert (
+        client.patch(reviews, headers=ada, json={"lead_comment": "Private draft"}).status_code
+        == 200
+    )
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_user(UUID(project["owner_id"]))
+            current["token_version"] = str(int(current.get("token_version", "1")) + 1)
+            store.add_user(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(f"{reviews}/publish", headers=ada)
+
+    assert response.status_code == 401
+    [saved] = store.get_saved_reviews(UUID(project["id"]), UUID(grace_id))
+    assert saved.manager_draft == "Private draft"
+    assert saved.lead_comment == ""

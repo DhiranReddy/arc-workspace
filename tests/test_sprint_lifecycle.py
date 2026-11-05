@@ -1,7 +1,7 @@
 """Closing a sprint, and what happens to work that did not finish."""
 
 from concurrent.futures import ThreadPoolExecutor
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -82,6 +82,65 @@ def test_closing_carries_unfinished_work_into_the_next_sprint() -> None:
     ).json()
     assert [issue["title"] for issue in remaining] == ["Shipped"]
     assert sorted(issue["title"] for issue in moved) == ["Half done", "Not started"]
+
+
+def test_sprint_create_retry_returns_the_committed_sprint_once() -> None:
+    client = TestClient(app)
+    headers, project = workspace(client)
+    operation_id = str(uuid4())
+    body = {
+        "name": "Sprint with a safe retry",
+        "goal": "Deliver the reviewed work",
+        "start_date": "2026-09-07",
+        "end_date": "2026-09-18",
+        "committed_story_points": 20,
+        "operation_id": operation_id,
+    }
+
+    first = client.post(f"/projects/{project['id']}/sprints", headers=headers, json=body)
+    retry = client.post(f"/projects/{project['id']}/sprints", headers=headers, json=body)
+
+    assert first.status_code == retry.status_code == 201
+    assert retry.json() == first.json()
+    assert len(store.get_project_sprints(UUID(project["id"]))) == 1
+    assert (
+        sum(
+            "started Sprint with a safe retry" in item.message for item in store.activities.values()
+        )
+        == 1
+    )
+    receipt = store.get_mutation(UUID(operation_id))
+    assert receipt is not None and receipt.sprint.id == UUID(first.json()["id"])
+
+    changed = {**body, "name": "Different sprint"}
+    conflict = client.post(f"/projects/{project['id']}/sprints", headers=headers, json=changed)
+    assert conflict.status_code == 409
+    assert len(store.get_project_sprints(UUID(project["id"]))) == 1
+
+
+def test_sprint_close_retry_returns_the_original_report_once() -> None:
+    client = TestClient(app)
+    headers, project = workspace(client)
+    sprint = make_sprint(client, headers, project, "Sprint 1", "2026-09-07", "2026-09-18")
+    next_sprint = make_sprint(client, headers, project, "Sprint 2", "2026-09-21", "2026-10-02")
+    story = make_issue(client, headers, project, sprint, "Carry me once", 5)
+    operation_id = str(uuid4())
+    body = {"carry_over_to": next_sprint["id"], "operation_id": operation_id}
+    url = f"/projects/{project['id']}/sprints/{sprint['id']}/close"
+
+    first = client.post(url, headers=headers, json=body)
+    retry = client.post(url, headers=headers, json=body)
+
+    assert first.status_code == retry.status_code == 200
+    assert retry.json() == first.json()
+    assert store.get_issue(UUID(story["id"])).sprint_id == UUID(next_sprint["id"])
+    assert sum("closed Sprint 1" in item.message for item in store.activities.values()) == 1
+    receipt = store.get_mutation(UUID(operation_id))
+    assert receipt is not None and receipt.sprint_close.sprint.id == UUID(sprint["id"])
+
+    changed = {**body, "carry_over_to": None}
+    conflict = client.post(url, headers=headers, json=changed)
+    assert conflict.status_code == 409
 
 
 def test_closing_without_a_target_returns_the_work_to_the_backlog() -> None:

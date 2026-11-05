@@ -170,3 +170,30 @@ def test_membership_is_rechecked_after_the_upload_body_arrives(monkeypatch) -> N
 
     assert response.status_code == 404
     assert store.get_project_attachments(project_id) == []
+
+
+def test_token_revocation_is_rechecked_after_the_upload_body_arrives(monkeypatch) -> None:
+    client = TestClient(app)
+    project, ada, *_ = team(client)
+    # Read the current account through the fixture's stable project owner ID,
+    # without decoding or depending on the token's internal representation.
+    owner_id = UUID(project["owner_id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_apply(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_user(owner_id)
+            current["token_version"] = str(int(current.get("token_version", "1")) + 1)
+            store.add_user(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_apply)
+    response = client.post(
+        f"/projects/{project['id']}/attachments", headers=ada, content=PNG
+    )
+
+    assert response.status_code == 401
+    assert store.get_project_attachments(UUID(project["id"])) == []

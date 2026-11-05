@@ -1,7 +1,7 @@
 """The team's work memory: recording, finding, answering, and what records itself."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
@@ -118,6 +118,154 @@ def test_memory_answer_is_withheld_if_project_access_is_removed_during_generatio
         )
 
     assert response.status_code == 404
+
+
+def test_memory_create_rechecks_project_access_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    project_id = UUID(project["id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(current.owner_id)
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        f"/projects/{project_id}/memories",
+        headers=headers,
+        json=[{"summary": "Must not be stored"}],
+    )
+
+    assert response.status_code == 404
+    assert store.get_project_memories(project_id) == []
+
+
+def test_memory_delete_rechecks_project_access_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    project_id = UUID(project["id"])
+    saved = client.post(
+        f"/projects/{project_id}/memories",
+        headers=headers,
+        json=[{"summary": "Keep if access is revoked"}],
+    ).json()[0]
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(current.owner_id)
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.delete(
+        f"/projects/{project_id}/memories/{saved['id']}", headers=headers
+    )
+
+    assert response.status_code == 404
+    assert store.get_memory(UUID(saved["id"])) is not None
+
+
+def test_journal_write_rechecks_project_access_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    project_id = UUID(project["id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(current.owner_id)
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        f"/projects/{project_id}/work-entries",
+        headers=headers,
+        json=[{"day": datetime.now(UTC).date().isoformat(), "text": "Must not persist"}],
+    )
+
+    assert response.status_code == 404
+    assert (
+        store.get_member_work_entries(
+            project_id, UUID(project["owner_id"]), date.min, date.max
+        )
+        == []
+    )
+
+
+def test_goal_create_rechecks_project_access_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    project_id = UUID(project["id"])
+    member_id = UUID(project["owner_id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(member_id)
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        f"/projects/{project_id}/members/{member_id}/goals",
+        headers=headers,
+        json={"period": "2026-Q4", "text": "Must not be stored"},
+    )
+
+    assert response.status_code == 404
+    assert store.get_member_goals(project_id, member_id) == []
+
+
+def test_goal_delete_rechecks_project_access_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    project_id = UUID(project["id"])
+    member_id = UUID(project["owner_id"])
+    goal = client.post(
+        f"/projects/{project_id}/members/{member_id}/goals",
+        headers=headers,
+        json={"period": "2026-Q4", "text": "Keep if access is revoked"},
+    ).json()
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(member_id)
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.delete(
+        f"/projects/{project_id}/members/{member_id}/goals/{goal['id']}", headers=headers
+    )
+
+    assert response.status_code == 404
+    assert store.get_goal(UUID(goal["id"])) is not None
 
 
 def test_private_work_review_is_withheld_after_membership_is_removed():

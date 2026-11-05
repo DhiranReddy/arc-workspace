@@ -120,6 +120,37 @@ def test_tokens_issued_before_versioning_still_work() -> None:
     ).status_code == 200
 
 
+def test_profile_update_rechecks_current_session_inside_transaction(monkeypatch) -> None:
+    client = TestClient(app)
+    created = client.post(
+        "/auth/signup",
+        json={
+            "name": "Ada",
+            "email": "ada@example.com",
+            "password": "correct horse battery staple",
+        },
+    ).json()
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    actor = UUID(created["user"]["id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(actor)
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.patch("/auth/me", headers=headers, json={"digest": "daily"})
+
+    assert response.status_code == 401
+    assert store.get_user(actor).get("digest", "off") == "off"
+
+
 def test_login_upgrades_a_legacy_password_hash() -> None:
     import base64
     import hashlib

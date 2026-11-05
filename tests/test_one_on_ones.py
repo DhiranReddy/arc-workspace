@@ -1,10 +1,12 @@
 """Booking one-to-ones: a lead books anyone's, everyone their own."""
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.store import store
 from tests.test_review import team
 
 
@@ -70,3 +72,59 @@ def test_one_on_one_listing_supports_bounded_pages_and_total_count() -> None:
     assert page.status_code == 200
     assert page.headers['x-total-count'] == '5'
     assert [meeting['where'] for meeting in page.json()] == ['Room 2', 'Room 3']
+
+
+def test_booking_rechecks_live_token_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    project, ada, _, grace_id = team(client)
+    actor_id = UUID(project['owner_id'])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_user(actor_id)
+            current['token_version'] = str(int(current.get('token_version', '1')) + 1)
+            store.add_user(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, 'atomic', revoke_then_run)
+    response = client.post(
+        f"/projects/{project['id']}/members/{grace_id}/one-on-ones",
+        headers=ada,
+        json={'at': (datetime.now(UTC) + timedelta(days=1)).isoformat()},
+    )
+
+    assert response.status_code == 401
+    assert store.get_project_one_on_ones(UUID(project['id'])) == []
+
+
+def test_cancellation_rechecks_live_membership_inside_its_transaction(monkeypatch):
+    client = TestClient(app)
+    project, ada, _, grace_id = team(client)
+    base = f"/projects/{project['id']}"
+    booked = client.post(
+        f"{base}/members/{grace_id}/one-on-ones",
+        headers=ada,
+        json={'at': (datetime.now(UTC) + timedelta(days=1)).isoformat()},
+    ).json()
+    actor_id = UUID(project['owner_id'])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(UUID(project['id']))
+            current.member_ids.remove(actor_id)
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, 'atomic', revoke_then_run)
+    response = client.delete(f"{base}/one-on-ones/{booked['id']}", headers=ada)
+
+    assert response.status_code == 404
+    assert store.get_one_on_one(UUID(booked['id'])) is not None

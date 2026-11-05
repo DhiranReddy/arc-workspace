@@ -200,6 +200,30 @@ def test_split_preserves_metadata_history_timer_and_dependency_links(batch_store
     )
 
 
+def test_split_rechecks_live_token_before_applying_its_batch(batch_store, monkeypatch):
+    client = TestClient(app)
+    headers, project, _, source, dependent, base, path, body = split_setup(client)
+    actor = UUID(project["owner_id"])
+    original_atomic = batch_store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = batch_store.get_user(actor)
+            current["token_version"] = str(int(current.get("token_version", "1")) + 1)
+            batch_store.add_user(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(batch_store, "atomic", revoke_then_run)
+    response = client.post(path, headers=headers, json=body)
+
+    assert response.status_code == 401
+    assert batch_store.get_issue(UUID(source["id"])).split_into == []
+    assert batch_store.get_issue(UUID(dependent["id"])).blocked_by == [UUID(source["id"])]
+
+
 @pytest.mark.parametrize("kind", ["split", "plan"])
 def test_exact_retry_returns_original_receipt_without_more_writes(batch_store, kind):
     client = TestClient(app)

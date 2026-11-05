@@ -51,6 +51,30 @@ def test_time_entry_stays_disabled_until_policy_is_configured(organization):
     assert store.workspace_records("time_sheets") == []
 
 
+def test_expense_receipt_ids_cannot_be_read_through_another_organization(organization):
+    client, org, _, other, _, headers = organization
+    claim = expense(client, org, headers["member"])
+    receipt = b"%PDF-1.4\norganization scoped receipt"
+    upload = client.post(
+        f"/organizations/{org.id}/expenses/{claim['id']}/receipt?expected_version=1",
+        headers=headers["member"],
+        content=receipt,
+    )
+    assert upload.status_code == 200
+
+    through_other_org = client.get(
+        f"/organizations/{other.id}/expenses/{claim['id']}/receipt",
+        headers=headers["outsider"],
+    )
+    outside_original_org = client.get(
+        f"/organizations/{org.id}/expenses/{claim['id']}/receipt",
+        headers=headers["outsider"],
+    )
+
+    assert through_other_org.status_code == 404
+    assert outside_original_org.status_code == 404
+
+
 def expense(client, org, headers):
     rows = store.workspace_records("company_policies", id=org.id)
     config = rows[0] if rows else Policy(id=org.id, organization_id=org.id)
@@ -426,6 +450,23 @@ def test_private_receipt_types_limits_and_csv_formula_safety(organization):
         ).status_code
         == 403
     )
+
+
+def test_expense_export_quotes_formula_like_claim_fields(organization):
+    client, org, _, _, _, headers = organization
+    claim = expense(client, org, headers["member"])
+    record = store.workspace_records("expense_claims", id=UUID(claim["id"]))[0]
+    record.title = "=HYPERLINK(unsafe)"
+    record.payment_reference = "@SUM(1,1)"
+    store.save_workspace_record("expense_claims", record)
+
+    response = client.get(
+        f"/organizations/{org.id}/expenses-export", headers=headers["admin"]
+    )
+
+    assert response.status_code == 200
+    assert "'=HYPERLINK(unsafe)" in response.text
+    assert "'@SUM(1,1)" in response.text
 
 
 def test_draft_claims_cannot_be_read_or_overwritten_across_accounts_or_orgs(organization):

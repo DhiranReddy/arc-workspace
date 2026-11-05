@@ -381,6 +381,29 @@ def test_retry_receipts_cannot_bypass_revoked_membership(batch_store, kind):
     assert client.post(path, headers=headers, json=body).status_code == 404
 
 
+def test_timer_transition_rechecks_live_token_inside_atomic_write(batch_store, monkeypatch):
+    client = TestClient(app)
+    headers, project, _, _, base, timer = timer_setup(client)
+    actor = UUID(project["owner_id"])
+    original_atomic = batch_store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = batch_store.get_user(actor)
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            batch_store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(batch_store, "atomic", revoke_then_run)
+    response = client.post(f"{base}/timer/pause", headers=headers, json=action(timer))
+
+    assert response.status_code == 401
+    assert batch_store.get_timer(actor).version == timer["version"]
+
+
 def test_an_already_accepted_report_does_not_silently_ignore_a_different_review(batch_store):
     client = TestClient(app)
     headers, _, base, item, body = report_setup(client, batch_store)

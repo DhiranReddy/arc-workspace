@@ -96,6 +96,138 @@ def test_nobody_outside_the_project_reads_or_writes_it() -> None:
     assert client.post(path, headers=eve, json={"text": "hi"}).status_code == 404
 
 
+def test_comment_write_rechecks_membership_inside_its_transaction(monkeypatch) -> None:
+    client = TestClient(app)
+    project, _, grace, grace_id, _, path = story(client)
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(UUID(project["id"]))
+            current.member_ids.remove(UUID(grace_id))
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(path, headers=grace, json={"text": "Should not persist"})
+
+    assert response.status_code == 404
+    assert store.get_project_comments(UUID(project["id"])) == []
+
+
+def test_story_edit_rechecks_membership_inside_its_conditional_save(monkeypatch) -> None:
+    client = TestClient(app)
+    project, _, grace, grace_id, issue, _ = story(client)
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(UUID(project["id"]))
+            current.member_ids.remove(UUID(grace_id))
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.patch(
+        f"/projects/{project['id']}/issues/{issue['id']}",
+        headers=grace,
+        json={"title": "Should not persist", "expected_version": issue["version"]},
+    )
+
+    assert response.status_code == 404
+    assert store.get_issue(UUID(issue["id"])).title == issue["title"]
+
+
+def test_story_create_rechecks_membership_inside_its_transaction(monkeypatch) -> None:
+    client = TestClient(app)
+    project, _, grace, grace_id, _, _ = story(client)
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(UUID(project["id"]))
+            current.member_ids.remove(UUID(grace_id))
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        f"/projects/{project['id']}/issues",
+        headers=grace,
+        json={"title": "Should not be created"},
+    )
+
+    assert response.status_code == 404
+    assert all(
+        issue.title != "Should not be created"
+        for issue in store.get_project_issues_by_id(UUID(project["id"]))
+    )
+
+
+def test_story_delete_rechecks_membership_inside_its_transaction(monkeypatch) -> None:
+    client = TestClient(app)
+    project, _, grace, grace_id, issue, _ = story(client)
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(UUID(project["id"]))
+            current.member_ids.remove(UUID(grace_id))
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.delete(
+        f"/projects/{project['id']}/issues/{issue['id']}", headers=grace
+    )
+
+    assert response.status_code == 404
+    assert store.get_issue(UUID(issue["id"])) is not None
+
+
+def test_work_log_rechecks_membership_and_sprint_inside_its_transaction(monkeypatch) -> None:
+    client = TestClient(app)
+    project, _, grace, grace_id, issue, _ = story(client)
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(UUID(project["id"]))
+            current.member_ids.remove(UUID(grace_id))
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        f"/projects/{project['id']}/work-logs",
+        headers=grace,
+        json={
+            "sprint_id": issue["sprint_id"],
+            "member_id": grace_id,
+            "title": "Should not be logged",
+            "hours_worked": 1,
+        },
+    )
+
+    assert response.status_code == 404
+    assert store.get_sprint_work_logs(UUID(issue["sprint_id"])) == []
+
+
 def test_deleting_a_story_takes_its_discussion_with_it() -> None:
     client = TestClient(app)
     project, ada, _, _, issue, path = story(client)

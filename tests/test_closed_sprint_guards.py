@@ -1,9 +1,12 @@
 """Closed delivery records must survive every public mutation path unchanged."""
 
+from uuid import UUID
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.store import store
 from tests.test_integrations import merged_pull, signed
 from tests.test_sprint_lifecycle import make_issue, make_sprint, workspace
 
@@ -77,6 +80,113 @@ def test_closed_sprint_refuses_new_stories_work_logs_and_plans():
     assert read_story(client, headers, f"{base}/issues/{backlog['id']}") == backlog
     assert client.get(f"{base}/work-logs", headers=headers).json() == []
     assert client.get(f"{base}/activity", headers=headers).json() == before
+
+
+def test_issue_ids_cannot_cross_project_boundaries_on_direct_read_routes():
+    client = TestClient(app)
+    owner, project = workspace(client)
+    issue = client.post(
+        f"/projects/{project['id']}/issues", headers=owner, json={"title": "Private story"}
+    ).json()
+    outsider = client.post(
+        "/auth/signup",
+        json={
+            "name": "Eve",
+            "email": "eve@example.com",
+            "password": "correct horse battery staple",
+        },
+    ).json()
+    stranger = {"Authorization": f"Bearer {outsider['access_token']}"}
+    other = client.post(
+        "/projects", headers=stranger, json={"name": "Other", "key": "OTHER"}
+    ).json()
+
+    assert client.get(f"/issues/{issue['id']}", headers=stranger).status_code == 404
+    assert client.get(
+        f"/projects/{other['id']}/issues/{issue['id']}/comments", headers=stranger
+    ).status_code == 404
+    assert client.get(
+        f"/projects/{other['id']}/issues/{issue['id']}/comment-draft", headers=stranger
+    ).status_code == 404
+    assert client.get(f"/issues/{issue['id']}", headers=owner).json()["title"] == "Private story"
+    comment = client.post(
+        f"/projects/{project['id']}/issues/{issue['id']}/comments",
+        headers=owner,
+        json={"text": "Owned by the original project"},
+    ).json()
+    foreign_story_path = f"/projects/{other['id']}/issues/{issue['id']}"
+    assert (
+        client.post(
+            f"{foreign_story_path}/comments", headers=stranger, json={"text": "No"}
+        ).status_code
+        == 404
+    )
+    assert client.delete(
+        f"{foreign_story_path}/comments/{comment['id']}", headers=stranger
+    ).status_code == 404
+    assert client.put(
+        f"{foreign_story_path}/comment-draft",
+        headers=stranger,
+        json={"text": "Foreign draft", "revision": "r1", "updatedAt": 1},
+    ).status_code == 404
+    assert client.get(
+        f"/projects/{project['id']}/issues/{issue['id']}/comments", headers=owner
+    ).json()[0]["text"] == "Owned by the original project"
+
+
+def test_holiday_create_rechecks_live_project_membership(monkeypatch):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    project_id = UUID(project["id"])
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(current.owner_id)
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        f"/projects/{project_id}/holidays",
+        headers=headers,
+        json={"member_id": None, "start_date": "2026-11-10", "end_date": "2026-11-10"},
+    )
+
+    assert response.status_code == 404
+    assert store.get_project_holidays(store.get_project(project_id)) == []
+
+
+def test_holiday_delete_rechecks_live_project_membership(monkeypatch):
+    client = TestClient(app)
+    headers, project = workspace(client)
+    project_id = UUID(project["id"])
+    holiday = client.post(
+        f"/projects/{project_id}/holidays",
+        headers=headers,
+        json={"member_id": None, "start_date": "2026-11-10", "end_date": "2026-11-10"},
+    ).json()
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project_id)
+            current.member_ids.remove(current.owner_id)
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.delete(f"/projects/{project_id}/holidays/{holiday['id']}", headers=headers)
+
+    assert response.status_code == 404
+    assert store.get_holiday(UUID(holiday["id"])) is not None
 
 
 def test_closed_stories_still_allow_reading_and_discussion():

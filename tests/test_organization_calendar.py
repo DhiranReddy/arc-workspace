@@ -37,6 +37,31 @@ def shift(event, days=1, **overrides):
     }
 
 
+def test_organization_event_booking_rechecks_live_token_before_write(organization, monkeypatch):
+    client, org, _, _, ids, headers = organization
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(ids["admin"])
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        f"/organizations/{org.id}/events",
+        json=event_payload(),
+        headers=headers["admin"],
+    )
+
+    assert response.status_code == 401
+    assert store.get_organization_events(org.id) == []
+
+
 def test_time_off_role_scope_private_audience_and_export(organization):
     client, org, project, other, ids, headers = organization
     base = f"/organizations/{org.id}/time-off"
@@ -89,6 +114,54 @@ def test_time_off_listing_supports_bounded_pages_and_total_count(organization):
     assert page.status_code == 200
     assert page.headers["x-total-count"] == "5"
     assert [row["label"] for row in page.json()] == ["Company day 2", "Company day 3"]
+
+
+def test_time_off_create_rechecks_live_admin_token_inside_transaction(organization, monkeypatch):
+    client, org, _, _, ids, headers = organization
+    base = f"/organizations/{org.id}/time-off"
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(ids["admin"])
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(base, json=time_off_payload(), headers=headers["admin"])
+
+    assert response.status_code == 401
+    assert store.workspace_records("organization_time_off", organization_id=org.id) == []
+
+
+def test_time_off_delete_rechecks_live_admin_role_inside_transaction(organization, monkeypatch):
+    client, org, _, _, ids, headers = organization
+    base = f"/organizations/{org.id}/time-off"
+    payload = time_off_payload()
+    assert client.post(base, json=payload, headers=headers["admin"]).status_code == 201
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_organization(org.id)
+            current.admin_ids.remove(ids["admin"])
+            store.save_organization(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.delete(f"{base}/{payload['id']}", headers=headers["admin"])
+
+    assert response.status_code == 403
+    assert store.workspace_records(
+        "organization_time_off", id=UUID(payload["id"]), organization_id=org.id
+    )
 
 
 def test_time_off_idempotency_cancel_and_future_members(organization):

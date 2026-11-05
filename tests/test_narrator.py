@@ -11,9 +11,12 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import narrator
+from app.main import app
 from app.models import BurndownPoint, MemberSprintSummary, Signal, SignalLevel, Sprint
+from tests.test_sprint_lifecycle import make_issue, make_sprint, workspace
 
 SPRINT = Sprint(
     project_id=uuid4(),
@@ -137,3 +140,30 @@ def test_a_sprint_name_written_to_manipulate_is_passed_as_data() -> None:
     # Whatever it produced, the computed parts are untouched.
     assert result.headline == 'Needs attention'
     assert len(result.signals) == 1
+
+
+def test_sprint_narrative_prompt_contains_only_the_requested_project_facts() -> None:
+    client = TestClient(app)
+    headers, project = workspace(client)
+    other = client.post('/projects', headers=headers, json={'name': 'Other', 'key': 'OTHER'}).json()
+    sprint = make_sprint(
+        client, headers, project, 'CURRENT_PROJECT_SPRINT', '2026-10-26', '2026-11-06'
+    )
+    make_sprint(
+        client, headers, other, 'FOREIGN_PROJECT_SPRINT_SECRET', '2026-10-26', '2026-11-06'
+    )
+    make_issue(client, headers, project, sprint, 'Current work', 3)
+    captured = {}
+
+    def inspect_facts(facts_json):
+        captured['facts'] = facts_json
+        return 'The current sprint has one story.'
+
+    with patch('app.narrator._generate', side_effect=inspect_facts):
+        response = client.get(
+            f"/projects/{project['id']}/sprints/{sprint['id']}/narrative", headers=headers
+        )
+
+    assert response.status_code == 200
+    assert 'CURRENT_PROJECT_SPRINT' in captured['facts']
+    assert 'FOREIGN_PROJECT_SPRINT_SECRET' not in captured['facts']

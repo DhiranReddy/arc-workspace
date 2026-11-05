@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -139,6 +139,56 @@ def test_admin_assigns_combined_roles_and_prevents_cycles_and_self_promotion(wor
         == 403
     )
     assert store.get_project(project.id).reporting_lines.get(str(ids["manager"])) is None
+
+
+def test_role_change_rechecks_token_revocation_inside_atomic_write(workspace, monkeypatch):
+    client, project, ids, headers = workspace
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(ids["admin"])
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.put(
+        f"/projects/{project.id}/members/{ids['member']}/access",
+        headers=headers["admin"],
+        json={"lead": True, "manager": True},
+    )
+
+    assert response.status_code == 401
+    current = store.get_project(project.id)
+    assert ids["member"] not in current.lead_ids
+    assert ids["member"] not in current.manager_ids
+
+
+def test_project_settings_recheck_token_revocation_inside_atomic_write(workspace, monkeypatch):
+    client, project, ids, headers = workspace
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(ids["lead"])
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.patch(
+        f"/projects/{project.id}", headers=headers["lead"], json={"name": "Changed"}
+    )
+
+    assert response.status_code == 401
+    assert store.get_project(project.id).name == "Atlas"
 
 
 def test_project_access_supports_bounded_direct_report_pages(workspace):
@@ -297,6 +347,70 @@ def test_recognitions_support_bounded_pages_and_total_count(workspace):
     assert page.status_code == 200
     assert page.headers["x-total-count"] == "5"
     assert [row["message"] for row in page.json()] == ["Great work 2", "Great work 1"]
+
+
+def test_leave_cancellation_rechecks_live_membership_inside_transaction(workspace, monkeypatch):
+    client, project, ids, headers = workspace
+    base = f"/projects/{project.id}"
+    org = store.get_organization(project.organization_id)
+    store.save_workspace_record(
+        "company_policies",
+        Policy(id=org.id, organization_id=org.id, leave_requests_enabled=True),
+    )
+    request = client.post(
+        base + "/leave-requests",
+        headers=headers["member"],
+        json={
+            "member_id": str(ids["member"]),
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-01",
+            "reason": "Appointment",
+        },
+    ).json()
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            current = store.get_project(project.id)
+            current.member_ids.remove(ids["member"])
+            store.save_project(current)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.delete(
+        f"{base}/leave-requests/{request['id']}", headers=headers["member"]
+    )
+
+    assert response.status_code == 404
+    assert store.get_leave_request(UUID(request["id"])).status == "pending"
+
+
+def test_recognition_create_rechecks_live_lead_token_inside_transaction(workspace, monkeypatch):
+    client, project, ids, headers = workspace
+    original_atomic = store.atomic
+    revoked = False
+
+    def revoke_then_run(callback):
+        nonlocal revoked
+        if not revoked:
+            revoked = True
+            account = store.get_user(ids["lead"])
+            account["token_version"] = str(int(account.get("token_version", "1")) + 1)
+            store.add_user(account)
+        return original_atomic(callback)
+
+    monkeypatch.setattr(store, "atomic", revoke_then_run)
+    response = client.post(
+        f"/projects/{project.id}/recognitions",
+        headers=headers["lead"],
+        json={"member_id": str(ids["member"]), "message": "Good collaboration", "kind": "craft"},
+    )
+
+    assert response.status_code == 401
+    assert store.get_project_recognitions(project.id) == []
 
 
 def test_other_organizations_and_projects_cannot_grant_access(workspace):
