@@ -20,6 +20,13 @@ from ..store import store
 router = APIRouter(tags=["access"])
 
 
+def fresh_actor(user: dict[str, str]) -> dict[str, str]:
+    actor = store.get_user(UUID(user["id"]))
+    if not actor or actor.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return actor
+
+
 @router.get("/projects/{project_id}/access")
 def access(
     project_id: UUID,
@@ -65,16 +72,17 @@ def change_access(
     user: dict[str, str] = Depends(current_user),
 ):
     def apply():
-        project = require_project_admin(project_id, user)
+        fresh = fresh_actor(user)
+        project = require_project_admin(project_id, fresh)
         if project.access_policy != 2:
             raise HTTPException(
                 status_code=409, detail="Enable scoped access before assigning these roles"
             )
         if member_id not in project.member_ids:
             raise HTTPException(status_code=404, detail="Member not found")
-        if str(member_id) == user["id"] and (
+        if str(member_id) == fresh["id"] and (
             (payload.manager and member_id not in project.manager_ids)
-            or (payload.lead and not is_lead(project, user))
+            or (payload.lead and not is_lead(project, fresh))
         ):
             raise HTTPException(status_code=403, detail="Another admin must grant your new roles")
         if member_id == project.owner_id and not payload.lead:
@@ -115,8 +123,8 @@ def change_access(
         store.save_project(project)
         from ..workspace import audit
 
-        audit(project.organization_id, user["id"], "access.member.updated", member_id)
-        store.record(project_id, user, "Updated scoped roles and reporting relationships")
+        audit(project.organization_id, fresh["id"], "access.member.updated", member_id)
+        store.record(project_id, fresh, "Updated scoped roles and reporting relationships")
         return project
 
     return store.atomic(apply)
@@ -127,7 +135,8 @@ def enable_scoped_access(project_id: UUID, user: dict[str, str] = Depends(curren
     """Explicit legacy migration: delivery leads do not inherit people access."""
 
     def apply():
-        project = require_project_admin(project_id, user)
+        fresh = fresh_actor(user)
+        project = require_project_admin(project_id, fresh)
         project.access_policy = 2
         if not project.organization_id:
             organization = store.save_organization(
@@ -143,7 +152,7 @@ def enable_scoped_access(project_id: UUID, user: dict[str, str] = Depends(curren
             project.manager_ids.append(project.owner_id)
         store.save_project(project)
         store.record(
-            project_id, user, "Enabled scoped access; assign managers to grant people access"
+            project_id, fresh, "Enabled scoped access; assign managers to grant people access"
         )
         return project
 
@@ -173,7 +182,8 @@ def organization_role(
     user: dict[str, str] = Depends(current_user),
 ):
     def apply():
-        organization = organization_for(organization_id, user, admin=True)
+        fresh = fresh_actor(user)
+        organization = organization_for(organization_id, fresh, admin=True)
         if member_id not in organization.member_ids:
             raise HTTPException(status_code=404, detail="Organization member not found")
         if member_id == organization.owner_id and not payload.admin:
@@ -186,7 +196,7 @@ def organization_role(
         organization.admin_ids = admins
         if payload.finance is not None:
             if (
-                str(member_id) == user["id"]
+                str(member_id) == fresh["id"]
                 and payload.finance
                 and member_id not in organization.finance_ids
             ):
@@ -198,7 +208,7 @@ def organization_role(
                 organization.finance_ids.append(member_id)
         from ..workspace import audit
 
-        audit(organization.id, user["id"], "access.organization.updated", member_id)
+        audit(organization.id, fresh["id"], "access.organization.updated", member_id)
         return store.save_organization(organization)
 
     return store.atomic(apply)
@@ -209,9 +219,7 @@ def transfer_organization(
     organization_id: UUID, payload: OwnershipTransfer, user: dict[str, str] = Depends(current_user)
 ):
     def apply():
-        fresh = store.get_user(UUID(user["id"]))
-        if not fresh:
-            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        fresh = fresh_actor(user)
         organization = organization_for(organization_id, fresh, admin=True)
         if str(organization.owner_id) != fresh["id"]:
             raise HTTPException(

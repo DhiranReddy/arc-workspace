@@ -29,6 +29,13 @@ from ..store import store
 
 router = APIRouter(tags=["timers"])
 
+
+def _fresh_user(user: dict[str, str]) -> dict[str, str]:
+    actor = store.get_user(UUID(user["id"]))
+    if not actor or actor.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return actor
+
 # Shorter than this is a mis-click, not work.
 SHORTEST = 60
 
@@ -168,18 +175,19 @@ def _transition(project_id, payload, user, kind, change):
     )
 
     def attempt():
-        require_project_member(project_id, user)
-        previous = replay_receipt(operation_id, project_id, user, kind, request_hash)
+        fresh = _fresh_user(user)
+        require_project_member(project_id, fresh)
+        previous = replay_receipt(operation_id, project_id, fresh, kind, request_hash)
         if previous:
             return previous.timer
-        current = store.get_timer(UUID(user["id"]))
+        current = store.get_timer(UUID(fresh["id"]))
         _guard(current, payload)
-        result = change(current)
+        result = change(current, fresh)
         store.save_mutation(
             MutationReceipt(
                 id=operation_id,
                 project_id=project_id,
-                actor_id=UUID(user["id"]),
+                actor_id=UUID(fresh["id"]),
                 kind=kind,
                 fingerprint=request_hash,
                 timer=result,
@@ -228,22 +236,22 @@ def start_timer(
 ) -> TimerView:
     """Time a story in a sprint. A timer already running is stopped and logged."""
 
-    def change(running):
-        project = require_project_member(project_id, user)
+    def change(running, fresh):
+        project = require_project_member(project_id, fresh)
         issue = _can_time(project_id, payload.issue_id)
         if running:
-            require_project_member(running.project_id, user)
+            require_project_member(running.project_id, fresh)
             if running.settling:
                 raise HTTPException(status_code=409, detail="Retry stopping the timer first")
             if running.issue_id == issue.id:
                 return _view(project, running)
-            if _stop(running, user) is None:
+            if _stop(running, fresh) is None:
                 raise HTTPException(
                     status_code=409, detail="Stop the previous timer first; its time is retained"
                 )
         timer = store.save_timer(
             Timer(
-                id=UUID(user["id"]),
+                id=UUID(fresh["id"]),
                 project_id=project_id,
                 issue_id=issue.id,
                 run_id=uuid4(),
@@ -261,8 +269,8 @@ def pause_timer(
     payload: TimerAction = TimerAction(),
     user: dict[str, str] = Depends(current_user),
 ) -> TimerView:
-    def change(current):
-        project, timer = _mine(project_id, user)
+    def change(current, fresh):
+        project, timer = _mine(project_id, fresh)
         if timer.settling:
             raise HTTPException(status_code=409, detail="Retry stopping this timer first")
         if timer.started_at:
@@ -285,8 +293,8 @@ def resume_timer(
     payload: TimerAction = TimerAction(),
     user: dict[str, str] = Depends(current_user),
 ) -> TimerView:
-    def change(current):
-        project, timer = _mine(project_id, user)
+    def change(current, fresh):
+        project, timer = _mine(project_id, fresh)
         if timer.settling:
             raise HTTPException(
                 status_code=409, detail="Retry stopping this timer before resuming it"
@@ -320,22 +328,24 @@ def stop_timer(
     )
 
     def previous():
-        require_project_member(project_id, user)
-        receipt = replay_receipt(operation_id, project_id, user, "timer_stop", request_hash)
+        fresh = _fresh_user(user)
+        require_project_member(project_id, fresh)
+        receipt = replay_receipt(operation_id, project_id, fresh, "timer_stop", request_hash)
         return receipt.stopped if receipt else None
 
     def freeze():
         if result := previous():
             return result
+        fresh = _fresh_user(user)
         if payload.expected_run_id:
             settled = store.get_timer_settlement(payload.expected_run_id)
             if (
                 settled
                 and settled.project_id == project_id
-                and settled.actor_id == UUID(user["id"])
+                and settled.actor_id == UUID(fresh["id"])
             ):
                 return settled.result
-        _, timer = _mine(project_id, user)
+        _, timer = _mine(project_id, fresh)
         _guard(timer, payload, stopping=True)
         return _freeze(timer)
 
@@ -344,7 +354,8 @@ def stop_timer(
     def finish():
         if result := previous():
             return result
-        stopped = frozen if isinstance(frozen, TimerStopped) else _finish(frozen, user)
+        fresh = _fresh_user(user)
+        stopped = frozen if isinstance(frozen, TimerStopped) else _finish(frozen, fresh)
         if stopped is None:
             raise HTTPException(
                 status_code=409, detail="That story is no longer in a sprint; timer retained"
@@ -353,7 +364,7 @@ def stop_timer(
             MutationReceipt(
                 id=operation_id,
                 project_id=project_id,
-                actor_id=UUID(user["id"]),
+                actor_id=UUID(fresh["id"]),
                 kind="timer_stop",
                 fingerprint=request_hash,
                 stopped=stopped,

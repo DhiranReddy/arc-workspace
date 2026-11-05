@@ -25,6 +25,13 @@ from .time_off import time_off_for
 router = APIRouter(tags=["organization"])
 
 
+def fresh_actor(user):
+    actor = store.get_user(UUID(user["id"]))
+    if not actor or actor.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(401, "Invalid or expired token")
+    return actor
+
+
 def organization_events(organization_id, actor, admin=False):
     return sorted(
         (
@@ -179,12 +186,13 @@ def announce(
     user: dict[str, str] = Depends(current_user),
 ):
     def apply():
-        org = organization_for(organization_id, user, admin=True)
+        fresh = fresh_actor(user)
+        org = organization_for(organization_id, fresh, admin=True)
         existing = store.get_organization_announcement(payload.id)
         if existing:
             if (
                 existing.organization_id != org.id
-                or str(existing.author_id) != user["id"]
+                or str(existing.author_id) != fresh["id"]
                 or existing.model_dump(include=set(type(payload).model_fields))
                 != payload.model_dump()
             ):
@@ -193,11 +201,11 @@ def announce(
         result = store.save_organization_announcement(
             OrganizationAnnouncement(
                 organization_id=org.id,
-                author_id=UUID(user["id"]),
+                author_id=UUID(fresh["id"]),
                 **payload.model_dump(),
             )
         )
-        audit(org.id, user["id"], "announcement.published", result.id)
+        audit(org.id, fresh["id"], "announcement.published", result.id)
         return result
 
     return store.atomic(apply)
@@ -254,12 +262,13 @@ def book_event(
     user: dict[str, str] = Depends(current_user),
 ):
     def apply():
-        org = organization_for(organization_id, user, admin=True)
+        fresh = fresh_actor(user)
+        org = organization_for(organization_id, fresh, admin=True)
         existing = store.get_organization_event(payload.id)
         if existing:
             if (
                 existing.organization_id != org.id
-                or str(existing.booked_by) != user["id"]
+                or str(existing.booked_by) != fresh["id"]
                 or existing.model_dump(include=set(type(payload).model_fields))
                 != payload.model_dump()
             ):
@@ -283,12 +292,12 @@ def book_event(
         result = store.save_organization_event(
             OrganizationEvent(
                 organization_id=org.id,
-                booked_by=UUID(user["id"]),
+                booked_by=UUID(fresh["id"]),
                 invited_ids=list(attendees),
                 **payload.model_dump(),
             )
         )
-        audit(org.id, user["id"], "event.booked", result.id)
+        audit(org.id, fresh["id"], "event.booked", result.id)
         return result
 
     return store.atomic(apply)
@@ -313,8 +322,9 @@ def respond_event(
     user: dict[str, str] = Depends(current_user),
 ):
     def apply():
-        org = organization_for(organization_id, user)
-        actor = UUID(user["id"])
+        fresh = fresh_actor(user)
+        org = organization_for(organization_id, fresh)
+        actor = UUID(fresh["id"])
         event = event_for(org, event_id, actor)
         if payload.expected_revision is not None and payload.expected_revision != event.revision:
             raise HTTPException(409, "This event changed. Review its new time before responding")
@@ -344,14 +354,15 @@ def reschedule_event(
     ).hexdigest()
 
     def apply():
-        org = organization_for(organization_id, user, admin=True)
-        event = event_for(org, event_id, UUID(user["id"]), admin=True)
+        fresh = fresh_actor(user)
+        org = organization_for(organization_id, fresh, admin=True)
+        event = event_for(org, event_id, UUID(fresh["id"]), admin=True)
         receipt = store.workspace_records("organization_operations", id=payload.operation_id)
         if receipt:
             row = receipt[0]
             if (
                 row.organization_id != org.id
-                or str(row.actor_id) != user["id"]
+                or str(row.actor_id) != fresh["id"]
                 or row.event_id != event_id
                 or row.fingerprint != fingerprint
             ):
@@ -388,13 +399,13 @@ def reschedule_event(
             OrganizationOperation(
                 id=payload.operation_id,
                 organization_id=org.id,
-                actor_id=UUID(user["id"]),
+                actor_id=UUID(fresh["id"]),
                 event_id=event.id,
                 fingerprint=fingerprint,
                 result=event.model_copy(deep=True),
             ),
         )
-        audit(org.id, user["id"], "event.rescheduled", event.id)
+        audit(org.id, fresh["id"], "event.rescheduled", event.id)
         return event
 
     return store.atomic(apply)
@@ -405,14 +416,15 @@ def cancel_event(
     organization_id: UUID, event_id: UUID, user: dict[str, str] = Depends(current_user)
 ):
     def apply():
-        org = organization_for(organization_id, user, admin=True)
-        event = event_for(org, event_id, UUID(user["id"]), admin=True)
+        fresh = fresh_actor(user)
+        org = organization_for(organization_id, fresh, admin=True)
+        event = event_for(org, event_id, UUID(fresh["id"]), admin=True)
         if not event.cancelled_at:
-            event.cancelled_at, event.cancelled_by = datetime.now(UTC), UUID(user["id"])
+            event.cancelled_at, event.cancelled_by = datetime.now(UTC), UUID(fresh["id"])
             event.revision += 1
             event.updated_at = event.cancelled_at
             store.save_organization_event(event)
-            audit(org.id, user["id"], "event.cancelled", event.id)
+            audit(org.id, fresh["id"], "event.cancelled", event.id)
 
     store.atomic(apply)
 

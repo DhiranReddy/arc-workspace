@@ -42,6 +42,13 @@ from ..transactions import atomic_write
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _fresh_user(user: dict[str, str], token: str) -> dict[str, str]:
+    fresh = current_user(token)
+    if fresh["id"] != user["id"]:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return fresh
+
+
 def _device(request: Request | None) -> str:
     """ "Chrome on macOS": enough to tell one's own devices apart, no more."""
     agent = request.headers.get("user-agent", "") if request else ""
@@ -266,9 +273,12 @@ def verify_second_step(payload: TwoFactorAnswer, request: Request) -> AuthRespon
 
 @router.post("/2fa/setup", response_model=TwoFactorSetup)
 @atomic_write(lambda: store)
-def start_two_factor(user: dict[str, str] = Depends(current_user)) -> TwoFactorSetup:
+def start_two_factor(
+    token: str = Depends(oauth2_scheme), user: dict[str, str] = Depends(current_user)
+) -> TwoFactorSetup:
     """A new secret for the authenticator app. Nothing changes until a code
     from it is confirmed."""
+    user = _fresh_user(user, token)
     secret = totp.new_secret()
     user["totp_pending"] = secret
     store.add_user(user)
@@ -286,6 +296,7 @@ def enable_two_factor(
 ) -> dict[str, list[str]]:
     """Turn it on with a code proving the app has the secret. The recovery
     codes come back this once, and are kept only as hashes."""
+    user = _fresh_user(user, token)
     ratelimit.check(
         ratelimit.client_key(request, "2fa-manage", user["id"]), limit=5, window_seconds=600
     )
@@ -316,6 +327,7 @@ def disable_two_factor(
     user: dict[str, str] = Depends(current_user),
 ) -> UserPublic:
     """Turn it off: the password and a current code, both."""
+    user = _fresh_user(user, token)
     ratelimit.check(
         ratelimit.client_key(request, "2fa-manage", user["id"]), limit=5, window_seconds=600
     )
@@ -378,6 +390,7 @@ def logout(
     device is ended by bumping the account's token version, which is what you
     want after a lost device or a shared password, and what a reset does.
     """
+    user = _fresh_user(user, token)
     session = decode_access_token(token)[2]
     if everywhere or not session:
         # A token from before sessions had ids cannot be ended on its own.
@@ -396,7 +409,12 @@ def me(user: dict[str, str] = Depends(current_user)) -> UserPublic:
 
 @router.patch("/me", response_model=UserPublic)
 @atomic_write(lambda: store)
-def update_me(payload: UserUpdate, user: dict[str, str] = Depends(current_user)) -> UserPublic:
+def update_me(
+    payload: UserUpdate,
+    token: str = Depends(oauth2_scheme),
+    user: dict[str, str] = Depends(current_user),
+) -> UserPublic:
+    user = _fresh_user(user, token)
     if payload.email_notifications is not None:
         user["email_notifications"] = "1" if payload.email_notifications else "0"
     if payload.digest is not None:

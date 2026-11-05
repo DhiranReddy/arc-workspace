@@ -43,13 +43,17 @@ def _reply(text: str) -> dict[str, str]:
 def connect_slack_command(
     project_id: UUID, payload: SlackCommandConnect, user: dict[str, str] = Depends(current_user)
 ) -> IntegrationStatus:
-    from .integrations import _status
+    from .integrations import _status, fresh_user
 
-    require_project_lead(project_id, user, "connect Slack")
-    integrations = store.get_integrations(project_id)
-    integrations.slack_signing_secret = payload.signing_secret.strip()
-    store.save_integrations(integrations)
-    return _status(project_id)
+    def apply():
+        fresh = fresh_user(user)
+        require_project_lead(project_id, fresh, "connect Slack")
+        integrations = store.get_integrations(project_id)
+        integrations.slack_signing_secret = payload.signing_secret.strip()
+        store.save_integrations(integrations)
+        return _status(project_id)
+
+    return store.atomic(apply)
 
 
 @router.delete(
@@ -58,13 +62,17 @@ def connect_slack_command(
 def disconnect_slack_command(
     project_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> IntegrationStatus:
-    from .integrations import _status
+    from .integrations import _status, fresh_user
 
-    require_project_lead(project_id, user, "disconnect Slack")
-    integrations = store.get_integrations(project_id)
-    integrations.slack_signing_secret = None
-    store.save_integrations(integrations)
-    return _status(project_id)
+    def apply():
+        fresh = fresh_user(user)
+        require_project_lead(project_id, fresh, "disconnect Slack")
+        integrations = store.get_integrations(project_id)
+        integrations.slack_signing_secret = None
+        store.save_integrations(integrations)
+        return _status(project_id)
+
+    return store.atomic(apply)
 
 
 @router.post("/integrations/slack/{project_id}/command")
@@ -121,18 +129,31 @@ async def standup_command(project_id: UUID, request: Request) -> dict[str, str]:
         for part in chunk.split(";")
         if part.strip(" -•")
     ][:10]
-    await run_in_threadpool(
-        store.add_work_entries,
-        [
-            WorkEntry(
-                project_id=project_id,
-                member_id=member.id,
-                day=project_today(project),
-                text=line[:280],
-            )
-            for line in lines
-        ]
-    )
+    # Slack retries commands when its response is lost. Claim the trigger and
+    # write the journal in one transaction so a retry cannot duplicate entries.
+    trigger_id = form.get("trigger_id") or request.headers.get("x-slack-signature", "")
+    claim_key = "slack-standup:" + str(project_id) + ":" + hashlib.sha256(
+        trigger_id.encode()
+    ).hexdigest()
+    entries = [
+        WorkEntry(
+            project_id=project_id,
+            member_id=member.id,
+            day=project_today(project),
+            text=line[:280],
+        )
+        for line in lines
+    ]
+
+    def record_once() -> bool:
+        if not store.claim(claim_key):
+            return False
+        store.add_work_entries(entries)
+        return True
+
+    recorded = await run_in_threadpool(store.atomic, record_once)
+    if not recorded:
+        return _reply("This standup command was already recorded.")
     return _reply(
         f"Added {len(lines)} {'line' if len(lines) == 1 else 'lines'} to your {project.name} "
         "journal for today. The standup shows them."
@@ -146,12 +167,19 @@ def link_slack(payload: SlackLink, user: dict[str, str] = Depends(current_user))
     if not found:
         raise HTTPException(status_code=400, detail="That link has expired. Use /standup again.")
     project_id, slack_user = found
-    project = require_project_member(project_id, user)
-    for other in store.get_project_members(project):
-        if other.slack_user_id == slack_user and str(other.id) != user["id"]:
-            other.slack_user_id = ""  # one Slack account, one person
-            store.add_member(other)
-    member = store.get_member(UUID(user["id"]))
-    member.slack_user_id = slack_user
-    store.add_member(member)
-    return {"project": project.name}
+
+    def apply():
+        from .integrations import fresh_user
+
+        fresh = fresh_user(user)
+        project = require_project_member(project_id, fresh)
+        for other in store.get_project_members(project):
+            if other.slack_user_id == slack_user and str(other.id) != fresh["id"]:
+                other.slack_user_id = ""  # one Slack account, one person
+                store.add_member(other)
+        member = store.get_member(UUID(fresh["id"]))
+        member.slack_user_id = slack_user
+        store.add_member(member)
+        return {"project": project.name}
+
+    return store.atomic(apply)

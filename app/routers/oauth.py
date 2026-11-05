@@ -168,6 +168,8 @@ def callback(
     after = data.get("next", "/")
     if error or not code:
         return _back(after, **{"oauth-error": "Signing in was cancelled."})
+    if not store.claim(f"oauth-state:{name}:{data['nonce']}"):
+        return _back(after, **{"oauth-error": "That sign-in was already completed."})
     client_id, client_secret = _credentials(name)
     try:
         granted = _call(
@@ -185,25 +187,29 @@ def callback(
         return _back(after, **{"oauth-error": f"{name.title()} did not confirm who you are."})
 
     email = email.lower().strip()
-    user = store.find_user_by_email(email)
-    if user is None:
-        user = {
-            "id": str(uuid4()),
-            "name": display.strip()[:100] or email,
-            "email": email,
-            # No password until one is set with a reset link: this one is unknown.
-            "password_hash": hash_password(secrets.token_urlsafe(32)),
-            "token_version": "1",
-            "email_verified": "1",
-        }
-    elif user.get("email_verified", "1") != "1":
-        # Taken back by its owner: whoever registered it first loses it.
-        user["password_hash"] = hash_password(secrets.token_urlsafe(32))
-        user["token_version"] = str(int(user.get("token_version", "1")) + 1)
-        user["email_verified"] = "1"
-    identify(user)
-    store.add_user(user)
-    # The provider vouches for the address, not for the phone.
-    if user.get("totp_secret"):
-        return _back(after, **{"oauth-2fa": create_two_factor_challenge(user)})
-    return _back(after, oauth=_token_for(user, request))
+
+    def complete():
+        user = store.find_user_by_email(email)
+        if user is None:
+            user = {
+                "id": str(uuid4()),
+                "name": display.strip()[:100] or email,
+                "email": email,
+                # No password until one is set with a reset link: this one is unknown.
+                "password_hash": hash_password(secrets.token_urlsafe(32)),
+                "token_version": "1",
+                "email_verified": "1",
+            }
+        elif user.get("email_verified", "1") != "1":
+            # Taken back by its owner: whoever registered it first loses it.
+            user["password_hash"] = hash_password(secrets.token_urlsafe(32))
+            user["token_version"] = str(int(user.get("token_version", "1")) + 1)
+            user["email_verified"] = "1"
+        identify(user)
+        store.add_user(user)
+        # The provider vouches for the address, not for the phone.
+        if user.get("totp_secret"):
+            return _back(after, **{"oauth-2fa": create_two_factor_challenge(user)})
+        return _back(after, oauth=_token_for(user, request))
+
+    return store.atomic(complete)

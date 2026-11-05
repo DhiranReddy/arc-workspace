@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from ..auth import create_calendar_token, decode_calendar_token
 from ..config import settings
-from ..dependencies import current_user, require_project_member
+from ..dependencies import current_user, oauth2_scheme, require_project_member
 from ..store import store
 
 router = APIRouter(tags=["calendar"])
@@ -120,14 +120,23 @@ def calendar_feed_link(
 
 @router.post("/projects/{project_id}/calendar-feed/reset")
 def reset_calendar_feed(
-    project_id: UUID, request: Request, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    request: Request,
+    token: str = Depends(oauth2_scheme),
+    user: dict[str, str] = Depends(current_user),
 ) -> dict[str, str]:
     """A new address; every one given out before stops working, in every project."""
-    require_project_member(project_id, user)
-    stored = store.get_user(UUID(user["id"]))
-    stored["calendar_version"] = str(int(stored.get("calendar_version", "1")) + 1)
-    store.add_user(stored)
-    return {"url": _address(request, create_calendar_token(stored, project_id))}
+
+    def apply():
+        fresh = current_user(token)
+        if fresh["id"] != user["id"]:
+            raise HTTPException(401, "Invalid or expired token")
+        require_project_member(project_id, fresh)
+        fresh["calendar_version"] = str(int(fresh.get("calendar_version", "1")) + 1)
+        store.add_user(fresh)
+        return {"url": _address(request, create_calendar_token(fresh, project_id))}
+
+    return store.atomic(apply)
 
 
 @router.get("/calendar/{token}.ics")

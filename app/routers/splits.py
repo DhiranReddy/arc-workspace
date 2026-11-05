@@ -26,15 +26,19 @@ def apply_split(
     )
 
     def attempt():
-        project = require_project_member(project_id, user)
-        previous = replay(payload.operation_id, project_id, user, "split", request_hash)
+        actor = UUID(user["id"])
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        project = require_project_member(project_id, fresh)
+        previous = replay(payload.operation_id, project_id, fresh, "split", request_hash)
         if previous is not None:
             return previous
         source = store.get_issue(issue_id)
         if not source or source.project_id != project_id:
             raise HTTPException(status_code=404, detail="Story not found")
         if source.sprint_id:
-            require_open_project_sprint(project_id, source.sprint_id, user)
+            require_open_project_sprint(project_id, source.sprint_id, fresh)
         if source.split_into or source.status is WorkStatus.DONE:
             raise HTTPException(
                 status_code=409, detail="Only an unfinished, active story can be split"
@@ -114,15 +118,15 @@ def apply_split(
             raise HTTPException(status_code=409, detail="This story changed. No split was saved.")
         store.record(
             project_id,
-            user,
-            f"{user['name']} split {source.title} into {len(children)} stories",
+            fresh,
+            f"{fresh['name']} split {source.title} into {len(children)} stories",
             "success",
         )
         store.save_mutation(
             MutationReceipt(
                 id=payload.operation_id,
                 project_id=project_id,
-                actor_id=UUID(user["id"]),
+                actor_id=actor,
                 kind="split",
                 fingerprint=request_hash,
                 issues=children,

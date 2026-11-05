@@ -151,22 +151,34 @@ def list_project_sprints(
 def create_project_holiday(
     project_id: UUID, payload: HolidayCreate, user: dict[str, str] = Depends(current_user)
 ) -> Holiday:
-    project = require_project_member(project_id, user)
-    if project.access_policy == 2 and not is_org_admin(project, user):
-        raise HTTPException(
-            status_code=403,
-            detail="Only an organization admin can assign holidays; request personal leave instead",
-        )
-    if payload.member_id and payload.member_id not in project.member_ids:
-        raise HTTPException(status_code=400, detail="Member is not part of the project")
-    holiday = store.add_holiday(Holiday(project_id=project_id, **payload.model_dump()))
-    who = store.get_member(payload.member_id) if payload.member_id else None
+    actor = UUID(user["id"])
+    holiday = Holiday(project_id=project_id, **payload.model_dump())
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        project = require_project_member(project_id, fresh)
+        if project.access_policy == 2 and not is_org_admin(project, fresh):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "Only an organization admin can assign holidays; request personal leave instead"
+                ),
+            )
+        if holiday.member_id and holiday.member_id not in project.member_ids:
+            raise HTTPException(status_code=400, detail="Member is not part of the project")
+        saved = store.add_holiday(holiday)
+        who = store.get_member(holiday.member_id) if holiday.member_id else None
+        return saved, fresh, who
+
+    holiday, fresh, who = store.atomic(apply)
     when = f"{holiday.start_date:%d %b}" + (
         f" to {holiday.end_date:%d %b}" if holiday.end_date != holiday.start_date else ""
     )
     store.record(
         project_id,
-        user,
+        fresh,
         f"Everyone is off {'half of ' if holiday.half_day else ''}{when} for {holiday.reason}"
         if not payload.member_id
         else f"{who.name if who else 'A teammate'} is away "
@@ -377,33 +389,49 @@ def list_project_holidays(
 def delete_project_holiday(
     project_id: UUID, holiday_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
-    project = require_project_member(project_id, user)
-    holiday = store.get_holiday(holiday_id)
-    ours = holiday and (
-        holiday.project_id == project_id
-        and (holiday.member_id in project.member_ids if holiday.member_id else True)
-    )
-    if not ours:
-        raise HTTPException(status_code=404, detail="Holiday not found")
-    if project.access_policy == 2 and not is_org_admin(project, user):
-        raise HTTPException(
-            status_code=403, detail="Only an organization admin can remove assigned holidays"
+    actor = UUID(user["id"])
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        project = require_project_member(project_id, fresh)
+        holiday = store.get_holiday(holiday_id)
+        ours = holiday and (
+            holiday.project_id == project_id
+            and (holiday.member_id in project.member_ids if holiday.member_id else True)
         )
-    request = store.get_leave_request(holiday_id)
-    if request and request.status == "approved":
-        raise HTTPException(status_code=409, detail="Cancel approved leave through its request")
-    store.delete_holiday(holiday_id)
+        if not ours:
+            raise HTTPException(status_code=404, detail="Holiday not found")
+        if project.access_policy == 2 and not is_org_admin(project, fresh):
+            raise HTTPException(
+                status_code=403, detail="Only an organization admin can remove assigned holidays"
+            )
+        request = store.get_leave_request(holiday_id)
+        if request and request.status == "approved":
+            raise HTTPException(status_code=409, detail="Cancel approved leave through its request")
+        store.delete_holiday(holiday_id)
+
+    store.atomic(apply)
 
 
 @router.post("/projects/{project_id}/work-logs", response_model=WorkLog, status_code=201)
 def create_project_work_log(
     project_id: UUID, payload: WorkLogCreate, user: dict[str, str] = Depends(current_user)
 ) -> WorkLog:
-    project, _ = require_open_project_sprint(project_id, payload.sprint_id, user)
-    if payload.member_id not in project.member_ids:
-        raise HTTPException(status_code=400, detail="Member is not part of the project")
-    log = store.add_work_log(WorkLog(**payload.model_dump()))
-    store.record(project_id, user, f"{user['name']} logged {log.hours_worked:g}h on {log.title}")
+    actor = UUID(user["id"])
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        project, _ = require_open_project_sprint(project_id, payload.sprint_id, fresh)
+        if payload.member_id not in project.member_ids:
+            raise HTTPException(status_code=400, detail="Member is not part of the project")
+        return store.add_work_log(WorkLog(**payload.model_dump())), fresh
+
+    log, fresh = store.atomic(apply)
+    store.record(project_id, fresh, f"{fresh['name']} logged {log.hours_worked:g}h on {log.title}")
     return log
 
 
@@ -736,38 +764,48 @@ def create_project_issue(
     background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> Issue:
-    if payload.sprint_id:
-        project, _ = require_open_project_sprint(project_id, payload.sprint_id, user)
-    else:
-        project = require_project_member(project_id, user)  # straight to the backlog
-    if payload.assignee_id and payload.assignee_id not in project.member_ids:
-        raise HTTPException(status_code=400, detail="Assignee is not part of the project")
-    check_epic(project_id, payload.epic_id)
+    actor = UUID(user["id"])
     issue = Issue(project_id=project_id, **payload.model_dump())
-    if issue.blocked_by:
-        _check_blockers(project_id, issue.id, issue.blocked_by)
-    if issue.status is WorkStatus.DONE:
-        issue.completed_on = project_today(project)
-    if issue.status is WorkStatus.IN_PROGRESS:
-        issue.started_on = project_today(project)
-    if issue.sprint_id is not None:
-        _check_wip_limit(project, issue)
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        project = require_project_member(project_id, fresh)
+        if issue.sprint_id:
+            project, sprint = require_open_project_sprint(project_id, issue.sprint_id, fresh)
+            sprint_name = sprint.name
+        else:
+            sprint_name = "the backlog"
+        if issue.assignee_id and issue.assignee_id not in project.member_ids:
+            raise HTTPException(status_code=400, detail="Assignee is not part of the project")
+        check_epic(project_id, issue.epic_id)
+        if issue.blocked_by:
+            _check_blockers(project_id, issue.id, issue.blocked_by)
+        if issue.status is WorkStatus.DONE:
+            issue.completed_on = project_today(project)
+        if issue.status is WorkStatus.IN_PROGRESS:
+            issue.started_on = project_today(project)
+        if issue.sprint_id is not None:
+            _check_wip_limit(project, issue)
+        return store.add_issue(issue), fresh, project, sprint_name
+
+    saved, fresh, project, sprint_name = store.atomic(apply)
     store.record(
         project_id,
-        user,
-        f"{user['name']} added {issue.title} to "
-        + (store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog"),
+        fresh,
+        f"{fresh['name']} added {saved.title} to {sprint_name}",
         "success",
     )
-    if issue.assignee_id:
+    if saved.assignee_id:
         background_tasks.add_task(
             tell_assigned,
             project,
-            UUID(user["id"]),
-            store.get_sprint(issue.sprint_id).name if issue.sprint_id else "the backlog",
-            {issue.assignee_id: [issue]},
+            actor,
+            sprint_name,
+            {saved.assignee_id: [saved]},
         )
-    return store.add_issue(issue)
+    return saved
 
 
 @router.patch("/projects/{project_id}/issues/{issue_id}", response_model=Issue)
@@ -820,8 +858,6 @@ def update_project_issue(
         _check_wip_limit(project, candidate, existing_issue_id=issue.id)
     check_epic(project_id, fields.get("epic_id"))
     moved_to = _check_move(project_id, issue, fields, user)
-    if moved_to is not None:
-        settle_issue_timers(project_id, [issue.id])
     # MemoryStore returns a shared object; edit a copy so a rejected write
     # cannot mutate the stored version before the conditional save.
     issue = issue.model_copy(deep=True)
@@ -842,7 +878,27 @@ def update_project_issue(
         issue.started_on = project_today(project)
     elif issue.status is WorkStatus.TODO:
         issue.started_on = None
-    saved = store.compare_and_save_issue(issue, read_version)
+    actor = UUID(user["id"])
+
+    def save_if_still_authorized():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        current_project = require_project_member(project_id, fresh)
+        current = store.get_issue(issue_id)
+        if not current or current.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Issue not found")
+        if "assignee_id" in fields and fields["assignee_id"] != current.assignee_id:
+            require_delivery_lead(current_project, fresh)
+        if issue.assignee_id and issue.assignee_id not in current_project.member_ids:
+            raise HTTPException(status_code=400, detail="Assignee is not part of the project")
+        if moved_to is not None:
+            # Settlement and the move share one transaction. Timed work is
+            # still attributed to the sprint it ran in if the move succeeds.
+            settle_issue_timers(project_id, [issue.id])
+        return store.compare_and_save_issue(issue, read_version)
+
+    saved = store.atomic(save_if_still_authorized)
     if saved is None:
         raise HTTPException(
             status_code=409,
@@ -884,6 +940,14 @@ def _project_issue(project_id: UUID, issue_id: UUID, user: dict[str, str]) -> Is
     if not issue or issue.project_id != project_id:
         raise HTTPException(status_code=404, detail="Issue not found")
     return issue
+
+
+def _current_project_issue(project_id: UUID, issue_id: UUID, actor: UUID) -> tuple[dict, Issue]:
+    """Recheck membership and the story inside a write transaction."""
+    fresh = store.get_user(actor)
+    if not fresh:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return fresh, _project_issue(project_id, issue_id, fresh)
 
 
 def _shown(comment: Comment) -> CommentView:
@@ -940,33 +1004,37 @@ def save_comment_draft(
     user: dict[str, str] = Depends(current_user),
 ) -> dict:
     """Save a draft without ever posting it; pending operations cannot be rebased."""
-    _project_issue(project_id, issue_id, user)
     actor = UUID(user["id"])
-    if payload.pending and (posted := store.get_comment(payload.pending.id)):
-        if posted.issue_id == issue_id and posted.author_id == actor:
-            raise HTTPException(409, "This comment operation is already posted")
     draft_id = uuid5(NAMESPACE_URL, f"arc:comment-draft:{actor}:{project_id}:{issue_id}")
     draft = payload.model_dump(mode="json", by_alias=True, exclude={"settled_operation"})
-    previous = store.workspace_records("comment_drafts", id=draft_id)
-    if previous and previous[0].draft.get("updatedAt", 0) > payload.updated_at:
-        raise HTTPException(409, "Comment draft changed on another device")
-    if previous and (old := previous[0].draft.get("pending")):
-        same = old == draft.get("pending")
-        settled = old.get("id") == str(payload.settled_operation or "")
-        if not same and not settled:
-            raise HTTPException(409, "An unconfirmed comment operation must be settled first")
-    store.save_workspace_record(
-        "comment_drafts",
-        CommentDraftRecord(
-            id=draft_id,
-            user_id=actor,
-            project_id=project_id,
-            issue_id=issue_id,
-            revision=payload.revision,
-            draft=draft,
-        ),
-    )
-    return draft
+
+    def apply():
+        _current_project_issue(project_id, issue_id, actor)
+        if payload.pending and (posted := store.get_comment(payload.pending.id)):
+            if posted.issue_id == issue_id and posted.author_id == actor:
+                raise HTTPException(409, "This comment operation is already posted")
+        previous = store.workspace_records("comment_drafts", id=draft_id)
+        if previous and previous[0].draft.get("updatedAt", 0) > payload.updated_at:
+            raise HTTPException(409, "Comment draft changed on another device")
+        if previous and (old := previous[0].draft.get("pending")):
+            same = old == draft.get("pending")
+            settled = old.get("id") == str(payload.settled_operation or "")
+            if not same and not settled:
+                raise HTTPException(409, "An unconfirmed comment operation must be settled first")
+        store.save_workspace_record(
+            "comment_drafts",
+            CommentDraftRecord(
+                id=draft_id,
+                user_id=actor,
+                project_id=project_id,
+                issue_id=issue_id,
+                revision=payload.revision,
+                draft=draft,
+            ),
+        )
+        return draft
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/issues/{issue_id}/comment-draft", status_code=204)
@@ -976,13 +1044,17 @@ def delete_comment_draft(
     revision: str = Query(min_length=1, max_length=200),
     user: dict[str, str] = Depends(current_user),
 ) -> Response:
-    _project_issue(project_id, issue_id, user)
     actor = UUID(user["id"])
     draft_id = uuid5(NAMESPACE_URL, f"arc:comment-draft:{actor}:{project_id}:{issue_id}")
-    rows = store.workspace_records("comment_drafts", id=draft_id)
-    if rows and rows[0].revision != revision:
-        raise HTTPException(409, "Comment draft changed on another device")
-    store.delete_where("comment_drafts", id=draft_id)
+
+    def apply():
+        _current_project_issue(project_id, issue_id, actor)
+        rows = store.workspace_records("comment_drafts", id=draft_id)
+        if rows and rows[0].revision != revision:
+            raise HTTPException(409, "Comment draft changed on another device")
+        store.delete_where("comment_drafts", id=draft_id)
+
+    store.atomic(apply)
     return Response(status_code=204)
 
 
@@ -1000,12 +1072,13 @@ def add_issue_comment(
 ) -> CommentView:
     """Say something on a story. Allowed on a closed sprint's too: talking about
     how a story went does not change what was delivered."""
-    issue = _project_issue(project_id, issue_id, user)
-    project = store.get_project(project_id)
+    _project_issue(project_id, issue_id, user)
     actor = UUID(user["id"])
     comment_id = payload.operation_id or uuid4()
 
     def attempt():
+        fresh, current_issue = _current_project_issue(project_id, issue_id, actor)
+        current_project = store.get_project(project_id)
         existing = store.get_comment(comment_id)
         if existing:
             if (
@@ -1018,7 +1091,7 @@ def add_issue_comment(
                     status_code=409,
                     detail="This comment operation was already used for different content",
                 )
-            return existing, False
+            return existing, False, fresh, current_issue, current_project
         return (
             store.add_comment(
                 Comment(
@@ -1027,16 +1100,20 @@ def add_issue_comment(
                     issue_id=issue_id,
                     author_id=actor,
                     text=payload.text,
-                    mentions=mentioned(payload.text, store.get_project_members(project)),
+                    mentions=mentioned(payload.text, store.get_project_members(current_project)),
                 )
             ),
             True,
+            fresh,
+            current_issue,
+            current_project,
         )
 
-    comment, created = store.atomic(attempt)
+    comment, created, fresh, current_issue, current_project = store.atomic(attempt)
     if created:
-        store.record(project_id, user, f"{user['name']} commented on {issue.title}")
-        background_tasks.add_task(tell_comment, project, issue, comment)
+        if current_project:
+            store.record(project_id, fresh, f"{fresh['name']} commented on {current_issue.title}")
+            background_tasks.add_task(tell_comment, current_project, current_issue, comment)
     return _shown(comment)
 
 
@@ -1049,13 +1126,20 @@ def delete_issue_comment(
 ) -> None:
     """Only whoever wrote a comment can take it back -- not a lead either, the
     same rule as the journal, so nobody's words are removed on their behalf."""
-    _project_issue(project_id, issue_id, user)
-    comment = store.get_comment(comment_id)
-    if not comment or comment.issue_id != issue_id:
-        raise HTTPException(status_code=404, detail="Comment not found")
-    if comment.author_id != UUID(user["id"]):
-        raise HTTPException(status_code=403, detail="Only whoever wrote a comment can remove it")
-    store.delete_comment(comment_id)
+    actor = UUID(user["id"])
+
+    def apply():
+        _current_project_issue(project_id, issue_id, actor)
+        comment = store.get_comment(comment_id)
+        if not comment or comment.issue_id != issue_id:
+            raise HTTPException(status_code=404, detail="Comment not found")
+        if comment.author_id != actor:
+            raise HTTPException(
+                status_code=403, detail="Only whoever wrote a comment can remove it"
+            )
+        store.delete_comment(comment_id)
+
+    store.atomic(apply)
 
 
 @router.post("/projects/{project_id}/sprints/{sprint_id}/plan", response_model=AssignmentPlan)
@@ -1636,20 +1720,28 @@ def _forget_blocker(project_id: UUID, issue_id: UUID) -> None:
 def delete_project_issue(
     project_id: UUID, issue_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
-    require_project_member(project_id, user)
-    issue = store.get_issue(issue_id)
-    if not issue or issue.project_id != project_id:
-        raise HTTPException(status_code=404, detail="Issue not found")
-    if issue.split_into:
-        raise HTTPException(status_code=409, detail="Split originals are kept as history")
-    if issue.sprint_id:
-        _, sprint = require_project_sprint(project_id, issue.sprint_id, user)
-        if sprint.closed_at:
-            raise HTTPException(status_code=409, detail="This sprint is closed")
-    settle_issue_timers(project_id, [issue.id])
-    _forget_blocker(project_id, issue_id)
-    store.delete_where("comments", issue_id=issue_id)
-    store.delete_issue(issue_id)
+    actor = UUID(user["id"])
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        require_project_member(project_id, fresh)
+        issue = store.get_issue(issue_id)
+        if not issue or issue.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Issue not found")
+        if issue.split_into:
+            raise HTTPException(status_code=409, detail="Split originals are kept as history")
+        if issue.sprint_id:
+            _, sprint = require_project_sprint(project_id, issue.sprint_id, fresh)
+            if sprint.closed_at:
+                raise HTTPException(status_code=409, detail="This sprint is closed")
+        settle_issue_timers(project_id, [issue.id])
+        _forget_blocker(project_id, issue_id)
+        store.delete_where("comments", issue_id=issue_id)
+        store.delete_issue(issue_id)
+
+    store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/sprints/{sprint_id}", status_code=204)

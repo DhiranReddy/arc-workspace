@@ -29,6 +29,13 @@ from .access import organization_for
 
 router = APIRouter(tags=["workspace"])
 
+
+def fresh_user(user):
+    actor = store.get_user(UUID(user["id"]))
+    if not actor or actor.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(401, "Invalid or expired token")
+    return actor
+
 REVIEW_AGE = timedelta(days=7)
 REVIEW_LIMIT = 24
 REVIEW_KEYS = {
@@ -116,43 +123,49 @@ def save_review_draft(
     payload: ReviewDraftSave,
     user: dict[str, str] = Depends(current_user),
 ) -> dict:
-    project = store.get_project(project_id)
-    actor = UUID(user["id"])
-    if not project or actor not in project.member_ids:
-        raise HTTPException(404, "Project not found")
-    record = _review_record(kind, entity_id, payload.record)
-    draft_id = uuid5(NAMESPACE_URL, f"arc:review:{actor}:{project_id}:{kind}:{entity_id}")
-    previous = store.workspace_records("review_drafts", id=draft_id)
-    if previous and previous[0].record.get("updatedAt", 0) > record["updatedAt"]:
-        raise HTTPException(409, "Review draft changed on another device")
-    if previous and previous[0].record.get("request"):
-        old = previous[0].record["request"]
-        operation = old.get("operation_id") if isinstance(old, dict) else None
-        if operation != str(payload.settled_operation or "") and old != record.get("request"):
-            raise HTTPException(409, "An unconfirmed review operation must be settled first")
-    mine = [
-        row
-        for row in store.workspace_records("review_drafts", user_id=actor)
-        if row.project_id == project_id and row.id != draft_id
-    ]
-    if len(mine) >= REVIEW_LIMIT:
-        removable = sorted(
-            (row for row in mine if not row.record.get("request")), key=lambda row: row.updated_at
+
+    def apply():
+        fresh = fresh_user(user)
+        project = store.get_project(project_id)
+        actor = UUID(fresh["id"])
+        if not project or actor not in project.member_ids:
+            raise HTTPException(404, "Project not found")
+        record = _review_record(kind, entity_id, payload.record)
+        draft_id = uuid5(NAMESPACE_URL, f"arc:review:{actor}:{project_id}:{kind}:{entity_id}")
+        previous = store.workspace_records("review_drafts", id=draft_id)
+        if previous and previous[0].record.get("updatedAt", 0) > record["updatedAt"]:
+            raise HTTPException(409, "Review draft changed on another device")
+        if previous and previous[0].record.get("request"):
+            old = previous[0].record["request"]
+            operation = old.get("operation_id") if isinstance(old, dict) else None
+            if operation != str(payload.settled_operation or "") and old != record.get("request"):
+                raise HTTPException(409, "An unconfirmed review operation must be settled first")
+        mine = [
+            row
+            for row in store.workspace_records("review_drafts", user_id=actor)
+            if row.project_id == project_id and row.id != draft_id
+        ]
+        if len(mine) >= REVIEW_LIMIT:
+            removable = sorted(
+                (row for row in mine if not row.record.get("request")),
+                key=lambda row: row.updated_at,
+            )
+            if not removable:
+                raise HTTPException(409, "Pending reviews occupy draft storage")
+            store.delete_where("review_drafts", id=removable[0].id)
+        saved = ReviewDraftRecord(
+            id=draft_id,
+            user_id=actor,
+            project_id=project_id,
+            kind=kind,
+            entity_id=entity_id,
+            revision=record["revision"],
+            record=record,
         )
-        if not removable:
-            raise HTTPException(409, "Pending reviews occupy draft storage")
-        store.delete_where("review_drafts", id=removable[0].id)
-    saved = ReviewDraftRecord(
-        id=draft_id,
-        user_id=actor,
-        project_id=project_id,
-        kind=kind,
-        entity_id=entity_id,
-        revision=record["revision"],
-        record=record,
-    )
-    store.save_workspace_record("review_drafts", saved)
-    return record
+        store.save_workspace_record("review_drafts", saved)
+        return record
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/review-drafts/{kind}/{entity_id}", status_code=204)
@@ -163,16 +176,20 @@ def delete_review_draft(
     revision: str = Query(min_length=1, max_length=200),
     user: dict[str, str] = Depends(current_user),
 ) -> Response:
-    actor = UUID(user["id"])
-    project = store.get_project(project_id)
-    if not project or actor not in project.member_ids:
-        raise HTTPException(404, "Project not found")
-    draft_id = uuid5(NAMESPACE_URL, f"arc:review:{actor}:{project_id}:{kind}:{entity_id}")
-    rows = store.workspace_records("review_drafts", id=draft_id)
-    if rows and rows[0].revision != revision:
-        raise HTTPException(409, "Review draft changed on another device")
-    store.delete_where("review_drafts", id=draft_id)
-    return Response(status_code=204)
+    def apply():
+        fresh = fresh_user(user)
+        actor = UUID(fresh["id"])
+        project = store.get_project(project_id)
+        if not project or actor not in project.member_ids:
+            raise HTTPException(404, "Project not found")
+        draft_id = uuid5(NAMESPACE_URL, f"arc:review:{actor}:{project_id}:{kind}:{entity_id}")
+        rows = store.workspace_records("review_drafts", id=draft_id)
+        if rows and rows[0].revision != revision:
+            raise HTTPException(409, "Review draft changed on another device")
+        store.delete_where("review_drafts", id=draft_id)
+        return Response(status_code=204)
+
+    return store.atomic(apply)
 
 
 def actions(actor, user):
@@ -370,8 +387,9 @@ class ReceiptInput(BaseModel):
 @router.post("/auth/me/actions/read")
 def read_actions(payload: ReceiptInput, user=Depends(current_user)):
     def apply():
-        actor = UUID(user["id"])
-        allowed = {i["key"] for i in actions(actor, user)}
+        fresh = fresh_user(user)
+        actor = UUID(fresh["id"])
+        allowed = {i["key"] for i in actions(actor, fresh)}
         if any(key not in allowed for key in payload.keys):
             raise HTTPException(404, "Action is no longer available")
         for key in payload.keys:
@@ -383,7 +401,7 @@ def read_actions(payload: ReceiptInput, user=Depends(current_user)):
         ]
         if story_ids:
             store.mark_read(actor, story_ids)
-        return inbox(Response(), 100, user)
+        return inbox(Response(), 100, fresh)
 
     return store.atomic(apply)
 
@@ -443,25 +461,30 @@ def my_workspace(
 
 @router.put("/auth/me/workspace/preferences")
 def set_preferences(payload: WorkPreferences, user=Depends(current_user)):
-    actor = UUID(user["id"])
-    return store.save_workspace_record(
-        "work_preferences", payload.model_copy(update={"id": actor, "user_id": actor})
-    )
+    def apply():
+        actor = UUID(fresh_user(user)["id"])
+        return store.save_workspace_record(
+            "work_preferences", payload.model_copy(update={"id": actor, "user_id": actor})
+        )
+
+    return store.atomic(apply)
 
 
 @router.put("/auth/me/appearance")
 def set_appearance(payload: AppearanceChange, user=Depends(current_user)):
-    actor = UUID(user["id"])
-    return store.save_workspace_record(
-        "ui_preferences", AppearancePreferences(id=actor, user_id=actor, theme=payload.theme)
-    )
+    def apply():
+        actor = UUID(fresh_user(user)["id"])
+        return store.save_workspace_record(
+            "ui_preferences", AppearancePreferences(id=actor, user_id=actor, theme=payload.theme)
+        )
+
+    return store.atomic(apply)
 
 
 @router.post("/auth/me/focus", status_code=201)
 def protect_focus(payload: FocusCreate, user=Depends(current_user)):
-    actor = UUID(user["id"])
-
     def apply():
+        actor = UUID(fresh_user(user)["id"])
         # Idempotent exact retry; UUID collisions never overwrite another person.
         existing = store.workspace_records("focus_blocks", id=payload.id)
         block = FocusBlock(user_id=actor, **payload.model_dump())
@@ -474,7 +497,11 @@ def protect_focus(payload: FocusCreate, user=Depends(current_user)):
 
 @router.delete("/auth/me/focus/{block_id}", status_code=204)
 def unprotect_focus(block_id: UUID, user=Depends(current_user)):
-    store.delete_where("focus_blocks", id=block_id, user_id=UUID(user["id"]))
+    def apply():
+        actor = UUID(fresh_user(user)["id"])
+        store.delete_where("focus_blocks", id=block_id, user_id=actor)
+
+    store.atomic(apply)
 
 
 def impact_data(actor, month):
@@ -543,7 +570,7 @@ class ImpactInput(BaseModel):
 @router.put("/auth/me/impact/{month}")
 def save_impact(month: str, payload: ImpactInput, user=Depends(current_user)):
     def apply():
-        actor = UUID(user["id"])
+        actor = UUID(fresh_user(user)["id"])
         data = impact_data(actor, month)
         if payload.version != data["version"]:
             raise HTTPException(

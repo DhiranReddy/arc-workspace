@@ -94,35 +94,43 @@ def remember(
     project_id: UUID, payload: list[MemoryCreate], user: dict[str, str] = Depends(current_user)
 ) -> list[Memory]:
     """Record one or more memories. A list, so reviewed extractions save together."""
-    project = require_project_member(project_id, user)
     if not 1 <= len(payload) <= 50:
         raise HTTPException(status_code=400, detail="Send between 1 and 50 memories")
-    if any(item.member_id and item.member_id not in project.member_ids for item in payload):
-        raise HTTPException(status_code=400, detail="A memory is about someone not in the project")
-    saved = store.add_memories(
-        [
-            Memory(project_id=project_id, author_id=UUID(user["id"]), **item.model_dump())
-            for item in payload
-        ]
-    )
-    store.record(
-        project_id,
-        user,
-        f"{user['name']} added {len(saved)} to the team memory"
-        if len(saved) > 1
-        else f"{user['name']} remembered: {saved[0].summary}",
-        "success",
-    )
-    return saved
+    actor = UUID(user["id"])
+    memories = [
+        Memory(project_id=project_id, author_id=actor, **item.model_dump()) for item in payload
+    ]
+
+    def apply():
+        fresh, project = _fresh_member(project_id, user)
+        if any(item.member_id and item.member_id not in project.member_ids for item in memories):
+            raise HTTPException(
+                status_code=400, detail="A memory is about someone not in the project"
+            )
+        saved = store.add_memories(memories)
+        store.record(
+            project_id,
+            fresh,
+            f"{fresh['name']} added {len(saved)} to the team memory"
+            if len(saved) > 1
+            else f"{fresh['name']} remembered: {saved[0].summary}",
+            "success",
+        )
+        return saved
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/memories/{memory_id}", status_code=204)
 def forget(project_id: UUID, memory_id: UUID, user: dict[str, str] = Depends(current_user)) -> None:
-    require_project_member(project_id, user)
-    memory = store.get_memory(memory_id)
-    if not memory or memory.project_id != project_id:
-        raise HTTPException(status_code=404, detail="Memory not found")
-    store.delete_memory(memory_id)
+    def apply():
+        _fresh_member(project_id, user)
+        memory = store.get_memory(memory_id)
+        if not memory or memory.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        store.delete_memory(memory_id)
+
+    store.atomic(apply)
 
 
 @router.post("/projects/{project_id}/memory/ask", response_model=MemoryAnswer)
@@ -187,29 +195,33 @@ def save_work_entry_draft(
     payload: JournalDraftSave,
     user: dict[str, str] = Depends(current_user),
 ) -> dict:
-    require_project_member(project_id, user)
     actor = UUID(user["id"])
     draft_id = uuid5(NAMESPACE_URL, f"arc:journal-draft:{actor}:{project_id}")
     draft = payload.model_dump(mode="json", by_alias=True, exclude={"settled_revision"})
-    previous = store.workspace_records("journal_drafts", id=draft_id)
-    if previous and previous[0].draft.get("updatedAt", 0) > payload.updated_at:
-        raise HTTPException(409, "Journal draft changed on another device")
-    if previous and previous[0].draft.get("pending"):
-        same = previous[0].draft["pending"] == draft.get("pending")
-        settled = previous[0].revision == payload.settled_revision
-        if not same and not settled:
-            raise HTTPException(409, "An unconfirmed journal save must be settled first")
-    store.save_workspace_record(
-        "journal_drafts",
-        JournalDraftRecord(
-            id=draft_id,
-            user_id=actor,
-            project_id=project_id,
-            revision=payload.revision,
-            draft=draft,
-        ),
-    )
-    return draft
+
+    def apply():
+        _fresh_member(project_id, user)
+        previous = store.workspace_records("journal_drafts", id=draft_id)
+        if previous and previous[0].draft.get("updatedAt", 0) > payload.updated_at:
+            raise HTTPException(409, "Journal draft changed on another device")
+        if previous and previous[0].draft.get("pending"):
+            same = previous[0].draft["pending"] == draft.get("pending")
+            settled = previous[0].revision == payload.settled_revision
+            if not same and not settled:
+                raise HTTPException(409, "An unconfirmed journal save must be settled first")
+        store.save_workspace_record(
+            "journal_drafts",
+            JournalDraftRecord(
+                id=draft_id,
+                user_id=actor,
+                project_id=project_id,
+                revision=payload.revision,
+                draft=draft,
+            ),
+        )
+        return draft
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/work-entry-draft", status_code=204)
@@ -218,13 +230,17 @@ def delete_work_entry_draft(
     revision: str = Query(min_length=1, max_length=200),
     user: dict[str, str] = Depends(current_user),
 ) -> Response:
-    require_project_member(project_id, user)
     actor = UUID(user["id"])
     draft_id = uuid5(NAMESPACE_URL, f"arc:journal-draft:{actor}:{project_id}")
-    rows = store.workspace_records("journal_drafts", id=draft_id)
-    if rows and rows[0].revision != revision:
-        raise HTTPException(409, "Journal draft changed on another device")
-    store.delete_where("journal_drafts", id=draft_id)
+
+    def apply():
+        _fresh_member(project_id, user)
+        rows = store.workspace_records("journal_drafts", id=draft_id)
+        if rows and rows[0].revision != revision:
+            raise HTTPException(409, "Journal draft changed on another device")
+        store.delete_where("journal_drafts", id=draft_id)
+
+    store.atomic(apply)
     return Response(status_code=204)
 
 
@@ -236,28 +252,26 @@ def log_work(
     user: dict[str, str] = Depends(current_user),
 ) -> list[WorkEntry]:
     """Add what you got done. A list, so five small things go in at once."""
-    require_project_member(project_id, user)
     if not 1 <= len(payload) <= 30:
         raise HTTPException(status_code=400, detail="Send between 1 and 30 entries")
+    actor = UUID(user["id"])
+    entries = [
+        WorkEntry(project_id=project_id, member_id=actor, **item.model_dump()) for item in payload
+    ]
     if operation_id is None:
-        return store.add_work_entries(
-            [
-                WorkEntry(project_id=project_id, member_id=UUID(user["id"]), **item.model_dump())
-                for item in payload
-            ]
-        )
+        def add():
+            _fresh_member(project_id, user)
+            return store.add_work_entries(entries)
+
+        return store.atomic(add)
     request_hash = fingerprint("journal", [item.model_dump(mode="json") for item in payload])
 
     def attempt():
+        _fresh_member(project_id, user)
         previous = replay_receipt(operation_id, project_id, user, "journal", request_hash)
         if previous is not None:
             return previous.work_entries
-        entries = store.add_work_entries(
-            [
-                WorkEntry(project_id=project_id, member_id=UUID(user["id"]), **item.model_dump())
-                for item in payload
-            ]
-        )
+        saved = store.add_work_entries(entries)
         store.save_mutation(
             MutationReceipt(
                 id=operation_id,
@@ -265,10 +279,10 @@ def log_work(
                 actor_id=UUID(user["id"]),
                 kind="journal",
                 fingerprint=request_hash,
-                work_entries=entries,
+                work_entries=saved,
             )
         )
-        return entries
+        return saved
 
     return store.atomic(attempt)
 
@@ -302,13 +316,18 @@ def my_work(
 def unlog_work(
     project_id: UUID, entry_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
-    require_project_member(project_id, user)
-    entry = store.get_work_entry(entry_id)
-    # Someone else's entry is reported as missing, not as forbidden: its
-    # existence is part of their journal too.
-    if not entry or entry.project_id != project_id or entry.member_id != UUID(user["id"]):
-        raise HTTPException(status_code=404, detail="Entry not found")
-    store.delete_work_entry(entry_id)
+    actor = UUID(user["id"])
+
+    def apply():
+        _fresh_member(project_id, user)
+        entry = store.get_work_entry(entry_id)
+        # Someone else's entry is reported as missing, not as forbidden: its
+        # existence is part of their journal too.
+        if not entry or entry.project_id != project_id or entry.member_id != actor:
+            raise HTTPException(status_code=404, detail="Entry not found")
+        store.delete_work_entry(entry_id)
+
+    store.atomic(apply)
 
 
 @router.get("/projects/{project_id}/members/{member_id}/review", response_model=WorkReview)
@@ -389,26 +408,34 @@ def set_goal(
     user: dict[str, str] = Depends(current_user),
 ) -> Goal:
     """Set by the person or their lead, usually at the start of a quarter."""
-    _person(project_id, member_id, user)
-    return store.add_goal(
-        Goal(
-            project_id=project_id,
-            member_id=member_id,
-            created_by=UUID(user["id"]),
-            **payload.model_dump(),
-        )
+    goal = Goal(
+        project_id=project_id,
+        member_id=member_id,
+        created_by=UUID(user["id"]),
+        **payload.model_dump(),
     )
+
+    def apply():
+        fresh, _ = _fresh_member(project_id, user)
+        _person(project_id, member_id, fresh)
+        return store.add_goal(goal)
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/members/{member_id}/goals/{goal_id}", status_code=204)
 def drop_goal(
     project_id: UUID, member_id: UUID, goal_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
-    _person(project_id, member_id, user)
-    goal = store.get_goal(goal_id)
-    if not goal or goal.project_id != project_id or goal.member_id != member_id:
-        raise HTTPException(status_code=404, detail="Goal not found")
-    store.delete_goal(goal_id)
+    def apply():
+        fresh, _ = _fresh_member(project_id, user)
+        _person(project_id, member_id, fresh)
+        goal = store.get_goal(goal_id)
+        if not goal or goal.project_id != project_id or goal.member_id != member_id:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        store.delete_goal(goal_id)
+
+    store.atomic(apply)
 
 
 @router.get("/projects/{project_id}/members/{member_id}/reviews", response_model=list[SavedReview])
@@ -453,13 +480,14 @@ def save_review(
     def keep():
         # Read the latest notes inside the write transaction, after synthesis.
         # A refreshed snapshot must not overwrite a concurrently saved draft.
-        _person(project_id, member_id, user)
+        fresh, _ = _fresh_member(project_id, user)
+        _person(project_id, member_id, fresh)
         existing = _saved(project_id, member_id, period)
         if existing:
             existing.review = review
-            existing.saved_by = UUID(user["id"])
+            existing.saved_by = UUID(fresh["id"])
             existing.saved_at = datetime.now(UTC)
-            return review_for(store.save_review(existing), user)
+            return review_for(store.save_review(existing), fresh)
         return review_for(
             store.save_review(
                 SavedReview(
@@ -467,10 +495,10 @@ def save_review(
                     member_id=member_id,
                     period=period,
                     review=review,
-                    saved_by=UUID(user["id"]),
+                    saved_by=UUID(fresh["id"]),
                 )
             ),
-            user,
+            fresh,
         )
 
     return store.atomic(keep)
@@ -495,17 +523,18 @@ def _write_review_notes(project_id, member_id, period, payload, user):
     Each only their own part: a lead cannot put words in the self-review, and
     nobody writes the lead's comment on their own review.
     """
-    project, _ = _person(project_id, member_id, user)
+    fresh, _ = _fresh_member(project_id, user)
+    project, _ = _person(project_id, member_id, fresh)
     saved = _saved(project_id, member_id, period)
     if not saved:
         raise HTTPException(status_code=404, detail="Save the review before writing about it")
-    me = UUID(user["id"])
+    me = UUID(fresh["id"])
     if payload.self_review is not None:
         if me != member_id:
             raise HTTPException(status_code=403, detail="Only they can write their self-review")
         saved.self_review = payload.self_review.strip()
     if payload.lead_comment is not None:
-        if me == member_id or not is_manager_of(project, user, member_id):
+        if me == member_id or not is_manager_of(project, fresh, member_id):
             raise HTTPException(
                 status_code=403, detail="Only the assigned manager can write manager feedback"
             )
@@ -515,7 +544,7 @@ def _write_review_notes(project_id, member_id, period, payload, user):
         else:
             saved.lead_comment = payload.lead_comment.strip()
             saved.lead_comment_by = me
-    return review_for(store.save_review(saved), user)
+    return review_for(store.save_review(saved), fresh)
 
 
 def review_for(saved: SavedReview, user: dict[str, str]) -> SavedReview:
@@ -534,35 +563,36 @@ def publish_feedback(
     project_id: UUID, member_id: UUID, period: str, user: dict[str, str] = Depends(current_user)
 ):
     def apply():
-        project, _ = _person(project_id, member_id, user)
-        if not is_manager_of(project, user, member_id):
+        fresh, _ = _fresh_member(project_id, user)
+        project, _ = _person(project_id, member_id, fresh)
+        if not is_manager_of(project, fresh, member_id):
             raise HTTPException(
                 status_code=403, detail="Only the assigned manager can publish feedback"
             )
         saved = _saved(project_id, member_id, period)
         if (
             not saved
-            or saved.manager_draft_by != UUID(user["id"])
+            or saved.manager_draft_by != UUID(fresh["id"])
             or not saved.manager_draft.strip()
         ):
             raise HTTPException(
                 status_code=409, detail="Save your manager feedback draft before publishing"
             )
         saved.lead_comment = saved.manager_draft
-        saved.lead_comment_by = UUID(user["id"])
+        saved.lead_comment_by = UUID(fresh["id"])
         saved.published_at = datetime.now(UTC)
         saved.feedback_version += 1
         saved.feedback_history.append(
             {
                 "version": saved.feedback_version,
                 "text": saved.lead_comment,
-                "by": user["id"],
+                "by": fresh["id"],
                 "at": saved.published_at.isoformat(),
             }
         )
         saved.manager_draft = ""
         saved.manager_draft_by = None
-        return review_for(store.save_review(saved), user)
+        return review_for(store.save_review(saved), fresh)
 
     return store.atomic(apply)
 

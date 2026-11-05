@@ -37,7 +37,7 @@ async def upload_image(
     def apply() -> Attachment:
         # Membership can change while a slow request body is arriving.
         fresh = store.get_user(actor)
-        if not fresh:
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
             raise HTTPException(status_code=401, detail="Invalid or expired token")
         require_project_member(project_id, fresh)
         existing = store.get_project_attachments(project_id)

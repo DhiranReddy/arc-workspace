@@ -34,12 +34,20 @@ from ..transactions import atomic_write
 router = APIRouter(tags=["projects"])
 
 
+def fresh_actor(user: dict[str, str]) -> dict[str, str]:
+    actor = store.get_user(UUID(user["id"]))
+    if not actor or actor.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return actor
+
+
 @router.post("/projects", response_model=Project, status_code=201)
 @atomic_write(lambda: store)
 def create_project(
     payload: ProjectCreate,
     user: dict[str, str] = Depends(current_user),
 ) -> Project:
+    user = fresh_actor(user)
     user_id = UUID(user["id"])
     name = payload.name.strip()
     if not name:
@@ -79,16 +87,20 @@ def create_project(
 def update_project(
     project_id: UUID, payload: ProjectUpdate, user: dict[str, str] = Depends(current_user)
 ) -> Project:
-    project = require_project_lead(project_id, user, "change settings")
-    if payload.name is not None and not payload.name.strip():
-        raise HTTPException(status_code=422, detail="Project name must not be blank")
-    for field in payload.model_fields_set:
-        value = getattr(payload, field)  # parsed, so columns stay columns
-        # A null time turns that message off; a null name or timezone means nothing.
-        if value is None and field in ("name", "timezone", "columns", "use_model"):
-            continue
-        setattr(project, field, value.strip() if field == "name" else value)
-    return store.save_project(project)
+    def apply():
+        fresh = fresh_actor(user)
+        project = require_project_lead(project_id, fresh, "change settings")
+        if payload.name is not None and not payload.name.strip():
+            raise HTTPException(status_code=422, detail="Project name must not be blank")
+        for field in payload.model_fields_set:
+            value = getattr(payload, field)  # parsed, so columns stay columns
+            # A null time turns that message off; a null name or timezone means nothing.
+            if value is None and field in ("name", "timezone", "columns", "use_model"):
+                continue
+            setattr(project, field, value.strip() if field == "name" else value)
+        return store.save_project(project)
+
+    return store.atomic(apply)
 
 
 def _require_owner(project_id: UUID, user: dict[str, str], action: str) -> Project:
@@ -106,43 +118,50 @@ def change_role(
     user: dict[str, str] = Depends(current_user),
 ) -> Project:
     """Make someone a lead, or a member again. The owner decides."""
-    project = _require_owner(project_id, user, "change roles")
-    if member_id not in project.member_ids:
-        raise HTTPException(status_code=404, detail="Member not found")
-    if member_id == project.owner_id:
-        raise HTTPException(status_code=400, detail="The owner is always a lead")
-    leads = [lead for lead in project.lead_ids if lead != member_id]
-    project.lead_ids = [*leads, member_id] if payload.role == "lead" else leads
-    member = store.get_member(member_id)
-    store.record(
-        project_id,
-        user,
-        f"{member.name if member else 'A teammate'} is now "
-        + ("a project lead" if payload.role == "lead" else "a member"),
-    )
-    return store.save_project(project)
+    def apply():
+        fresh = fresh_actor(user)
+        project = _require_owner(project_id, fresh, "change roles")
+        if member_id not in project.member_ids:
+            raise HTTPException(status_code=404, detail="Member not found")
+        if member_id == project.owner_id:
+            raise HTTPException(status_code=400, detail="The owner is always a lead")
+        leads = [lead for lead in project.lead_ids if lead != member_id]
+        project.lead_ids = [*leads, member_id] if payload.role == "lead" else leads
+        member = store.get_member(member_id)
+        store.record(
+            project_id,
+            fresh,
+            f"{member.name if member else 'A teammate'} is now "
+            + ("a project lead" if payload.role == "lead" else "a member"),
+        )
+        return store.save_project(project)
+
+    return store.atomic(apply)
 
 
 @router.post("/projects/{project_id}/transfer", response_model=Project)
-@atomic_write(lambda: store)
 def transfer_ownership(
     project_id: UUID, payload: OwnershipTransfer, user: dict[str, str] = Depends(current_user)
 ) -> Project:
     """Hand the project to another member. The old owner stays on as a lead."""
-    project = _require_owner(project_id, user, "hand the project over")
-    if not verify_password(payload.password, user["password_hash"]):
-        ratelimit.failed_reauthentication(user["id"])
-        raise HTTPException(status_code=403, detail="That password is not right")
-    if payload.member_id not in project.member_ids or payload.member_id == project.owner_id:
-        raise HTTPException(status_code=400, detail="Choose another member of this project")
-    previous = project.owner_id
-    project.owner_id = payload.member_id
-    project.lead_ids = [lead for lead in project.lead_ids if lead != payload.member_id]
-    project.lead_ids.append(previous)
-    member = store.get_member(payload.member_id)
-    name = member.name if member else "A teammate"
-    store.record(project_id, user, f"{name} now owns the project")
-    return store.save_project(project)
+    def apply():
+        fresh = fresh_actor(user)
+        project = _require_owner(project_id, fresh, "hand the project over")
+        if not verify_password(payload.password, fresh["password_hash"]):
+            ratelimit.failed_reauthentication(fresh["id"])
+            raise HTTPException(status_code=403, detail="That password is not right")
+        if payload.member_id not in project.member_ids or payload.member_id == project.owner_id:
+            raise HTTPException(status_code=400, detail="Choose another member of this project")
+        previous = project.owner_id
+        project.owner_id = payload.member_id
+        project.lead_ids = [lead for lead in project.lead_ids if lead != payload.member_id]
+        project.lead_ids.append(previous)
+        member = store.get_member(payload.member_id)
+        name = member.name if member else "A teammate"
+        store.record(project_id, fresh, f"{name} now owns the project")
+        return store.save_project(project)
+
+    return store.atomic(apply)
 
 
 @router.get("/projects/{project_id}/events")
@@ -244,9 +263,7 @@ def invite_to_project(
     email = payload.email.lower().strip()
 
     def apply():
-        fresh = store.get_user(user_id)
-        if not fresh:
-            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        fresh = fresh_actor(user)
         project = require_project_lead(project_id, fresh, "invite people")
         account = store.find_user_by_email(email)
         if account and UUID(account["id"]) in project.member_ids:
@@ -298,13 +315,15 @@ def cancel_project_invitation(
     invitation_id: UUID,
     user: dict[str, str] = Depends(current_user),
 ) -> None:
-    require_project_lead(project_id, user, "cancel invitations")
-    invitation = store.get_invitation(invitation_id)
-    if not invitation:
-        raise HTTPException(status_code=404, detail="Invitation not found")
-    if invitation.project_id != project_id:
-        raise HTTPException(status_code=404, detail="Invitation not found")
-    store.delete_invitation(invitation_id)
+    def apply():
+        fresh = fresh_actor(user)
+        require_project_lead(project_id, fresh, "cancel invitations")
+        invitation = store.get_invitation(invitation_id)
+        if not invitation or invitation.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Invitation not found")
+        store.delete_invitation(invitation_id)
+
+    store.atomic(apply)
 
 
 @router.post("/invitations/{invitation_id}/accept", response_model=Project)
@@ -313,6 +332,7 @@ def accept_invitation(
     invitation_id: UUID,
     user: dict[str, str] = Depends(current_user),
 ) -> Project:
+    user = fresh_actor(user)
     invitation = store.get_invitation(invitation_id)
     project = store.get_project(invitation.project_id) if invitation else None
     if not invitation or not project:

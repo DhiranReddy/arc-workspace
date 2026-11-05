@@ -59,10 +59,14 @@ def book_one_on_one(
     user: dict[str, str] = Depends(current_user),
 ) -> OneOnOne:
     def apply():
-        project = require_project_member(project_id, user)
+        actor = UUID(user["id"])
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        project = require_project_member(project_id, fresh)
         if member_id not in project.member_ids:
             raise HTTPException(status_code=404, detail="Member not found")
-        if str(member_id) != user["id"] and not is_manager_of(project, user, member_id):
+        if member_id != actor and not is_manager_of(project, fresh, member_id):
             raise HTTPException(status_code=403, detail="Only your manager books this one-to-one")
         if payload.at < datetime.now(UTC) - RUNNING:
             raise HTTPException(status_code=400, detail="That time has already passed")
@@ -72,7 +76,7 @@ def book_one_on_one(
             organization = store.get_organization(project.organization_id)
             if organization and conflicts(
                 organization,
-                [member_id, UUID(user["id"])],
+                [member_id, actor],
                 payload.at,
                 payload.at + timedelta(minutes=30),
             ):
@@ -81,7 +85,7 @@ def book_one_on_one(
             OneOnOne(
                 project_id=project_id,
                 member_id=member_id,
-                booked_by=UUID(user["id"]),
+                booked_by=actor,
                 **payload.model_dump(),
             )
         )
@@ -93,10 +97,20 @@ def book_one_on_one(
 def cancel_one_on_one(
     project_id: UUID, meeting_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
-    project = require_project_member(project_id, user)
-    meeting = store.get_one_on_one(meeting_id)
-    if not meeting or meeting.project_id != project_id:
-        raise HTTPException(status_code=404, detail="One-to-one not found")
-    if str(meeting.member_id) != user["id"] and not is_manager_of(project, user, meeting.member_id):
-        raise HTTPException(status_code=403, detail="Only a lead cancels someone else's one-to-one")
-    store.delete_one_on_one(meeting_id)
+    actor = UUID(user["id"])
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        project = require_project_member(project_id, fresh)
+        meeting = store.get_one_on_one(meeting_id)
+        if not meeting or meeting.project_id != project_id:
+            raise HTTPException(status_code=404, detail="One-to-one not found")
+        if meeting.member_id != actor and not is_manager_of(project, fresh, meeting.member_id):
+            raise HTTPException(
+                status_code=403, detail="Only a lead cancels someone else's one-to-one"
+            )
+        store.delete_one_on_one(meeting_id)
+
+    store.atomic(apply)

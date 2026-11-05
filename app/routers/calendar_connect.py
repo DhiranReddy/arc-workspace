@@ -42,6 +42,13 @@ OUTBOUND_HOSTS = {
 }
 
 
+def live_actor(user, token):
+    actor = current_user(token)
+    if actor["id"] != user["id"]:
+        raise HTTPException(401, "Invalid or expired token")
+    return actor
+
+
 def cipher():
     try:
         return Fernet(settings.calendar_encryption_key.encode())
@@ -189,15 +196,17 @@ def callback(provider: str, request: Request, state: str = "", code: str = "", e
     if not tokens.get("refresh_token"):
         raise HTTPException(400, "Offline calendar access was not granted. Reconnect with consent.")
     actor = UUID(user["id"])
-    # A sign-out during the provider exchange must not create a connection.
-    current_user(data["token"])
     connection = CalendarConnection(
         id=identity(actor, f"calendar:{provider}"),
         user_id=actor,
         provider=provider,
         encrypted_refresh=cipher().encrypt(tokens["refresh_token"].encode()).decode(),
     )
-    store.save_workspace_record("calendar_connections", connection)
+    def save_connection():
+        live_actor(user, data["token"])
+        store.save_workspace_record("calendar_connections", connection)
+
+    store.atomic(save_connection)
     return response
 
 
@@ -247,7 +256,11 @@ def read_busy(provider, token, start, end):
 
 
 @router.post("/{provider}/sync")
-def sync(provider: str, user=Depends(current_user)):
+def sync(
+    provider: str,
+    token=Depends(oauth2_scheme),
+    user=Depends(current_user),
+):
     actor = UUID(user["id"])
     records = store.workspace_records("calendar_connections", user_id=actor, provider=provider)
     if not records:
@@ -257,7 +270,7 @@ def sync(provider: str, user=Depends(current_user)):
         refresh = cipher().decrypt(record.encrypted_refresh.encode()).decode()
     except InvalidToken as error:
         raise HTTPException(409, "Calendar key changed. Disconnect and connect again.") from error
-    token = call(
+    provider_tokens = call(
         PROVIDERS[provider][1],
         form={
             "grant_type": "refresh_token",
@@ -266,14 +279,14 @@ def sync(provider: str, user=Depends(current_user)):
             "client_secret": getattr(settings, f"{provider}_client_secret"),
         },
     )
-    if not token.get("access_token"):
+    if not provider_tokens.get("access_token"):
         raise HTTPException(502, "Calendar consent needs renewal. Reconnect your account.")
     start = datetime.now(UTC)
     end = start + timedelta(days=30)
-    busy = read_busy(provider, token["access_token"], start, end)
+    busy = read_busy(provider, provider_tokens["access_token"], start, end)
 
     def apply():
-        current_user_token = store.get_user(actor)
+        current_user_token = live_actor(user, token)
         current = store.workspace_records("calendar_connections", user_id=actor, provider=provider)
         if (
             not current_user_token
@@ -282,8 +295,10 @@ def sync(provider: str, user=Depends(current_user)):
         ):
             raise HTTPException(409, "Calendar connection changed during sync")
         record.busy, record.synced_at, record.window_end = busy, start, end
-        if token.get("refresh_token"):
-            record.encrypted_refresh = cipher().encrypt(token["refresh_token"].encode()).decode()
+        if provider_tokens.get("refresh_token"):
+            record.encrypted_refresh = (
+                cipher().encrypt(provider_tokens["refresh_token"].encode()).decode()
+            )
         store.save_workspace_record("calendar_connections", record)
 
     store.atomic(apply)
@@ -291,5 +306,13 @@ def sync(provider: str, user=Depends(current_user)):
 
 
 @router.delete("/{provider}", status_code=204)
-def disconnect(provider: str, user=Depends(current_user)):
-    store.delete_where("calendar_connections", user_id=UUID(user["id"]), provider=provider)
+def disconnect(
+    provider: str,
+    token=Depends(oauth2_scheme),
+    user=Depends(current_user),
+):
+    def apply():
+        actor = live_actor(user, token)
+        store.delete_where("calendar_connections", user_id=UUID(actor["id"]), provider=provider)
+
+    store.atomic(apply)

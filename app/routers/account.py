@@ -25,6 +25,20 @@ from .time_off import time_off_for
 router = APIRouter(prefix="/auth/me", tags=["account"])
 
 
+def _fresh_actor(user: dict[str, str], token: str) -> dict[str, str]:
+    decoded = decode_access_token(token)
+    fresh = store.get_user(UUID(user["id"]))
+    if (
+        not decoded
+        or decoded[0] != UUID(user["id"])
+        or not fresh
+        or fresh.get("token_version", "1") != decoded[1]
+        or (decoded[2] and store.claimed(revoked_session(decoded[2])))
+    ):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return fresh
+
+
 def _live(session: Session, user: dict[str, str]) -> bool:
     """Signed in still: not ended everywhere since, nor expired, nor signed out."""
     return (
@@ -64,8 +78,13 @@ def list_sessions(
 
 @router.delete("/sessions/{session_id}", status_code=204)
 @atomic_write(lambda: store)
-def end_session(session_id: UUID, user: dict[str, str] = Depends(current_user)) -> None:
+def end_session(
+    session_id: UUID,
+    token: str = Depends(oauth2_scheme),
+    user: dict[str, str] = Depends(current_user),
+) -> None:
     """Sign one device out, as if signing out on it."""
+    user = _fresh_actor(user, token)
     session = next(
         (s for s in store.get_user_sessions(UUID(user["id"])) if s.id == session_id), None
     )
@@ -106,12 +125,17 @@ def my_notifications(
 
 
 @router.post("/notifications/read", response_model=NotificationInbox)
+@atomic_write(lambda: store)
 def read_notifications(
-    payload: NotificationsRead, user: dict[str, str] = Depends(current_user)
+    payload: NotificationsRead,
+    token: str = Depends(oauth2_scheme),
+    user: dict[str, str] = Depends(current_user),
 ) -> NotificationInbox:
     """Mark some read, or all of them. Only ever your own."""
-    store.mark_read(UUID(user["id"]), payload.ids)
-    unread, items = store.get_notifications(UUID(user["id"]))
+    user = _fresh_actor(user, token)
+    actor = UUID(user["id"])
+    store.mark_read(actor, payload.ids)
+    unread, items = store.get_notifications(actor)
     return NotificationInbox(unread=unread, items=items)
 
 
@@ -226,7 +250,9 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
 @router.delete("", status_code=204)
 @atomic_write(lambda: store)
 def delete_my_account(
-    payload: AccountDeletion, user: dict[str, str] = Depends(current_user)
+    payload: AccountDeletion,
+    token: str = Depends(oauth2_scheme),
+    user: dict[str, str] = Depends(current_user),
 ) -> None:
     """Erase your account and what is personal to you.
 
@@ -237,6 +263,7 @@ def delete_my_account(
     A project you own with other people in it has to be handed over first; one
     you own alone is deleted with everything in it.
     """
+    user = _fresh_actor(user, token)
     if not verify_password(payload.password, user["password_hash"]):
         ratelimit.failed_reauthentication(user["id"])
         raise HTTPException(status_code=403, detail="That password is not right")

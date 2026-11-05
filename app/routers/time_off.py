@@ -7,11 +7,19 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..dependencies import current_user
+from ..models import Organization
 from ..organization_models import OrganizationTimeOff, TimeOffCreate
 from ..store import store
 from .access import organization_for
 
 router = APIRouter(tags=["organization"])
+
+
+def fresh_admin(org_id: UUID, user: dict[str, str]) -> tuple[dict[str, str], Organization]:
+    fresh = store.get_user(UUID(user["id"]))
+    if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return fresh, organization_for(org_id, fresh, admin=True)
 
 
 def time_off_for(org, actor, admin=False):
@@ -45,13 +53,13 @@ def list_time_off(
 @router.post("/organizations/{org_id}/time-off", status_code=201)
 def create_time_off(org_id: UUID, payload: TimeOffCreate, user=Depends(current_user)):
     def apply():
-        org = organization_for(org_id, user, admin=True)
+        fresh, org = fresh_admin(org_id, user)
         existing = store.workspace_records("organization_time_off", id=payload.id)
         if existing:
             row = existing[0]
             if (
                 row.organization_id != org.id
-                or str(row.created_by) != user["id"]
+                or str(row.created_by) != fresh["id"]
                 or row.model_dump(include=set(TimeOffCreate.model_fields)) != payload.model_dump()
             ):
                 raise HTTPException(409, "This time-off ID has already been used")
@@ -63,7 +71,7 @@ def create_time_off(org_id: UUID, payload: TimeOffCreate, user=Depends(current_u
         return store.save_workspace_record(
             "organization_time_off",
             OrganizationTimeOff(
-                organization_id=org.id, created_by=UUID(user["id"]), **payload.model_dump()
+                organization_id=org.id, created_by=UUID(fresh["id"]), **payload.model_dump()
             ),
         )
 
@@ -73,7 +81,7 @@ def create_time_off(org_id: UUID, payload: TimeOffCreate, user=Depends(current_u
 @router.delete("/organizations/{org_id}/time-off/{record_id}", status_code=204)
 def cancel_time_off(org_id: UUID, record_id: UUID, user=Depends(current_user)):
     def apply():
-        organization_for(org_id, user, admin=True)
+        fresh, _ = fresh_admin(org_id, user)
         found = store.workspace_records(
             "organization_time_off", id=record_id, organization_id=org_id
         )
@@ -83,7 +91,7 @@ def cancel_time_off(org_id: UUID, record_id: UUID, user=Depends(current_user)):
         if not row.cancelled_at:
             if row.end_date < datetime.now(ZoneInfo(row.timezone)).date():
                 raise HTTPException(409, "Past time off is retained as history")
-            row.cancelled_at, row.cancelled_by = datetime.now(UTC), UUID(user["id"])
+            row.cancelled_at, row.cancelled_by = datetime.now(UTC), UUID(fresh["id"])
             store.save_workspace_record("organization_time_off", row)
 
     store.atomic(apply)

@@ -35,6 +35,13 @@ router = APIRouter(tags=["integrations"])
 MAX_GITHUB_EVENT_BYTES = 2 * 1024 * 1024
 
 
+def fresh_user(user: dict[str, str]) -> dict[str, str]:
+    actor = store.get_user(UUID(user["id"]))
+    if not actor or actor.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return actor
+
+
 def _status(project_id: UUID) -> IntegrationStatus:
     integrations = store.get_integrations(project_id)
     return IntegrationStatus(
@@ -58,23 +65,31 @@ def integration_status(
 def connect_slack(
     project_id: UUID, payload: SlackConnect, user: dict[str, str] = Depends(current_user)
 ) -> IntegrationStatus:
-    require_project_lead(project_id, user, "connect Slack")
-    integrations = store.get_integrations(project_id)
-    integrations.slack_webhook_url = payload.webhook_url
-    store.save_integrations(integrations)
-    store.record(project_id, user, f"{user['name']} connected Slack")
-    return _status(project_id)
+    def apply():
+        fresh = fresh_user(user)
+        require_project_lead(project_id, fresh, "connect Slack")
+        integrations = store.get_integrations(project_id)
+        integrations.slack_webhook_url = payload.webhook_url
+        store.save_integrations(integrations)
+        store.record(project_id, fresh, f"{fresh['name']} connected Slack")
+        return _status(project_id)
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/integrations/slack", response_model=IntegrationStatus)
 def disconnect_slack(
     project_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> IntegrationStatus:
-    require_project_lead(project_id, user, "disconnect Slack")
-    integrations = store.get_integrations(project_id)
-    integrations.slack_webhook_url = None
-    store.save_integrations(integrations)
-    return _status(project_id)
+    def apply():
+        fresh = fresh_user(user)
+        require_project_lead(project_id, fresh, "disconnect Slack")
+        integrations = store.get_integrations(project_id)
+        integrations.slack_webhook_url = None
+        store.save_integrations(integrations)
+        return _status(project_id)
+
+    return store.atomic(apply)
 
 
 @router.get("/projects/{project_id}/integrations/slack/standup")
@@ -93,7 +108,8 @@ def preview_standup(
 @router.post("/projects/{project_id}/integrations/slack/standup", status_code=204)
 def post_standup_now(project_id: UUID, user: dict[str, str] = Depends(current_user)) -> None:
     """Post today's standup straight away: how a lead checks the connection works."""
-    project = require_project_lead(project_id, user, "post to Slack")
+    fresh = fresh_user(user)
+    project = require_project_lead(project_id, fresh, "post to Slack")
     webhook = store.get_integrations(project_id).slack_webhook_url
     if not webhook:
         raise HTTPException(status_code=400, detail="Connect Slack first")
@@ -115,25 +131,33 @@ def connect_github(
     in its title, body or branch) marks that story done; an unlinked merge waits
     in triage for a person.
     """
-    require_project_lead(project_id, user, "connect GitHub")
-    integrations = store.get_integrations(project_id)
-    integrations.github_secret = secrets.token_urlsafe(32)
-    store.save_integrations(integrations)
-    store.record(project_id, user, f"{user['name']} connected GitHub")
-    return GitHubConnection(
-        secret=integrations.github_secret, webhook_path=f"/integrations/github/{project_id}"
-    )
+    def apply():
+        fresh = fresh_user(user)
+        require_project_lead(project_id, fresh, "connect GitHub")
+        integrations = store.get_integrations(project_id)
+        integrations.github_secret = secrets.token_urlsafe(32)
+        store.save_integrations(integrations)
+        store.record(project_id, fresh, f"{fresh['name']} connected GitHub")
+        return GitHubConnection(
+            secret=integrations.github_secret, webhook_path=f"/integrations/github/{project_id}"
+        )
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/integrations/github", response_model=IntegrationStatus)
 def disconnect_github(
     project_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> IntegrationStatus:
-    require_project_lead(project_id, user, "disconnect GitHub")
-    integrations = store.get_integrations(project_id)
-    integrations.github_secret = None
-    store.save_integrations(integrations)
-    return _status(project_id)
+    def apply():
+        fresh = fresh_user(user)
+        require_project_lead(project_id, fresh, "disconnect GitHub")
+        integrations = store.get_integrations(project_id)
+        integrations.github_secret = None
+        store.save_integrations(integrations)
+        return _status(project_id)
+
+    return store.atomic(apply)
 
 
 @router.post("/integrations/github/{project_id}", status_code=204)
@@ -327,17 +351,31 @@ def import_stories(
     )
     if payload.dry_run or not rows:
         return ImportPreview(rows=rows, warnings=warnings)
-    for row in rows:
-        store.add_issue(
-            Issue(
-                project_id=project_id,
-                **row.model_dump(exclude={"assignee_name", "sprint_name"}),
-            )
+
+    def apply():
+        fresh = fresh_user(user)
+        current = require_project_lead(project_id, fresh, "import stories")
+        current_rows, current_warnings = read_csv(
+            payload.csv,
+            store.get_project_members(current),
+            store.get_project_sprints(project_id),
         )
-    store.record(
-        project_id,
-        user,
-        f"{user['name']} imported {len(rows)} {'story' if len(rows) == 1 else 'stories'}",
-        "success",
-    )
-    return ImportPreview(rows=rows, warnings=warnings, imported=len(rows))
+        for row in current_rows:
+            store.add_issue(
+                Issue(
+                    project_id=project_id,
+                    **row.model_dump(exclude={"assignee_name", "sprint_name"}),
+                )
+            )
+        store.record(
+            project_id,
+            fresh,
+            f"{fresh['name']} imported {len(current_rows)} "
+            f"{'story' if len(current_rows) == 1 else 'stories'}",
+            "success",
+        )
+        return ImportPreview(
+            rows=current_rows, warnings=current_warnings, imported=len(current_rows)
+        )
+
+    return store.atomic(apply)

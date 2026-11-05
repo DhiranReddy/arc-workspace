@@ -47,6 +47,13 @@ router = APIRouter(tags=["triage"])
 MAX_SENTRY_EVENT_BYTES = 2 * 1024 * 1024
 
 
+def fresh_user(user: dict[str, str]) -> dict[str, str]:
+    actor = store.get_user(UUID(user["id"]))
+    if not actor or actor.get("token_version", "1") != user.get("token_version", "1"):
+        raise HTTPException(401, "Invalid or expired token")
+    return actor
+
+
 def _draft(item_id: UUID) -> None:
     item = store.get_triage(item_id)
     project = store.get_project(item.project_id) if item else None
@@ -141,8 +148,9 @@ def accept_triage(
     )
 
     def attempt():
-        require_project_member(project_id, user)
-        previous = replay(operation_id, project_id, user, "triage_accept", request_hash)
+        fresh = fresh_user(user)
+        require_project_member(project_id, fresh)
+        previous = replay(operation_id, project_id, fresh, "triage_accept", request_hash)
         if previous is not None:
             return previous[0]
         item = store.get_triage(item_id)
@@ -229,13 +237,15 @@ def accept_triage(
                 )
             )
             store.record(
-                project_id, user, f"{user['name']} took {issue.title} in from {item.source.title()}"
+                project_id,
+                fresh,
+                f"{fresh['name']} took {issue.title} in from {item.source.title()}",
             )
         store.save_mutation(
             MutationReceipt(
                 id=operation_id,
                 project_id=project_id,
-                actor_id=UUID(user["id"]),
+                actor_id=UUID(fresh["id"]),
                 kind="triage_accept",
                 fingerprint=request_hash,
                 issues=[issue],
@@ -251,7 +261,8 @@ def dismiss_triage(
     project_id: UUID, item_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
     def attempt():
-        require_project_member(project_id, user)
+        fresh = fresh_user(user)
+        require_project_member(project_id, fresh)
         item = store.get_triage(item_id)
         if not item or item.project_id != project_id:
             raise HTTPException(status_code=404, detail="Report not found")
@@ -272,12 +283,16 @@ def connect_sentry(
     """The client secret of a Sentry internal integration, which signs its webhooks."""
     from .integrations import _status
 
-    require_project_lead(project_id, user, "connect Sentry")
-    integrations = store.get_integrations(project_id)
-    integrations.sentry_secret = payload.client_secret.strip()
-    store.save_integrations(integrations)
-    store.record(project_id, user, f"{user['name']} connected Sentry")
-    return _status(project_id)
+    def apply():
+        fresh = fresh_user(user)
+        require_project_lead(project_id, fresh, "connect Sentry")
+        integrations = store.get_integrations(project_id)
+        integrations.sentry_secret = payload.client_secret.strip()
+        store.save_integrations(integrations)
+        store.record(project_id, fresh, f"{fresh['name']} connected Sentry")
+        return _status(project_id)
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/integrations/sentry", response_model=IntegrationStatus)
@@ -286,11 +301,15 @@ def disconnect_sentry(
 ) -> IntegrationStatus:
     from .integrations import _status
 
-    require_project_lead(project_id, user, "disconnect Sentry")
-    integrations = store.get_integrations(project_id)
-    integrations.sentry_secret = None
-    store.save_integrations(integrations)
-    return _status(project_id)
+    def apply():
+        fresh = fresh_user(user)
+        require_project_lead(project_id, fresh, "disconnect Sentry")
+        integrations = store.get_integrations(project_id)
+        integrations.sentry_secret = None
+        store.save_integrations(integrations)
+        return _status(project_id)
+
+    return store.atomic(apply)
 
 
 @router.post("/integrations/sentry/{project_id}", status_code=204)

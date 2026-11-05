@@ -137,9 +137,18 @@ def epic_progress(project: Project) -> list[EpicProgress]:
 def create_epic(
     project_id: UUID, payload: EpicCreate, user: dict[str, str] = Depends(current_user)
 ) -> Epic:
-    require_project_member(project_id, user)
-    epic = store.save_epic(Epic(project_id=project_id, **payload.model_dump()))
-    store.record(project_id, user, f"{user['name']} started the epic {epic.name}")
+    actor = UUID(user["id"])
+    epic = Epic(project_id=project_id, **payload.model_dump())
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        require_project_member(project_id, fresh)
+        return store.save_epic(epic), fresh
+
+    epic, fresh = store.atomic(apply)
+    store.record(project_id, fresh, f"{fresh['name']} started the epic {epic.name}")
     return epic
 
 
@@ -150,10 +159,18 @@ def update_epic(
     payload: EpicUpdate,
     user: dict[str, str] = Depends(current_user),
 ) -> Epic:
-    epic = _project_epic(project_id, epic_id, user)
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(epic, field, value)
-    return store.save_epic(epic)
+    actor = UUID(user["id"])
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        epic = _project_epic(project_id, epic_id, fresh)
+        for field, value in payload.model_dump(exclude_unset=True).items():
+            setattr(epic, field, value)
+        return store.save_epic(epic)
+
+    return store.atomic(apply)
 
 
 @router.delete("/projects/{project_id}/epics/{epic_id}", status_code=204)
@@ -161,9 +178,18 @@ def delete_epic(
     project_id: UUID, epic_id: UUID, user: dict[str, str] = Depends(current_user)
 ) -> None:
     """The epic goes; its stories stay, belonging to no epic."""
-    epic = _project_epic(project_id, epic_id, user)
-    for issue in store.get_project_issues(store.get_project(project_id)):
-        if issue.epic_id == epic.id:
-            issue.epic_id = None
-            store.save_issue(issue)
-    store.delete_epic(epic.id)
+    actor = UUID(user["id"])
+
+    def apply():
+        fresh = store.get_user(actor)
+        if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
+        epic = _project_epic(project_id, epic_id, fresh)
+        project = store.get_project(project_id)
+        for issue in store.get_project_issues(project):
+            if issue.epic_id == epic.id:
+                issue.epic_id = None
+                store.save_issue(issue)
+        store.delete_epic(epic.id)
+
+    store.atomic(apply)
