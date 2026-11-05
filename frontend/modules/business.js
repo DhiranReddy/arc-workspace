@@ -1,6 +1,7 @@
 import { state } from './state.js';
 import { html, localDay, notify } from './format.js';
 import { apiRequest } from './api.js';
+import { requestBlob } from './request.js';
 import { confirmAction } from './dialogs.js';
 import { refreshWorkspace } from './workspace.js';
 
@@ -19,10 +20,35 @@ let account = '',
   read = 0,
   due = 0;
 const busy = new Map();
+// Files stay in memory only; an uncertain upload can replay exactly its bytes/version.
+const receiptUploads = new Map();
+const receiptKey = (org, id) => `${org}:${id}`;
+const receiptFor = (id) => receiptUploads.get(receiptKey(state.businessOrg, id));
+const receiptPending = (id) => Boolean(receiptFor(id)?.file);
+const receiptPicker = (row) => {
+  const pending = receiptFor(row.id);
+  return `<label class="button small">${row.receipt_id ? 'Replace receipt' : 'Attach receipt'}<input type="file" accept="application/pdf,image/png,image/jpeg" data-receipt-upload="${row.id}" data-version="${row.version}" ${pending?.file ? 'disabled' : ''} /></label>`;
+};
+const receiptNotice = (id) => {
+  const pending = receiptFor(id);
+  return pending
+    ? `<p role="status" class="business-notice">${html(pending.message)}</p>${pending.file && pending.phase !== 'uploading' ? `<button type="button" class="button small" data-receipt-retry="${id}">Retry same receipt</button><button type="button" class="link-quiet" data-receipt-discard="${id}">Discard pending upload</button>` : ''}`
+    : '';
+};
 const scope = () => `${state.businessOrg}:${state.businessWeek}`;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const prepareBusinessAccount = () => {
+  for (const entry of receiptUploads.values()) {
+    if (
+      entry.token !== state.token ||
+      entry.org !== state.businessOrg ||
+      state.view !== 'operations'
+    )
+      entry.controller?.abort();
+  }
   if (account === state.token) return;
+  for (const entry of receiptUploads.values()) entry.file = null;
+  receiptUploads.clear();
   account = state.token;
   read++;
   due = 0;
@@ -43,7 +69,9 @@ export const refreshBusiness = async () => {
     mine = ++read;
   if (!token || !org || !week) return;
   state.businessLoading = true;
+  state.businessError = '';
   document.body.classList.add('business-syncing');
+  changed();
   try {
     const data = await apiRequest(`/organizations/${org}/operations?week=${week}`, {}, token);
     if (
@@ -54,6 +82,11 @@ export const refreshBusiness = async () => {
     )
       return;
     state.businessData = data;
+    // A successful save clears its draft before the refresh finishes. The
+    // intermediate render can recreate that draft from the previous response;
+    // throw away only such untouched copies once the fresh sheet is available.
+    const cachedSheetDraft = state.businessDrafts[draftKey('sheet')];
+    if (!cachedSheetDraft?.dirty) delete state.businessDrafts[draftKey('sheet')];
     state.businessError = '';
   } catch (error) {
     if (
@@ -63,7 +96,7 @@ export const refreshBusiness = async () => {
       mine !== read
     )
       return;
-    state.businessData = null;
+    if ([401, 403, 404].includes(error.status)) state.businessData = null;
     state.businessError =
       error.status === 404
         ? 'Company operations are unavailable for this organization or server. For the updated local installation, use localhost:8001.'
@@ -150,12 +183,13 @@ const pendingNotice = (key) =>
     ? '<p class="business-notice" role="status">Earlier send not confirmed. Retry its exact saved request; changed values cannot be sent until it is confirmed.</p>'
     : '';
 const submitForm = (kind, row) =>
-  `<form data-business-submit="${row.id}" data-kind="${kind}" data-version="${row.version}">${reviewers(row.id, kind)}${reviewerChoices(kind).length ? '' : '<p class="business-notice">Another manager or organization admin must be assigned before you can submit. Self-approval is not allowed.</p>'}<button class="button small" type="submit" ${reviewerChoices(kind).length ? '' : 'disabled'}>Submit ${kind === 'sheet' ? 'week' : 'claim'}</button>${pendingNotice(`${kind}:submit:${row.id}`)}</form>`;
+  `<form data-business-submit="${row.id}" data-kind="${kind}" data-version="${row.version}">${reviewers(row.id, kind)}${reviewerChoices(kind).length ? '' : '<p class="business-notice">Another manager or organization admin must be assigned before you can submit. Self-approval is not allowed.</p>'}<button class="button small" type="submit" ${reviewerChoices(kind).length && !(kind === 'expense' && receiptPending(row.id)) ? '' : 'disabled'}>Submit ${kind === 'sheet' ? 'week' : 'claim'}</button>${pendingNotice(`${kind}:submit:${row.id}`)}</form>`;
 const rowHistory = (id) => {
   const events = state.businessData.history.filter((event) => event.record_id === id);
-  return events.length
+  const history = events.length
     ? `<details id="business-history-${id}"><summary>Approval history</summary>${events.map((event) => `<p>${html(event.action.replaceAll('_', ' '))} · ${html(new Date(event.at).toLocaleString())}${event.comment ? ` · ${html(event.comment)}` : ''}</p>`).join('')}</details>`
     : '';
+  return history + receiptNotice(id);
 };
 const controls = (kind, row) => {
   const own = row.user_id === state.user?.id;
@@ -188,11 +222,18 @@ export const businessDashboard = () => {
   const orgs = state.organizations || [];
   state.businessWeek ||= monday();
   const top = `<div class="page-head"><div class="page-title"><p class="page-eyebrow">Company operations</p><h1>Time &amp; expenses</h1><p class="subhead">A clear week. A clear path from claim to reimbursement.</p></div><div class="page-actions"><label>Organization<select id="business-org">${orgs.map((org) => `<option value="${org.id}" ${org.id === state.businessOrg ? 'selected' : ''}>${html(org.name)}</option>`).join('')}</select></label><label>Week starting Monday<input id="business-week" type="date" value="${state.businessWeek}" /></label><button class="button" data-business-refresh>Refresh</button></div></div>`;
-  if (state.businessError)
-    return `${top}<section class="card"><h2>Couldn’t load company operations</h2><p role="status">${html(state.businessError)}</p><button class="button" data-business-refresh>Try again</button></section>`;
   const data = state.businessData;
-  if (!data || data.organization_id !== state.businessOrg || data.week !== state.businessWeek)
+  const currentData =
+    data && data.organization_id === state.businessOrg && data.week === state.businessWeek;
+  if (state.businessError && !currentData)
+    return `${top}<section class="card"><h2>Couldn’t load company operations</h2><p role="status">${html(state.businessError)}</p><button class="button" data-business-refresh>Try again</button></section>`;
+  if (!currentData)
     return `${top}<section class="card"><p role="status">${orgs.length ? 'Loading your company workspace…' : state.organizations === null ? 'Loading your organizations…' : 'Join an organization to track time and expenses.'}</p></section>`;
+  const refreshNotice = state.businessLoading
+    ? '<p class="muted-note" role="status">Refreshing company operations… Showing the last loaded information.</p>'
+    : state.businessError
+      ? `<section class="card business-notice" role="alert"><p>${html(state.businessError)} Your last loaded records are still shown.</p><button type="button" class="button small" data-business-refresh>Retry refresh</button></section>`
+      : '';
   const timeOn = Boolean(data.policy?.timesheet_enabled);
   const sheet = ownSheet(),
     editable = !sheet || ['draft', 'returned'].includes(sheet.status);
@@ -234,12 +275,12 @@ export const businessDashboard = () => {
   const expenseCards = data.expenses
     .map(
       (row) =>
-        `<article class="business-record"><div class="card-head"><div><h3>${html(row.title)}</h3><p>${html(name(row.user_id))} · ${html(row.expense_date)} · ${html(row.category)}</p></div><div><b>${html(money(row))}</b><span class="tag">${html(row.status === 'paid' ? 'Reimbursed' : row.status)}</span></div></div>${row.cost_centre ? `<p>Cost centre: ${html(row.cost_centre)}</p>` : ''}${row.receipt_exception ? `<p>Receipt exception: ${html(row.receipt_exception)}</p>` : ''}${[...(row.policy_issues || []), ...(row.warnings || [])].map((warning) => `<p class="business-notice">${html(warning)}</p>`).join('')}${row.note ? `<p>${html(row.note)}</p>` : ''}${row.review_comment ? `<p class="business-notice">Reviewer: ${html(row.review_comment)}</p>` : ''}${row.paid_at ? `<p>Recorded reimbursement: ${html(row.payment_reference)}</p>` : ''}<div class="org-event-actions">${row.receipt_id ? `<button type="button" class="button small" data-receipt-download="${row.id}">Download receipt</button>` : '<span>No receipt attached</span>'}${expenseOn && row.user_id === state.user?.id && ['draft', 'returned'].includes(row.status) ? `<button class="button small" type="button" data-expense-edit="${row.id}">Edit claim</button><label class="button small">${row.receipt_id ? 'Replace receipt' : 'Attach receipt'}<input type="file" accept="application/pdf,image/png,image/jpeg" data-receipt-upload="${row.id}" data-version="${row.version}" /></label>` : ''}</div>${expenseOn && row.user_id === state.user?.id && ['draft', 'returned'].includes(row.status) ? submitForm('expense', row) : controls('expense', row)}${rowHistory(row.id)}</article>`,
+        `<article class="business-record"><div class="card-head"><div><h3>${html(row.title)}</h3><p>${html(name(row.user_id))} · ${html(row.expense_date)} · ${html(row.category)}</p></div><div><b>${html(money(row))}</b><span class="tag">${html(row.status === 'paid' ? 'Reimbursed' : row.status)}</span></div></div>${row.cost_centre ? `<p>Cost centre: ${html(row.cost_centre)}</p>` : ''}${row.receipt_exception ? `<p>Receipt exception: ${html(row.receipt_exception)}</p>` : ''}${[...(row.policy_issues || []), ...(row.warnings || [])].map((warning) => `<p class="business-notice">${html(warning)}</p>`).join('')}${row.note ? `<p>${html(row.note)}</p>` : ''}${row.review_comment ? `<p class="business-notice">Reviewer: ${html(row.review_comment)}</p>` : ''}${row.paid_at ? `<p>Recorded reimbursement: ${html(row.payment_reference)}</p>` : ''}<div class="org-event-actions">${row.receipt_id ? `<button type="button" class="button small" data-receipt-download="${row.id}">Download receipt</button>` : '<span>No receipt attached</span>'}${expenseOn && row.user_id === state.user?.id && ['draft', 'returned'].includes(row.status) ? `<button class="button small" type="button" data-expense-edit="${row.id}" ${receiptPending(row.id) ? 'disabled' : ''}>Edit claim</button>${receiptPicker(row)}` : ''}</div>${expenseOn && row.user_id === state.user?.id && ['draft', 'returned'].includes(row.status) ? submitForm('expense', row) : controls('expense', row)}${rowHistory(row.id)}</article>`,
     )
     .join('');
   const expenseKey = draftKey('expense', 'editor');
   const expenseDraft = state.businessDrafts[expenseKey] || {};
-  return `${top}<div class="business-summary"><section class="card"><h2>Your week</h2><strong>${hours(sheet)} hours</strong><p>${html(sheet?.status || 'Not started')} · ${html(data.week)}</p></section><section class="card"><h2>Review queue</h2><strong>${sheetReviews.length + data.expenses.filter((row) => row.can_review && row.status === 'submitted').length}</strong><p>Timesheets and claims needing your decision</p></section><section class="card"><h2>Reimbursements</h2>${[...new Set(data.expenses.map((row) => row.currency))].map((currency) => `<p><b>${html(currency)} ${data.expenses.filter((row) => row.currency === currency && row.status === 'approved').reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0) / 100}</b> approved, not recorded as reimbursed</p>`).join('') || '<p>No approved expenses awaiting reimbursement.</p>'}<small>Currencies are kept separate. No automatic payouts.</small></section></div>
+  return `${top}${refreshNotice}<div class="business-summary"><section class="card"><h2>Your week</h2><strong>${hours(sheet)} hours</strong><p>${html(sheet?.status || 'Not started')} · ${html(data.week)}</p></section><section class="card"><h2>Review queue</h2><strong>${sheetReviews.length + data.expenses.filter((row) => row.can_review && row.status === 'submitted').length}</strong><p>Timesheets and claims needing your decision</p></section><section class="card"><h2>Reimbursements</h2>${[...new Set(data.expenses.map((row) => row.currency))].map((currency) => `<p><b>${html(currency)} ${data.expenses.filter((row) => row.currency === currency && row.status === 'approved').reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0) / 100}</b> approved, not recorded as reimbursed</p>`).join('') || '<p>No approved expenses awaiting reimbursement.</p>'}<small>Currencies are kept separate. No automatic payouts.</small></section></div>
     <section class="card business-card" id="weekly-time"><div class="card-head"><div><h2>Your weekly time</h2><p>Save as you go, then send the completed week for review.</p></div><span class="tag">${html(sheet?.status || 'Draft')}</span></div>${sheet?.review_comment ? `<p class="business-notice">${html(sheet.review_comment)}</p>` : ''}${editor}${sheet ? rowHistory(sheet.id) : ''}</section>
     <section class="card business-card"><div class="card-head"><div><h2>${data.admin ? 'Everyone’s week' : 'Visible weekly time'}</h2><p>${data.admin ? 'All organization members, including weeks not yet started.' : 'Your own week and submissions assigned to you. Private journals are not included.'}</p></div>${data.admin ? '<button class="button small" data-time-export>Download time CSV</button>' : ''}</div><div class="business-table-scroll"><table><thead><tr><th scope="col">Person</th>${Array.from({ length: 7 }, (_, i) => `<th scope="col">${html(new Date(`${dayAt(data.week, i)}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }))} (h)</th>`).join('')}<th scope="col">Recorded</th><th scope="col">Status &amp; entries</th></tr></thead><tbody>${teamRows}</tbody></table></div>${sheetReviews.map((row) => `<article class="business-record"><h3>${html(name(row.user_id))} · Week of ${html(row.week)}</h3><p>${hours(row)} hours</p><ul>${row.entries.map((entry) => `<li>${html(entry.day)} · ${(entry.minutes / 60).toFixed(2)} h · ${html(entry.note || 'Work')}</li>`).join('')}</ul>${controls('sheet', row)}</article>`).join('')}</section>
     <section class="card business-card" id="expense-compose">${expenseOn ? `<h2>${expenseDraft.id ? 'Edit your claim' : 'A simpler expense claim'}</h2><p>Save the details, attach a private receipt, then choose your reviewer.</p><form id="business-expense-form"><label>Expense title<input id="expense-title" name="title" required maxlength="140" value="${html(expenseDraft.title || '')}" placeholder="Client visit, equipment, or another business expense" /></label><div class="org-form-pair"><label>Expense date<input id="expense-date" name="expense_date" type="date" required max="${localDay()}" value="${html(expenseDraft.expense_date || localDay())}" /></label><label>Amount<input id="expense-amount" name="amount" type="number" required min="0.01" max="10000000" step="0.01" value="${html(expenseDraft.amount || '')}" /></label><label>Currency<select id="expense-currency" name="currency">${['INR', 'USD', 'EUR', 'GBP', 'AUD', 'CAD', 'SGD'].map((value) => `<option ${value === (expenseDraft.currency || 'INR') ? 'selected' : ''}>${value}</option>`).join('')}</select></label><label>Category<select id="expense-category" name="category">${['travel', 'meals', 'equipment', 'software', 'other'].map((value) => `<option ${value === (expenseDraft.category || 'other') ? 'selected' : ''}>${value}</option>`).join('')}</select></label></div>${expensePolicyFields(data, expenseDraft)}<label>Business purpose<textarea id="expense-note" name="note" maxlength="1500" rows="2">${html(expenseDraft.note || '')}</textarea></label><p class="muted-note">Do not enter bank details or card numbers. Receipts require sign-in and are visible only to you, your assigned reviewer and organization admins.</p>${pendingNotice('expense:save')}<div class="org-event-actions"><button class="button dark" type="submit">${pendingFor('expense:save') ? 'Confirm earlier claim save' : 'Save expense draft'}</button><button type="button" class="link-quiet" data-expense-reset>New claim</button></div></form>` : '<h2>Expense claims are not enabled</h2><p>Your organization admin must configure currencies, receipt handling, limits and reviewers before Arc collects expense data.</p>'}</section>
@@ -247,8 +288,58 @@ export const businessDashboard = () => {
 };
 
 const base = () => `/organizations/${state.businessOrg}`;
+const sendReceipt = async (entry, render) => {
+  if (entry.phase === 'uploading' || entry.token !== state.token || entry.org !== state.businessOrg)
+    return;
+  const key = receiptKey(entry.org, entry.id);
+  const controller = new AbortController();
+  entry.controller = controller;
+  entry.phase = 'uploading';
+  entry.message = 'Uploading private receipt…';
+  const current = () => receiptUploads.get(key) === entry && entry.token === state.token;
+  const visible = () => current() && entry.org === state.businessOrg && state.view === 'operations';
+  render({ keepTyped: true });
+  try {
+    await apiRequest(
+      `/organizations/${entry.org}/expenses/${entry.id}/receipt?expected_version=${entry.version}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: entry.file,
+        signal: controller.signal,
+      },
+      entry.token,
+    );
+    if (!current()) return;
+    receiptUploads.delete(key);
+    entry.file = null;
+    if (entry.org === state.businessOrg && state.view === 'operations') {
+      await refreshBusiness();
+      if (entry.token === state.token && entry.org === state.businessOrg)
+        notify('Private receipt attached.');
+    }
+  } catch (error) {
+    if (!current()) return;
+    entry.phase = error.retryable ? 'uncertain' : 'error';
+    entry.message = error.retryable
+      ? 'Receipt not confirmed. Retry the same receipt to check its saved result. The file is kept only in this session; discarding it does not undo a saved upload.'
+      : error.message || 'The receipt could not be attached.';
+    if (error.status === 429) entry.message += ` ${error.message}`;
+    if (!error.retryable) entry.file = null;
+    if (error.status === 409 && visible()) await refreshBusiness();
+  } finally {
+    entry.controller = null;
+    if (
+      entry.token === state.token &&
+      entry.org === state.businessOrg &&
+      state.view === 'operations'
+    )
+      render({ keepTyped: true });
+  }
+};
 const saveDraftEntries = (form) => {
   const draft = sheetDraft();
+  draft.dirty = true;
   draft.entries = [...form.querySelectorAll('[data-entry]')].map((row) => {
     const i = row.dataset.entry;
     const saved = sheetDraft().entries[Number(i)] || {};
@@ -266,6 +357,17 @@ const saveDraftEntries = (form) => {
   });
 };
 const run = async (key, path, method, body, after, render) => {
+  if (
+    [...receiptUploads.values()].some(
+      (entry) =>
+        entry.file &&
+        entry.org === state.businessOrg &&
+        path.startsWith(`/organizations/${entry.org}/expenses/${entry.id}`),
+    )
+  ) {
+    notify('Confirm or discard the pending receipt upload before changing this claim.');
+    return;
+  }
   const token = state.token,
     hereScope = scope(),
     org = state.businessOrg,
@@ -315,9 +417,9 @@ const run = async (key, path, method, body, after, render) => {
   }
 };
 const download = async (path, filename, token) => {
-  const response = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw new Error('Download unavailable. Refresh to check your access.');
-  const blob = await response.blob();
+  const { blob } = await requestBlob(path, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
   if (token !== state.token) return;
   const url = URL.createObjectURL(blob),
     link = document.createElement('a');
@@ -448,6 +550,7 @@ export const bindBusiness = (render) => {
         source_log_id: null,
         project_id: allowed.has(entry.project_id) ? entry.project_id : null,
       }));
+      sheetDraft().dirty = true;
       state.businessPreview = null;
       render();
     } catch (error) {
@@ -482,6 +585,7 @@ export const bindBusiness = (render) => {
     if (rows.length + selected.length > 70)
       return notify('Select fewer logs; a week supports 70 rows.');
     draft.entries = [...rows, ...selected];
+    draft.dirty = true;
     state.businessPreview = null;
     render();
     notify('Added to your draft. Review, then save when ready.');
@@ -490,11 +594,14 @@ export const bindBusiness = (render) => {
     const draft = sheetDraft();
     if (draft.entries.length >= 70) return notify('Use up to 70 time rows in one week.');
     draft.entries.push({ day: state.businessWeek, minutes: 0, project_id: null, note: '' });
+    draft.dirty = true;
     render({ keepTyped: true });
   });
   document.querySelectorAll('[data-time-remove]').forEach((button) => {
     button.onclick = () => {
-      sheetDraft().entries.splice(Number(button.dataset.timeRemove), 1);
+      const draft = sheetDraft();
+      draft.entries.splice(Number(button.dataset.timeRemove), 1);
+      draft.dirty = true;
       render();
     };
   });
@@ -578,6 +685,7 @@ export const bindBusiness = (render) => {
   });
   document.querySelectorAll('[data-expense-edit]').forEach((button) => {
     button.onclick = () => {
+      if (receiptPending(button.dataset.expenseEdit)) return;
       if (pendingFor('expense:save')) return notify('Confirm the earlier claim save first.');
       const record = state.businessData.expenses.find(
         (row) => row.id === button.dataset.expenseEdit,
@@ -706,38 +814,58 @@ export const bindBusiness = (render) => {
   document.querySelectorAll('[data-receipt-upload]').forEach((input) =>
     input.addEventListener('change', async () => {
       const file = input.files[0];
-      if (!file || !here()) return;
-      if (file.size > 5 * 1024 * 1024) {
-        notify('Receipts can be up to 5 MB.');
+      const id = input.dataset.receiptUpload;
+      if (!file || !here() || receiptPending(id)) return;
+      if (!file.size || file.size > 5 * 1024 * 1024) {
+        notify('Receipts must be non-empty and no larger than 5 MB.');
         input.value = '';
         return;
       }
-      input.disabled = true;
-      try {
-        await apiRequest(
-          `${base()}/expenses/${input.dataset.receiptUpload}/receipt?expected_version=${input.dataset.version}`,
-          { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
-          token,
-        );
-        if (here()) {
-          await refreshBusiness();
-          notify('Private receipt attached.');
-        }
-      } catch (error) {
-        if (here())
-          notify(
-            error.retryable
-              ? 'Receipt not confirmed. Select the same file again to check its saved result.'
-              : error.message,
-          );
-      } finally {
-        if (input.isConnected) {
-          input.disabled = false;
-          input.value = '';
-        }
+      if ([...receiptUploads.values()].filter((entry) => entry.file).length >= 4) {
+        notify('Confirm or discard a pending receipt before adding another (up to four at once).');
+        input.value = '';
+        return;
       }
+      const entry = {
+        id,
+        org,
+        token,
+        version: Number(input.dataset.version),
+        file,
+        phase: 'ready',
+      };
+      receiptUploads.set(receiptKey(org, id), entry);
+      await sendReceipt(entry, render);
     }),
   );
+  document.querySelectorAll('[data-receipt-retry]').forEach((button) => {
+    button.onclick = () => {
+      if (!here()) return;
+      const entry = receiptFor(button.dataset.receiptRetry);
+      if (entry?.file) void sendReceipt(entry, render);
+    };
+  });
+  document.querySelectorAll('[data-receipt-discard]').forEach((button) => {
+    button.onclick = async () => {
+      const entry = receiptFor(button.dataset.receiptDiscard);
+      if (!here() || !entry?.file || entry.phase === 'uploading') return;
+      if (
+        !(await confirmAction({
+          title: 'Discard the pending receipt upload?',
+          description:
+            'This releases the selected file from this browser session. A receipt already saved on the server is not removed. Refresh and check the saved receipt before replacing it.',
+          confirmLabel: 'Discard pending upload',
+        })) ||
+        !here()
+      )
+        return;
+      if (receiptFor(entry.id) !== entry || entry.phase === 'uploading') return;
+      receiptUploads.delete(receiptKey(org, entry.id));
+      entry.file = null;
+      await refreshBusiness();
+      if (here()) render({ keepTyped: true });
+    };
+  });
   document.querySelectorAll('[data-receipt-download]').forEach((button) => {
     button.onclick = () =>
       download(

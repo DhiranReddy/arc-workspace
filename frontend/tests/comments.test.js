@@ -452,3 +452,53 @@ test('editing a draft while retry confirmation is open cancels the stale send', 
   expect(document.querySelector('#comment-text').value).toBe('Changed in another tab');
   expect(document.querySelector('.comment-pending pre').textContent).toBe('Unconfirmed');
 });
+
+test('a failed discussion summary remains visible and can be retried', async () => {
+  await open();
+  type('Preserve this comment draft');
+  thread = [
+    ...thread,
+    {
+      id: 'c3',
+      issue_id: 'i1',
+      author_id: 'u2',
+      author_name: 'Grace',
+      text: 'I can verify that change.',
+      created_at: '2026-09-24T12:00:00Z',
+    },
+  ];
+  document.querySelector('#discussion-retry').click();
+  await settle();
+
+  const fallback = globalThis.fetch.getMockImplementation();
+  let summaries = 0;
+  globalThis.fetch.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/comments/summary')) {
+      summaries += 1;
+      return summaries === 1
+        ? response({ detail: 'Summary service unavailable' }, 503)
+        : response({
+            summary: 'The provider version was confirmed and will be verified.',
+            decisions: ['Use provider v2.'],
+            generated_by: 'rules',
+          });
+    }
+    return fallback(url, init);
+  });
+
+  document.querySelector('#catch-up').click();
+  await settle();
+  const error = document.querySelector('.thread-summary[role="alert"]');
+  expect(error.textContent).toContain('Summary service unavailable');
+  expect(error.querySelector('#catch-up').textContent).toContain('Retry summary');
+  expect(document.querySelectorAll('.comment')).toHaveLength(3);
+  expect(document.querySelector('#comment-text').value).toBe('Preserve this comment draft');
+
+  error.querySelector('#catch-up').click();
+  await settle();
+  expect(document.querySelector('.thread-summary').textContent).toContain(
+    'The provider version was confirmed',
+  );
+  expect(document.querySelector('#comment-text').value).toBe('Preserve this comment draft');
+  expect(summaries).toBe(2);
+});

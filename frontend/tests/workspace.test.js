@@ -37,6 +37,7 @@ const data = () => ({
   impact: { month: '2026-10', draft: '', version: 0, evidence: [] },
   month: '2026-10',
   org: 'org1',
+  activityScope: 'personal',
 });
 const response = (body) => ({ ok: true, status: 200, json: async () => body });
 
@@ -75,6 +76,37 @@ test('account fencing rejects completed reads from the old account', async () =>
   resolvers.forEach((resolve) => resolve(response({ private: 'old account' })));
   await pending;
   expect(state.workspaceData).toBeNull();
+});
+
+test('transient refresh failures keep same-scope personal data visible with retry', async () => {
+  const cached = state.workspaceData;
+  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+
+  const pending = refreshWorkspace();
+  expect(state.workspaceLoading).toBe(true);
+  expect(actionDashboard()).toContain('Refreshing your workspace');
+  await pending;
+
+  expect(state.workspaceData).toBe(cached);
+  expect(state.workspaceError).toBeTruthy();
+  expect(actionDashboard()).toContain('Launch');
+  expect(actionDashboard()).toContain('last loaded information is still shown');
+  expect(actionDashboard()).toContain('Retry refresh');
+});
+
+test('workspace access failures clear the cached personal data', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: false,
+    status: 403,
+    json: async () => ({ detail: 'Forbidden' }),
+  });
+
+  await refreshWorkspace();
+
+  expect(state.workspaceData).toBeNull();
+  expect(state.workspaceError).toBeTruthy();
+  expect(actionDashboard()).toContain(state.workspaceError);
+  expect(actionDashboard()).not.toContain('Launch');
 });
 
 test('a hydration fence change is retried without waiting for the polling interval', async () => {

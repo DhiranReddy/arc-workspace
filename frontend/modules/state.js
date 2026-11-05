@@ -3,6 +3,7 @@ import { persistKeys, persistRaw, rawStorage, storage } from './storage.js';
 import { clearAccountDrafts } from './drafts.js';
 import { clearAccountReviewDrafts } from './review-drafts.js';
 import { clearAccountCommentDrafts } from './comment-drafts.js';
+import { cancelPastedImages } from './paste-upload.js';
 
 /** How many backlog stories the workspace reads at a time. */
 export const BACKLOG_PAGE = 100;
@@ -45,12 +46,16 @@ export const state = {
   companyPending: {},
   workspaceData: null,
   workspaceError: '',
+  workspaceLoading: false,
   activityFilter: '',
   impactMonth: '',
   impactEdits: {},
   focusSend: null,
   timeSuggestions: null,
   projects: storage('projects', []),
+  projectsLoaded: false,
+  projectsLoading: false,
+  projectsError: '',
   members: storage('members', []),
   sprints: storage('sprints', []),
   holidays: storage('holidays', []),
@@ -67,6 +72,12 @@ export const state = {
   // How many there are in all; `backlog` holds the first `backlogLimit` of them.
   backlogTotal: storage('backlogTotal', 0),
   backlogLimit: BACKLOG_PAGE,
+  backlogLoaded: storage(
+    'backlogLoaded',
+    Boolean(storage('backlogTotal', 0) || storage('backlog', []).length),
+  ),
+  backlogLoading: false,
+  backlogError: '',
   // Which page of the backlog table is showing.
   backlogPage: 0,
   // The morning the standup shows, or null for today.
@@ -93,17 +104,25 @@ export const state = {
   // The bell: what has happened to you lately, across every project.
   inbox: storage('inbox', { unread: 0, items: [] }),
   inboxOpen: false,
+  inboxLoading: false,
+  inboxError: '',
   // The assistant: its panel, the conversation (for this session only), and
   // what is being typed.
   askOpen: false,
   askThread: [],
   askDraft: '',
   asking: false,
+  askController: null,
+  profileRequest: null,
+  profileError: '',
   // Whether this device shows news as notifications from the system. Per
   // device on purpose: a phone and a laptop are asked separately.
   nativeNews: storage('nativeNews', false),
   summary: storage('summary', null),
   narrative: storage('narrative', null),
+  narrativeLoading: false,
+  narrativeError: '',
+  narrativeLoaded: false,
   standup: storage('standup', null),
   forecast: storage('forecast', null),
   plan: storage('plan', null),
@@ -191,6 +210,8 @@ export const state = {
   sprintReview: null,
   // "Catch me up" on the open story's discussion: { issueId, data, loading }.
   threadSummary: null,
+  // A dependency edit that failed or is waiting for a safe retry/refresh.
+  blockerMutation: null,
   // What others did since this device last opened the project.
   digest: null,
   // Work memory. The conversation lives for the session only: it is a scratch
@@ -232,6 +253,7 @@ export const state = {
   syncError: '',
   lastSyncedAt: null,
   issueEdit: null,
+  checklistMutation: null,
   inviteId: location.pathname.match(/^\/invitations\/([^/]+)\/accept$/)?.[1] || '',
   inviteRequest: null,
   inviteError: '',
@@ -259,6 +281,7 @@ export const persist = () => {
     'issues',
     'backlog',
     'backlogTotal',
+    'backlogLoaded',
     'recentlyFinished',
     'summary',
     'narrative',
@@ -283,6 +306,12 @@ export const persist = () => {
 };
 /** Invalidate old requests and remove every project-specific view and draft. */
 export const resetWorkspace = () => {
+  cancelPastedImages();
+  state.profileRequest?.abort();
+  state.profileRequest = null;
+  state.profileError = '';
+  state.askController?.abort();
+  state.askController = null;
   state.workspaceEpoch += 1;
   for (const key of [
     'members',
@@ -333,6 +362,8 @@ export const resetWorkspace = () => {
     'retro',
     'sprintReview',
     'threadSummary',
+    'blockerMutation',
+    'checklistMutation',
     'digest',
     'review',
     'access',
@@ -346,6 +377,9 @@ export const resetWorkspace = () => {
     'lastSyncedAt',
   ])
     state[key] = null;
+  state.narrativeLoading = false;
+  state.narrativeError = '';
+  state.narrativeLoaded = false;
   for (const key of [
     'askDraft',
     'commentDraft',
@@ -390,6 +424,9 @@ export const resetWorkspace = () => {
   state.standupDay = null;
   state.backlogTotal = 0;
   state.backlogLimit = BACKLOG_PAGE;
+  state.backlogLoaded = false;
+  state.backlogLoading = false;
+  state.backlogError = '';
   state.backlogPage = 0;
   state.issueAssignee = state.issueEpic = state.issueLabel = 'all';
   state.pendingDeletes = new Set();
@@ -401,6 +438,7 @@ export const clearSession = (notice = '') => {
   state.inviteRequest = null;
   state.inviteError = '';
   state.workspaceData = null;
+  state.workspaceLoading = false;
   document.body.classList.remove('workspace-syncing');
   state.workspaceError = '';
   state.activityFilter = '';
@@ -441,9 +479,14 @@ export const clearSession = (notice = '') => {
   state.token = '';
   state.project = null;
   state.projects = [];
+  state.projectsLoaded = false;
+  state.projectsLoading = false;
+  state.projectsError = '';
   state.sessions = undefined;
   state.inbox = { unread: 0, items: [] };
   state.inboxOpen = false;
+  state.inboxLoading = false;
+  state.inboxError = '';
   state.twoFactor = '';
   state.sessionNotice = notice;
   persist();

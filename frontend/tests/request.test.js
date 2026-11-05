@@ -1,10 +1,56 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { requestJson } from '../modules/request.js';
+import { requestBlob, requestJson } from '../modules/request.js';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+test('binary downloads use the shared deadline and return the blob', async () => {
+  const blob = new Blob(['calendar']);
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'X-Request-ID': 'download-17' }),
+    blob: async () => blob,
+  });
+
+  await expect(requestBlob('/events/1/calendar')).resolves.toEqual({
+    response: expect.objectContaining({ status: 200 }),
+    blob,
+  });
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/events/1/calendar',
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
+});
+
+test('binary download failures remain retryable and preserve correlation', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: false,
+    status: 503,
+    headers: new Headers({ 'X-Request-ID': 'download-503' }),
+  });
+
+  await expect(requestBlob('/export')).rejects.toMatchObject({
+    status: 503,
+    requestId: 'download-503',
+    retryable: true,
+  });
+});
+
+test('binary rate limits preserve retry guidance', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: false,
+    status: 429,
+    headers: new Headers({ 'Retry-After': '12' }),
+  });
+
+  await expect(requestBlob('/export')).rejects.toMatchObject({
+    retryAfterSeconds: 12,
+    message: expect.stringContaining('12 seconds'),
+  });
 });
 
 test('a stalled request expires, aborts fetch and is never replayed', async () => {

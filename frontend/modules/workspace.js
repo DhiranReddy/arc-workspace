@@ -1,5 +1,6 @@
 import { state } from './state.js';
 import { apiRequest } from './api.js';
+import { requestBlob } from './request.js';
 import { html, localDay, notify } from './format.js';
 import { confirmAction } from './dialogs.js';
 import {
@@ -45,6 +46,8 @@ export const refreshWorkspace = async () => {
   const historyScope = activityScope();
   const historyKey = activityKey();
   reading = true;
+  state.workspaceLoading = true;
+  state.workspaceError = '';
   document.body.classList.add('workspace-syncing');
   const here = () =>
     token === state.token &&
@@ -97,11 +100,18 @@ export const refreshWorkspace = async () => {
     state.workspaceError = '';
   } catch (error) {
     if (!here()) return;
-    state.workspaceData = null;
+    const cached = state.workspaceData;
+    const sameScope =
+      cached &&
+      cached.org === org &&
+      cached.month === selectedMonth &&
+      cached.activityScope === historyScope;
+    if (!sameScope || [401, 403, 404].includes(error.status)) state.workspaceData = null;
     state.workspaceError = error.message;
   } finally {
     if (mine === revision) {
       reading = false;
+      state.workspaceLoading = false;
       document.body.classList.remove('workspace-syncing');
       // Initial organization hydration can change the fence mid-read. Retry
       // immediately instead of leaving a personal screen loading for a minute.
@@ -120,6 +130,7 @@ export const prepareWorkspaceAccount = () => {
     due = 0;
     state.workspaceData = null;
     state.workspaceError = '';
+    state.workspaceLoading = false;
     state.impactEdits = {};
     state.focusSend = null;
     state.timeSuggestions = null;
@@ -145,12 +156,22 @@ const heading = (title, subtitle) =>
   `<div class="page-head workspace-page-head"><div class="page-title"><p class="page-eyebrow">Your personal workspace</p><h1>${title}</h1><p class="subhead">${subtitle}</p></div><button class="button" data-workspace-refresh>Refresh</button></div>`;
 const unavailable = () =>
   `<section class="card"><p role="status">${html(state.workspaceError || 'Loading your workspace…')}</p><button class="button" data-workspace-refresh>Try again</button></section>`;
+const workspaceNotice = (monthScoped = false) => {
+  const cached = state.workspaceData;
+  if (!cached || (monthScoped && cached.month !== month())) return '';
+  if (state.workspaceLoading)
+    return '<p class="muted-note" role="status">Refreshing your workspace… Showing the last loaded information.</p>';
+  if (state.workspaceError)
+    return `<section class="card business-notice" role="alert"><p>${html(state.workspaceError)} Your last loaded information is still shown.</p><button type="button" class="button small" data-workspace-refresh>Retry refresh</button></section>`;
+  return '';
+};
 const date = (value) => (value ? new Date(value).toLocaleString() : '');
 
 export const actionDashboard = () => {
-  const top = heading('Action inbox', 'Less chasing. A clear place for what needs you.');
+  let top = heading('Action inbox', 'Less chasing. A clear place for what needs you.');
   const data = state.workspaceData?.actions;
   if (!data) return top + unavailable();
+  top += workspaceNotice();
   return `${top}<section class="workspace-hero"><div><p class="eyebrow">Clear the small things. Make room for the meaningful.</p><h2>${data.unread ? `${data.unread} new ${data.unread === 1 ? 'update' : 'updates'} for you.` : 'You’re all caught up.'}</h2><p>Approvals, invitations, appreciation and feedback. Only what you’re allowed to see.</p></div><button class="button" data-actions-read-all${!data.unread ? ' disabled' : ''}>Mark all seen</button></section><section class="card workspace-list">${data.items.length ? data.items.map((item) => `<article class="workspace-action ${item.read ? 'is-read' : ''}"><div><span class="tag">${html(item.kind)}</span><h2>${html(item.title)}</h2><p class="org-message">${html(item.detail)}</p><small>${html(date(item.at))}</small></div><div class="workspace-action-buttons">${item.view !== 'actions' ? `<button class="button small" data-action-open="${html(item.key)}">Open</button>` : ''}${!item.read ? `<button class="link-quiet" data-action-read="${html(item.key)}">Mark seen</button>` : '<span class="tag">Seen</span>'}</div></article>`).join('') : '<p class="org-empty">Nothing needs your attention. Updates will arrive here as your team works.</p>'}</section>`;
 };
 
@@ -164,6 +185,7 @@ export const impactDashboard = () => {
   );
   top +=
     '<p class="muted-note">Unsaved text stays in this tab until sign-out. Save before reloading.</p>';
+  top += workspaceNotice(true);
   if (editing && saved && editing.version !== saved.version) {
     top +=
       '<section class="card" role="status"><h2>Your saved summary changed</h2><p>Your unsaved text is preserved below. Copy it before loading the newer saved version, then reconcile your changes.</p><button class="button" data-impact-reload>Load saved version</button></section>';
@@ -173,11 +195,12 @@ export const impactDashboard = () => {
 
 const rhythmDashboard = () => {
   const data = state.workspaceData;
-  const top = heading(
+  let top = heading(
     'Your rhythm',
     'A workday with intention. Space for focus, fewer interruptions.',
   );
   if (!data?.workspace) return top + unavailable();
+  top += workspaceNotice();
   const p = data.workspace.preferences;
   return `${top}<div class="org-grid"><section class="card"><h2>Make Arc yours</h2><form id="work-preferences"><label>Timezone<input id="work-timezone" required value="${html(p.timezone)}" placeholder="Asia/Kolkata" /></label><label>Workday starts at (0–23)<input id="work-start" type="number" min="0" max="23" required value="${p.workday_start}" /></label><div class="org-form-pair"><label>Quiet hours begin<input id="quiet-start" type="number" min="0" max="23" required value="${p.quiet_start}" /></label><label>Quiet hours end<input id="quiet-end" type="number" min="0" max="23" required value="${p.quiet_end}" /></label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Opt-in only. Requires verified email, configured mail and the scheduler. Equal quiet start/end means quiet all day.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
     .filter((b) => new Date(b.ends_at) > new Date())
@@ -408,11 +431,9 @@ export const bindWorkspace = (render) => {
   });
   document.querySelector('[data-impact-export]')?.addEventListener('click', async (e) => {
     run(e.currentTarget, async (token) => {
-      const response = await fetch(`/auth/me/impact/${month()}/export`, {
+      const { blob } = await requestBlob(`/auth/me/impact/${month()}/export`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!response.ok) throw new Error('Could not export your summary.');
-      const blob = await response.blob();
       if (token !== state.token) return;
       const url = URL.createObjectURL(blob),
         link = document.createElement('a');

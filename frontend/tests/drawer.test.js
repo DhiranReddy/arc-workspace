@@ -15,6 +15,8 @@ const patched = () =>
     .filter(([, init]) => init?.method === 'PATCH')
     .map(([, init]) => JSON.parse(init.body));
 
+let failNextIssueSave = false;
+
 beforeEach(async () => {
   localStorage.clear();
   document.body.innerHTML = '';
@@ -34,6 +36,7 @@ beforeEach(async () => {
       },
     ]),
   );
+  failNextIssueSave = false;
   localStorage.setItem('aas_members', JSON.stringify([{ id: 'u1', name: 'Ada', focus: 'API' }]));
   localStorage.setItem(
     'aas_issues',
@@ -63,33 +66,38 @@ beforeEach(async () => {
     assignee_id: 'u1',
     version: 3,
   };
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => ({
-    ok: true,
-    status: 200,
-    json: async () => {
-      if (init?.method === 'PATCH') return { ...apiIssue, version: 4 };
-      if (String(path).endsWith('/issues')) return [apiIssue];
-      if (String(path).endsWith('/members')) {
-        return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8, skills: 'API' }];
-      }
-      if (String(path).endsWith('/sprints')) {
-        return [
-          {
-            id: 's1',
-            project_id: 'p1',
-            name: 'S6',
-            goal: '',
-            start_date: '2026-09-07',
-            end_date: '2026-09-18',
-            committed_story_points: 20,
-            closed_at: null,
-          },
-        ];
-      }
-      if (String(path).includes('/summary') || String(path).includes('/narrative')) return null;
-      return [];
-    },
-  }));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    const issueSaveFails = init?.method === 'PATCH' && failNextIssueSave;
+    if (issueSaveFails) failNextIssueSave = false;
+    return {
+      ok: !issueSaveFails,
+      status: issueSaveFails ? 503 : 200,
+      json: async () => {
+        if (issueSaveFails) return { detail: 'Story write unavailable' };
+        if (init?.method === 'PATCH') return { ...apiIssue, version: 4 };
+        if (String(path).endsWith('/issues')) return [apiIssue];
+        if (String(path).endsWith('/members')) {
+          return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8, skills: 'API' }];
+        }
+        if (String(path).endsWith('/sprints')) {
+          return [
+            {
+              id: 's1',
+              project_id: 'p1',
+              name: 'S6',
+              goal: '',
+              start_date: '2026-09-07',
+              end_date: '2026-09-18',
+              committed_story_points: 20,
+              closed_at: null,
+            },
+          ];
+        }
+        if (String(path).includes('/summary') || String(path).includes('/narrative')) return null;
+        return [];
+      },
+    };
+  });
   // Without this the module is only booted once and later tests see a dead page.
   vi.resetModules();
   await import('../product.js');
@@ -106,6 +114,30 @@ test('renaming a story sends the title and nothing else', async () => {
   await settle();
 
   expect(patched()).toEqual([{ title: 'Renamed by the lead', expected_version: 3 }]);
+});
+
+test('a failed story save keeps the draft visible and the same edit can be retried', async () => {
+  const title = document.querySelector('#issue-title');
+  title.value = 'Draft survives a failed save';
+  title.dispatchEvent(new Event('input', { bubbles: true }));
+  failNextIssueSave = true;
+  document.querySelector('#save-issue').click();
+  await settle();
+
+  expect(document.querySelector('#issue-title').value).toBe('Draft survives a failed save');
+  expect(document.querySelector('#issue-drawer [role="alert"]').textContent).toContain(
+    'Story write unavailable',
+  );
+  expect(document.querySelector('#save-issue').disabled).toBe(false);
+
+  document.querySelector('#save-issue').click();
+  await settle();
+
+  expect(document.querySelector('#issue-drawer')).toBeNull();
+  expect(patched()).toEqual([
+    { title: 'Draft survives a failed save', expected_version: 3 },
+    { title: 'Draft survives a failed save', expected_version: 3 },
+  ]);
 });
 
 test('a saved story edit can be undone without overwriting a newer change', async () => {

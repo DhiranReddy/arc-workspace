@@ -81,6 +81,7 @@ export const refreshCompany = async () => {
     mine = ++revision;
   if (!token) return;
   state.companyLoading = true;
+  state.companyError = '';
   changed();
   const here = () => token === state.token && org === state.companyOrg && mine === revision;
   try {
@@ -94,8 +95,10 @@ export const refreshCompany = async () => {
     state.companyError = '';
   } catch (error) {
     if (!here()) return;
-    state.companyData = null;
-    state.companyInvitations = [];
+    if ([401, 403, 404].includes(error.status)) {
+      state.companyData = null;
+      state.companyInvitations = [];
+    }
     state.companyError = error.message;
   } finally {
     if (here()) {
@@ -183,15 +186,23 @@ const directory = (data) =>
 export const companyDashboard = () => {
   const orgs = state.organizations || [],
     data = current() ? state.companyData : null;
-  const top = `<div class="page-head"><div class="page-title"><p class="page-eyebrow">Your company, connected</p><h1>Company hub</h1><p class="subhead">Clear responsibilities. Thoughtful policies. A smoother working day.</p></div><div class="page-actions"><label>Organization<select id="company-org"><option value="">Choose organization</option>${orgs.map((o) => `<option value="${o.id}" ${o.id === state.companyOrg ? 'selected' : ''}>${html(o.name)}</option>`).join('')}</select></label><button class="button" data-company-refresh>Refresh</button></div></div>`;
+  let top = `<div class="page-head"><div class="page-title"><p class="page-eyebrow">Your company, connected</p><h1>Company hub</h1><p class="subhead">Clear responsibilities. Thoughtful policies. A smoother working day.</p></div><div class="page-actions"><label>Organization<select id="company-org"><option value="">Choose organization</option>${orgs.map((o) => `<option value="${o.id}" ${o.id === state.companyOrg ? 'selected' : ''}>${html(o.name)}</option>`).join('')}</select></label><button class="button" data-company-refresh>Refresh</button></div></div>`;
   const invitations = (state.companyInvitations || [])
     .map(
       (i) =>
         `<article class="company-invitation"><h3>Join ${html(i.name)}</h3><p>Expires ${html(new Date(i.expires_at).toLocaleDateString())}. Your account joins as a member, not an administrator.</p><button class="button small" data-company-accept="${i.id}">Accept company invitation</button></article>`,
     )
     .join('');
-  if (state.companyError)
+  const hasCachedCompanyData = Boolean(data || state.companyInvitations?.length);
+  if (state.companyError && !hasCachedCompanyData)
     return `${top}<section class="card"><h2>Company hub unavailable</h2><p role="status">${html(state.companyError)}</p><button class="button" data-company-refresh>Try again</button></section>`;
+  const refreshNotice =
+    state.companyLoading && hasCachedCompanyData
+      ? '<p class="muted-note" role="status">Refreshing company details… Showing the last loaded information.</p>'
+      : state.companyError
+        ? `<section class="card business-notice" role="alert"><p>${html(state.companyError)} Your last loaded company information is still shown.</p><button type="button" class="button small" data-company-refresh>Retry refresh</button></section>`
+        : '';
+  top += refreshNotice;
   if (!data)
     return `${top}<section class="card business-card">${invitations || `<p role="status">${state.companyLoading || state.organizations === null ? 'Loading company workspace…' : 'Your organization owner can invite your sign-in email. No workspace project is required to join.'}</p>`}</section>`;
   const profile = draft('onboarding', {

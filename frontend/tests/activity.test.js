@@ -58,6 +58,20 @@ test('filter selection requests a new scoped history snapshot', () => {
   expect(activityPanel(true)).not.toContain('Load older activity');
 });
 
+test('a failed filter read shows an inline error and retry instead of loading forever', () => {
+  state.activityFilter = 'sessions';
+  state.workspaceError = 'Could not load filtered history.';
+  document.body.innerHTML = activityPanel(true);
+  expect(document.querySelector('[role="alert"]').textContent).toContain(
+    'Could not load filtered history',
+  );
+  const refresh = vi.fn();
+  bindActivity(vi.fn(), refresh);
+  document.querySelector('[data-activity-filter-retry]').click();
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(document.querySelector('[data-activity-filter-retry]').textContent).toBe('Retrying…');
+});
+
 test('older pages are deduplicated and old-account responses are rejected', async () => {
   document.body.innerHTML = activityPanel(true);
   const render = vi.fn();
@@ -84,4 +98,28 @@ test('older pages are deduplicated and old-account responses are rejected', asyn
   await new Promise((done) => setTimeout(done, 0));
   expect(state.workspaceData).toBeNull();
   expect(render).toHaveBeenCalledOnce();
+});
+
+test('a failed older activity page stays visible and can be retried', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValueOnce(new Error('Network unavailable'))
+    .mockResolvedValueOnce(response({ items: [event('two')], next_cursor: null }));
+  const refreshPanel = () => {
+    document.body.innerHTML = activityPanel(true);
+    bindActivity(refreshPanel, vi.fn());
+  };
+  refreshPanel();
+  document.querySelector('[data-activity-more]').click();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Could not reach'),
+  );
+  expect(document.querySelector('[data-activity-more]').textContent).toBe('Retry older activity');
+
+  document.querySelector('[data-activity-more]').click();
+  await vi.waitFor(() =>
+    expect(state.workspaceData.activity.items.map((row) => row.id)).toEqual(['one', 'two']),
+  );
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
 });

@@ -49,6 +49,8 @@ import {
   timerSeconds,
 } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
+import { assistantStream } from './modules/assistant-stream.js';
+import { listenToProjectEvents } from './modules/live-stream.js';
 import { reviewPlan } from './modules/planning.js';
 import { commands, filterCommands, paletteTemplate } from './modules/palette.js';
 import { storage } from './modules/storage.js';
@@ -57,7 +59,13 @@ import { confirmAction } from './modules/dialogs.js';
 import { trapModalFocus } from './modules/modal-focus.js';
 import { bindTransientPanels } from './modules/transient-panels.js';
 import { saveAppearance } from './modules/appearance.js';
-import { loadPrivateAttachments } from './modules/attachments.js';
+import { loadPrivateAttachments, releasePrivateAttachments } from './modules/attachments.js';
+import { prepareAvatar } from './modules/avatar.js';
+import {
+  pasteImageUpload,
+  refreshPastedImages,
+  pendingPastedImage,
+} from './modules/paste-upload.js';
 import { bindWorkspace, ensureWorkspace, prepareWorkspaceAccount } from './modules/workspace.js';
 import { bindBusiness, ensureBusiness, prepareBusinessAccount } from './modules/business.js';
 import {
@@ -441,6 +449,9 @@ const paintJournalDraftStatus = () => {
   };
 };
 const render = ({ keepTyped = false } = {}) => {
+  if (!state.user || !state.project || state.view !== 'settings') state.profileRequest?.abort();
+  releasePrivateAttachments(state.user ? state.token : '');
+  if (!state.askOpen || !state.user || !state.project) state.askController?.abort();
   prepareCompanyAccount();
   prepareBusinessAccount();
   prepareWorkspaceAccount();
@@ -562,6 +573,7 @@ const render = ({ keepTyped = false } = {}) => {
     overlay.querySelector('.modal')?.classList.add('is-retained');
   }
   document.body.append(...overlays);
+  refreshPastedImages();
   restoreFocus(captured);
   paintToasts(); // The rewrite above removed them.
   loadPrivateAttachments(document, state.token);
@@ -866,13 +878,68 @@ reflectConnection();
 const projectPicker = () => {
   if (document.querySelector('#project-picker')) return;
   const opener = document.activeElement;
-  const projects = state.projects.length ? state.projects : state.project ? [state.project] : [];
   document.body.insertAdjacentHTML(
     'beforeend',
-    `<div class="modal-backdrop" id="project-picker"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="project-picker-title"><p class="eyebrow">Workspace</p><h2 id="project-picker-title">Switch project.</h2><p>Choose a workspace or create a new one.</p><div class="project-list">${projects.map((project) => `<button class="project-option ${project.id === state.project?.id ? 'selected' : ''}" data-project-id="${project.id}"><span>${html(project.name)}</span><small>${html(project.key || 'PROJECT')}</small></button>`).join('') || '<p class="subhead">No projects yet.</p>'}</div><div class="modal-actions"><button type="button" class="close" id="close-project-picker">Cancel</button><button type="button" class="button dark" id="new-project-from-picker">+ New project</button></div></div></div>`,
+    `<div class="modal-backdrop" id="project-picker"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="project-picker-title"><p class="eyebrow">Workspace</p><h2 id="project-picker-title">Switch project.</h2><p>Choose a workspace or create a new one.</p><div class="project-list" id="project-picker-list"></div><div id="project-picker-status" aria-live="polite" tabindex="-1"></div><div class="modal-actions"><button type="button" class="close" id="close-project-picker">Cancel</button><button type="button" class="button dark" id="new-project-from-picker">+ New project</button></div></div></div>`,
   );
   const backdrop = document.querySelector('#project-picker');
+  const projectList = backdrop.querySelector('#project-picker-list');
+  const projectStatus = backdrop.querySelector('#project-picker-status');
+  let lastContent = '';
+  const renderContent = () => {
+    const focusedRetry = document.activeElement?.id === 'project-picker-retry';
+    const projects = state.projects.length ? state.projects : state.project ? [state.project] : [];
+    const content = JSON.stringify([
+      projects.map(({ id, name, key }) => [id, name, key]),
+      state.projectsLoaded,
+      state.projectsLoading,
+      state.projectsError,
+    ]);
+    if (content === lastContent) return;
+    lastContent = content;
+    const focusedProject = document.activeElement?.dataset?.projectId;
+    projectList.innerHTML = projects
+      .map(
+        (project) =>
+          `<button class="project-option ${project.id === state.project?.id ? 'selected' : ''}" data-project-id="${html(project.id)}"><span>${html(project.name)}</span><small>${html(project.key || 'PROJECT')}</small></button>`,
+      )
+      .join('');
+    projectList.querySelectorAll('[data-project-id]').forEach(
+      (button) =>
+        (button.onclick = () => {
+          useProject(button.dataset.projectId);
+          close();
+          commit();
+        }),
+    );
+    if (focusedProject)
+      [...projectList.querySelectorAll('[data-project-id]')]
+        .find((button) => button.dataset.projectId === focusedProject)
+        ?.focus();
+    const hasSavedProjects = Boolean(projects.length);
+    const status = state.projectsLoading
+      ? `<p role="status">${hasSavedProjects ? 'Refreshing your workspace list… Your saved workspaces remain available.' : 'Loading your workspaces…'}</p>`
+      : state.projectsError
+        ? `<p role="alert">${html(state.projectsError)}${hasSavedProjects ? ' Your saved workspace list remains available.' : ''}</p><button type="button" class="button small" id="project-picker-retry">Retry</button>`
+        : !state.projectsLoaded
+          ? '<p role="status">Loading your workspaces…</p>'
+          : !projects.length
+            ? '<p class="subhead">No projects yet. Create a workspace to begin.</p>'
+            : '';
+    projectStatus.innerHTML = status;
+    projectStatus.querySelector('#project-picker-retry')?.addEventListener('click', () => {
+      const retry = projectStatus.querySelector('#project-picker-retry');
+      retry.disabled = true;
+      syncProjectsFromApi();
+    });
+    if (focusedRetry && !projectStatus.querySelector('#project-picker-retry'))
+      projectStatus.focus();
+  };
+  const syncListener = () => renderContent();
+  document.addEventListener(SYNCED, syncListener);
+  renderContent();
   const close = () => {
+    document.removeEventListener(SYNCED, syncListener);
     backdrop.remove();
     releaseFocus();
   };
@@ -889,14 +956,6 @@ const projectPicker = () => {
     close();
     modal('project');
   };
-  document.querySelectorAll('[data-project-id]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        useProject(button.dataset.projectId);
-        close();
-        commit();
-      }),
-  );
 };
 /** Open another of your projects, leaving nothing of the last one on screen. */
 const useProject = (projectId) => {
@@ -1583,6 +1642,7 @@ const MODALS = {
     },
   },
   sprint: {
+    freezeOnSubmit: true,
     eyebrow: 'Sprint planning',
     title: 'Make room for what matters',
     blurb: 'Set a clear goal, choose the dates, and decide how much work to commit to.',
@@ -1600,28 +1660,42 @@ const MODALS = {
         end.min = start.value;
       };
     },
-    run: async (data) => {
-      const name = data.name.trim();
+    run: async (data, options) => {
       const here = workspaceContext();
+      // Inputs are frozen after an uncertain save. Use the captured request on
+      // retry because disabled form controls are intentionally absent from
+      // FormData.
+      const source = options.request || data;
+      const name = String(source.name || '').trim();
       if (!name) throw new Error('Give this sprint a name.');
-      if (data.end_date < data.start_date)
+      if (source.end_date < source.start_date)
         throw new Error('The end date must be on or after the start date.');
-      const days = (Date.parse(data.end_date) - Date.parse(data.start_date)) / 86400000 + 1;
+      const days = (Date.parse(source.end_date) - Date.parse(source.start_date)) / 86400000 + 1;
       if (days > 90) throw new Error('Keep this sprint within 90 days.');
-      const sprint = await apiRequest(
-        `/projects/${state.project.id}/sprints`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            ...data,
-            name,
-            goal: data.goal.trim(),
-            committed_story_points: Number(data.committed_story_points),
-          }),
-        },
-        state.token,
-      );
+      options.request ||= {
+        ...source,
+        name,
+        goal: String(source.goal || '').trim(),
+        committed_story_points: Number(source.committed_story_points),
+        operation_id: crypto.randomUUID(),
+      };
+      let sprint;
+      try {
+        sprint = await apiRequest(
+          `/projects/${state.project.id}/sprints`,
+          {
+            method: 'POST',
+            body: JSON.stringify(options.request),
+          },
+          state.token,
+        );
+      } catch (error) {
+        if (!error.retryable) options.request = null;
+        throw error;
+      }
+      options.request = null;
       if (!here()) return;
+      state.sprints = state.sprints.filter((item) => item.id !== sprint.id);
       state.sprints.unshift({
         ...sprint,
         start: sprint.start_date,
@@ -1979,9 +2053,10 @@ const MODALS = {
     },
   },
   closeSprint: {
+    freezeOnSubmit: true,
     eyebrow: 'End of sprint',
     title: 'Close this sprint',
-    blurb: 'Unfinished stories move where you send them, or stay put and are reported.',
+    blurb: 'Unfinished stories move to the selected sprint or return to the backlog.',
     submit: 'Close it',
     fields: (options = {}) => {
       // Only sprints still to come. Carrying work backwards into one that has
@@ -1995,17 +2070,28 @@ const MODALS = {
       );
       return `
       <label>Move unfinished work to<select name="carry_over_to">
-        <option value="">Leave it where it is</option>
+        <option value="">Return to the backlog</option>
         ${others.map((sprint) => `<option value="${sprint.id}">${html(sprint.name)}</option>`).join('')}
       </select></label>`;
     },
     run: async (data, options) => {
       const here = workspaceContext();
-      const report = await apiRequest(
-        `/projects/${state.project.id}/sprints/${options.sprintId}/close`,
-        { method: 'POST', body: JSON.stringify({ carry_over_to: data.carry_over_to || null }) },
-        state.token,
-      );
+      options.request ||= {
+        carry_over_to: data.carry_over_to || null,
+        operation_id: crypto.randomUUID(),
+      };
+      let report;
+      try {
+        report = await apiRequest(
+          `/projects/${state.project.id}/sprints/${options.sprintId}/close`,
+          { method: 'POST', body: JSON.stringify(options.request) },
+          state.token,
+        );
+      } catch (error) {
+        if (!error.retryable) options.request = null;
+        throw error;
+      }
+      options.request = null;
       // Straight on to looking back at it, while it is fresh.
       if (!here()) return;
       setTimeout(() => {
@@ -2023,25 +2109,58 @@ const MODALS = {
     submit: 'Save',
     fields: (options = {}) => {
       const sprint = state.sprints.find((item) => item.id === options.sprintId) || {};
+      options.expectedVersion = sprint.version ?? 1;
       return `
       <label>Name<input name="name" required value="${html(sprint.name || '')}" /></label>
       <label>Goal<input name="goal" maxlength="200" value="${html(sprint.goal || '')}" /></label>
       <label>First day<input name="start_date" type="date" required value="${sprint.start || ''}" /></label>
       <label>Last day<input name="end_date" type="date" required value="${sprint.end || ''}" /></label>
-      <label>Committed points<input name="committed_story_points" type="number" min="1" required value="${sprint.commitment || 20}" /></label>`;
+      <label>Committed points<input name="committed_story_points" type="number" min="1" required value="${sprint.commitment || 20}" /></label><section id="sprint-edit-conflict" role="status" hidden></section>`;
     },
     run: async (data, options) => {
-      await apiRequest(
-        `/projects/${state.project.id}/sprints/${options.sprintId}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            ...data,
-            committed_story_points: Number(data.committed_story_points),
-          }),
-        },
-        state.token,
-      );
+      const here = workspaceContext();
+      const token = state.token;
+      const path = `/projects/${state.project.id}/sprints/${options.sprintId}`;
+      const panel = document.querySelector('#sprint-edit-conflict');
+      try {
+        await apiRequest(
+          path,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              ...data,
+              expected_version: options.expectedVersion,
+              committed_story_points: Number(data.committed_story_points),
+            }),
+          },
+          token,
+        );
+      } catch (error) {
+        if (error.status !== 409 || !here() || !panel?.isConnected) throw error;
+        let latest;
+        try {
+          latest = await apiRequest(path, {}, token);
+        } catch {
+          throw new Error(
+            'The sprint changed, but its latest version could not be loaded. Your draft is preserved. Try Save again to reload the review.',
+          );
+        }
+        if (!here() || !panel.isConnected) throw error;
+        panel.hidden = false;
+        panel.innerHTML = `<h3>Latest saved sprint</h3><p>${html(latest.name)}</p><p>${html(latest.goal || 'No goal')}</p><p>${html(latest.start_date)} – ${html(latest.end_date)} · ${Number(latest.committed_story_points)} points</p>${latest.closed_at ? '<p>This sprint is closed and cannot be edited.</p>' : '<p>Your draft is preserved. Review these values before choosing to save your draft over this version.</p><button type="button" class="button small" id="sprint-keep-draft">Keep my draft on this version</button>'}`;
+        panel.querySelector('#sprint-keep-draft')?.addEventListener('click', () => {
+          if (!here() || !panel.isConnected) return;
+          options.expectedVersion = latest.version;
+          panel.hidden = true;
+          const message = document.querySelector('#modal-error');
+          if (message)
+            message.textContent = 'Latest version reviewed. Choose Save to apply your draft.';
+          panel.closest('form')?.querySelector('[type="submit"]')?.focus();
+        });
+        throw new Error(
+          'The sprint changed. Your draft is safe; review the latest saved sprint below.',
+        );
+      }
       return 'Sprint updated.';
     },
   },
@@ -2138,40 +2257,13 @@ window.addEventListener('pagehide', () => leaving.forEach((send) => send()));
  * the cursor was. Anything else pasted is left to the browser.
  */
 const pasteImage = async (event) => {
-  const file = [...(event.clipboardData?.items || [])]
-    .find((item) => item.type.startsWith('image/'))
-    ?.getAsFile();
-  if (!file || !state.project) return;
-  event.preventDefault();
-  const field = event.currentTarget;
   const here = workspaceContext();
   const storyId = state.openIssue;
-  const editor = field.closest('.modal-backdrop');
-  const before = field.value;
-  const at = field.selectionStart ?? field.value.length;
-  const selectedEnd = field.selectionEnd ?? at;
-  notify('Attaching the image…');
-  try {
-    const saved = await apiRequest(
-      `/projects/${state.project.id}/attachments`,
-      { method: 'POST', body: file, headers: { 'Content-Type': file.type } },
-      state.token,
-    );
-    if (!here() || state.openIssue !== storyId || (editor && !editor.isConnected)) return;
-    // Repaints can replace the field, but never insert into a different editor.
-    const target = (field.id && document.getElementById(field.id)) || field;
-    if (!target.isConnected) return;
-    const unchanged = target.value === before;
-    const start = unchanged ? at : (target.selectionStart ?? target.value.length);
-    const end = unchanged ? selectedEnd : (target.selectionEnd ?? start);
-    const image = `![image](${saved.url})`;
-    target.value = `${target.value.slice(0, start)}${image}${target.value.slice(end)}`;
-    target.setSelectionRange(start + image.length, start + image.length);
-    target.dispatchEvent(new Event('input', { bubbles: true }));
-  } catch (error) {
-    if (here() && state.openIssue === storyId)
-      notify(error.message || 'Could not attach that image.');
-  }
+  pasteImageUpload(event, {
+    here: () => here() && state.openIssue === storyId,
+    projectId: state.project?.id,
+    token: state.token,
+  });
 };
 const modal = (type, options = {}) => {
   const spec = MODALS[type];
@@ -2212,6 +2304,16 @@ const modal = (type, options = {}) => {
   );
   const backdrop = document.querySelector('#modal');
   const form = backdrop.querySelector('#modal-form');
+  const formSnapshot = () =>
+    JSON.stringify(
+      [...new FormData(form)].map(([name, value]) => [
+        name,
+        typeof File !== 'undefined' && value instanceof File
+          ? [value.name, value.size, value.lastModified]
+          : value,
+      ]),
+    );
+  const initialFormSnapshot = formSnapshot();
   const reviewedFields = () =>
     Object.fromEntries(
       ['title', 'description', 'story_points', 'issue_type', 'acceptance'].map((name) => [
@@ -2238,9 +2340,31 @@ const modal = (type, options = {}) => {
       closePrompt = false;
       if (!approved) return;
     }
+    const reviewKeepsItsDraft = ['triage', 'recovery', 'savedReview'].includes(type);
+    const hasUnsentChanges =
+      here() && !options.saved && !reviewKeepsItsDraft && formSnapshot() !== initialFormSnapshot;
+    const uncertainRequest =
+      here() && !reviewKeepsItsDraft && spec.freezeOnSubmit && options.request && !options.saved;
+    if ((hasUnsentChanges || uncertainRequest) && !closePrompt) {
+      closePrompt = true;
+      const approved = await confirmAction({
+        title: uncertainRequest
+          ? 'Check this change before closing?'
+          : 'Discard your unsaved changes?',
+        description: uncertainRequest
+          ? 'The server may already have saved this change. Closing removes its exact retry request from this tab; check the workspace before making another change.'
+          : 'This form has edits that have not been saved. Close it and discard those edits?',
+        confirmLabel: uncertainRequest ? 'Close and check' : 'Discard changes',
+        cancelLabel: 'Keep editing',
+        icon: icon(uncertainRequest ? 'sync' : 'warning', 24),
+      });
+      closePrompt = false;
+      if (!approved) return;
+    }
     closed = true;
     document.removeEventListener('keydown', keys);
     backdrop.remove();
+    refreshPastedImages();
     if (here() && ['triage', 'recovery', 'savedReview'].includes(type)) {
       state.activeReview = null;
       render({ keepTyped: true });
@@ -2353,6 +2477,8 @@ const modal = (type, options = {}) => {
       return;
     }
     const data = Object.fromEntries(new FormData(event.target));
+    if (pendingPastedImage(event.target))
+      return notify('Finish or dismiss the image upload before saving.');
     error.textContent = '';
     button.disabled = true;
     button.textContent = 'Saving…';
@@ -2362,6 +2488,7 @@ const modal = (type, options = {}) => {
       });
     try {
       const message = await spec.run(data, options);
+      options.saved = true;
       close();
       if (!here() || message === undefined) return;
       commit();
@@ -2469,6 +2596,16 @@ const bind = () => {
       button.textContent = 'Retry';
     }
   });
+  document.querySelector('[data-backlog-retry]')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = 'Retrying…';
+    await syncProjectFromApi();
+    if (button.isConnected) {
+      button.disabled = false;
+      button.textContent = 'Retry backlog';
+    }
+  });
   document.querySelectorAll('[data-password-toggle]').forEach((button) => {
     button.onclick = () => {
       const input = button.parentElement.querySelector('input');
@@ -2532,7 +2669,7 @@ const bind = () => {
     button.title = `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`;
     button.innerHTML = themeIcon(theme === 'dark');
   });
-  if (state.user) listenForChanges();
+  listenForChanges();
   document.querySelector('#ask-open')?.addEventListener('click', () => {
     state.askOpen = !state.askOpen;
     state.inboxOpen = false;
@@ -2551,6 +2688,9 @@ const bind = () => {
     render();
     document.querySelector('#ask-text')?.focus();
   });
+  document
+    .querySelector('#ask-stop')
+    ?.addEventListener('click', () => state.askController?.abort());
   document.querySelectorAll('[data-ask]').forEach((button) => {
     button.onclick = () => askAssistant(button.dataset.ask);
   });
@@ -2609,6 +2749,12 @@ const bind = () => {
     if (state.inboxOpen) syncInbox();
   });
   document.querySelector('#inbox-read-all')?.addEventListener('click', () => readNews());
+  document.querySelector('#inbox-retry')?.addEventListener('click', () => {
+    state.inboxLoading = true;
+    state.inboxError = '';
+    render();
+    syncInbox();
+  });
   document.querySelectorAll('[data-note]').forEach((button) => {
     button.onclick = () => {
       state.inboxOpen = false;
@@ -2929,7 +3075,9 @@ const bind = () => {
   });
   // The backlog check, and estimates proposed for what has none.
   const checkBacklog = async () => {
-    state.tidy = { ...(state.tidy || {}), review: null };
+    if (!state.tidy || state.tidy.reviewLoading) return;
+    const here = workspaceContext();
+    state.tidy = { ...state.tidy, review: null, reviewError: '', reviewLoading: true };
     render();
     try {
       const review = await apiRequest(
@@ -2937,23 +3085,31 @@ const bind = () => {
         {},
         state.token,
       );
-      if (state.tidy) state.tidy.review = review;
+      if (!here() || !state.tidy) return;
+      state.tidy.review = review;
     } catch (error) {
-      state.tidy = null;
-      notify(error.message || 'Could not check the backlog.');
+      if (!here() || !state.tidy) return;
+      state.tidy.reviewError = error.message || 'Could not check the backlog.';
+    } finally {
+      if (here() && state.tidy) state.tidy.reviewLoading = false;
     }
-    render();
+    if (here()) render();
   };
   document.querySelector('#tidy-backlog')?.addEventListener('click', () => {
     state.tidy = {};
     checkBacklog();
   });
+  document.querySelector('#tidy-retry')?.addEventListener('click', checkBacklog);
   document.querySelector('#tidy-close')?.addEventListener('click', () => {
     state.tidy = null;
     render();
   });
   document.querySelector('#estimate-backlog')?.addEventListener('click', async () => {
-    state.tidy.estimating = true;
+    const tidy = state.tidy;
+    if (!tidy || tidy.estimating) return;
+    const here = workspaceContext();
+    tidy.estimating = true;
+    tidy.estimateError = '';
     render();
     try {
       const estimates = await apiRequest(
@@ -2961,39 +3117,125 @@ const bind = () => {
         { method: 'POST' },
         state.token,
       );
-      if (state.tidy) state.tidy.estimates = estimates;
+      if (!here() || state.tidy !== tidy) return;
+      tidy.estimates = {
+        ...estimates,
+        estimates: estimates.estimates.map((item) => {
+          const expectedVersion = item.expected_version;
+          return {
+            ...item,
+            expected_version: expectedVersion,
+            selected: Number.isInteger(expectedVersion),
+            conflict: !Number.isInteger(expectedVersion),
+          };
+        }),
+      };
+      tidy.applyError = tidy.estimates.estimates.some((item) => item.conflict)
+        ? 'Could not confirm the current version for every suggested story. Close this review, refresh the backlog, and request estimates again.'
+        : '';
     } catch (error) {
-      notify(error.message || 'Could not propose estimates.');
+      if (!here() || state.tidy !== tidy) return;
+      tidy.estimateError = error.message || 'Could not propose estimates.';
+    } finally {
+      if (here() && state.tidy === tidy) tidy.estimating = false;
     }
-    if (state.tidy) state.tidy.estimating = false;
-    render();
+    if (here() && state.tidy === tidy) render();
   });
   document.querySelector('#estimates-apply')?.addEventListener('click', async (event) => {
-    event.currentTarget.disabled = true;
-    const ticked = [...document.querySelectorAll('[data-estimate]:checked')].map((box) => [
-      box.dataset.estimate,
-      Number(document.querySelector(`[data-estimate-points="${box.dataset.estimate}"]`).value),
-    ]);
+    const tidy = state.tidy;
+    if (!tidy?.estimates || tidy.applyingEstimates) return;
+    const here = workspaceContext();
+    const entries = tidy.estimates.estimates.map((item) => {
+      const checkbox = [...document.querySelectorAll('[data-estimate]')].find(
+        (box) => box.dataset.estimate === item.issue_id,
+      );
+      const points = document.querySelector(`[data-estimate-points="${item.issue_id}"]`)?.value;
+      return {
+        ...item,
+        story_points: Number(points),
+        selected: Boolean(checkbox?.checked),
+        invalid: false,
+      };
+    });
+    const selectedEntries = entries.filter((item) => item.selected);
+    const invalidIds = new Set(
+      selectedEntries
+        .filter(
+          (item) =>
+            !Number.isInteger(item.story_points) ||
+            item.story_points < 1 ||
+            item.story_points > 100,
+        )
+        .map((item) => item.issue_id),
+    );
+    if (invalidIds.size) {
+      tidy.estimates.estimates = entries.map((item) => ({
+        ...item,
+        invalid: invalidIds.has(item.issue_id),
+      }));
+      tidy.applyError =
+        'Selected estimates must be whole numbers from 1 to 100. Correct the highlighted values.';
+      render();
+      document.querySelector(`[data-estimate-points="${[...invalidIds][0]}"]`)?.focus();
+      return;
+    }
+    const ticked = selectedEntries;
+    if (!ticked.length) return notify('Tick at least one estimate to apply.');
+    tidy.estimates.estimates = entries;
+    tidy.applyingEstimates = true;
+    tidy.applyError = '';
+    render();
     const results = await Promise.allSettled(
-      ticked
-        .filter(([, points]) => points > 0)
-        .map(([issueId, points]) =>
-          apiRequest(
-            `/projects/${state.project.id}/issues/${issueId}`,
-            { method: 'PATCH', body: JSON.stringify({ story_points: points }) },
-            state.token,
-          ),
+      ticked.map((item) =>
+        apiRequest(
+          `/projects/${state.project.id}/issues/${item.issue_id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              story_points: item.story_points,
+              expected_version: item.expected_version,
+            }),
+          },
+          state.token,
         ),
+      ),
     );
-    const failed = results.filter((result) => result.status === 'rejected').length;
-    notify(
-      failed
-        ? `${results.length - failed} estimates saved; ${failed} could not be.`
-        : `${results.length} ${results.length === 1 ? 'estimate' : 'estimates'} saved.`,
-    );
-    state.tidy.estimates = null;
+    if (!here() || state.tidy !== tidy) return;
+    const saved = new Set();
+    const failed = new Set();
+    const conflicts = new Set();
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') saved.add(ticked[index].issue_id);
+      else {
+        failed.add(ticked[index].issue_id);
+        if (result.reason?.status === 409) conflicts.add(ticked[index].issue_id);
+      }
+    });
+    state.backlog = state.backlog.map((issue) => {
+      const update = entries.find((item) => saved.has(item.issue_id) && item.issue_id === issue.id);
+      return update ? { ...issue, points: update.story_points } : issue;
+    });
+    tidy.estimates.estimates = entries
+      .filter((item) => !saved.has(item.issue_id))
+      .map((item) =>
+        conflicts.has(item.issue_id) ? { ...item, selected: false, conflict: true } : item,
+      );
+    tidy.applyingEstimates = false;
+    tidy.applyError = conflicts.size
+      ? `${conflicts.size} stor${conflicts.size === 1 ? 'y changed' : 'ies changed'} since these estimates were prepared. Those rows are paused; close this review, refresh the backlog and request fresh estimates before applying them.`
+      : failed.size
+        ? `${saved.size} estimate${saved.size === 1 ? '' : 's'} saved; ${failed.size} could not be saved. Failed rows remain selected for retry.`
+        : '';
+    if (!tidy.estimates.estimates.length) tidy.estimates = null;
     commit();
-    checkBacklog();
+    if (failed.size) {
+      notify(`${failed.size} estimate${failed.size === 1 ? '' : 's'} still need saving.`);
+    } else if (!tidy.estimates) {
+      notify(`${saved.size} ${saved.size === 1 ? 'estimate' : 'estimates'} saved.`);
+      checkBacklog();
+    } else {
+      notify(`${saved.size} saved; unchecked estimates remain for review.`);
+    }
   });
   document
     .querySelector('#stories-from-notes')
@@ -3146,6 +3388,10 @@ const bind = () => {
   document.querySelector('#book-leave-team')?.addEventListener('click', () => modal('holiday'));
   document.querySelectorAll('[data-save-member]').forEach((button) => {
     button.onclick = async () => {
+      if (button.disabled) return;
+      const here = workspaceContext();
+      const token = state.token,
+        projectId = state.project.id;
       const row = button.closest('.team-row');
       const payload = {};
       row.querySelectorAll('[data-field]').forEach((input) => {
@@ -3156,13 +3402,15 @@ const bind = () => {
       button.textContent = 'Saving…';
       try {
         await apiRequest(
-          `/projects/${state.project.id}/members/${button.dataset.saveMember}`,
+          `/projects/${projectId}/members/${button.dataset.saveMember}`,
           { method: 'PATCH', body: JSON.stringify(payload) },
-          state.token,
+          token,
         );
+        if (!here()) return;
         commit();
         notify('Saved. The planner will use these next time.');
       } catch (error) {
+        if (!here()) return;
         notify(error.message || 'Could not save that teammate.');
         button.disabled = false;
         button.textContent = 'Save';
@@ -3173,51 +3421,45 @@ const bind = () => {
   // Your own photo and title. A photo is cut to a 128px square here, so what
   // is sent is a few kilobytes whatever the camera made.
   const saveProfile = async (changes, done) => {
+    if (state.profileRequest || !state.project || !state.user) return;
+    const here = workspaceContext();
+    const { token } = state;
+    const projectId = state.project.id,
+      userId = state.user.id;
+    const controller = new AbortController();
+    const active = () => here() && state.user?.id === userId && state.profileRequest === controller;
+    state.profileRequest = controller;
+    state.profileError = '';
+    render({ keepTyped: true });
     try {
+      const prepared = typeof changes === 'function' ? await changes(controller.signal) : changes;
+      if (!active() || controller.signal.aborted) return;
       await apiRequest(
-        `/projects/${state.project.id}/members/${state.user.id}`,
-        { method: 'PATCH', body: JSON.stringify(changes) },
-        state.token,
+        `/projects/${projectId}/members/${userId}`,
+        { method: 'PATCH', body: JSON.stringify(prepared), signal: controller.signal },
+        token,
       );
-      commit();
+      if (!active() || controller.signal.aborted) return;
+      state.members = state.members.map((member) =>
+        member.id === userId ? { ...member, ...prepared } : member,
+      );
+      persist();
+      syncProjectFromApi();
       notify(done);
     } catch (error) {
-      notify(error.message || 'Could not save that.');
+      if (active() && state.view === 'settings')
+        state.profileError = error.message || 'Could not save that. Your draft is preserved.';
+    } finally {
+      if (active()) {
+        state.profileRequest = null;
+        render({ keepTyped: true });
+      }
     }
   };
   document.querySelector('#avatar-file')?.addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-      const bitmap = await createImageBitmap(file);
-      const side = Math.min(bitmap.width, bitmap.height);
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 128;
-      canvas
-        .getContext('2d')
-        .drawImage(
-          bitmap,
-          (bitmap.width - side) / 2,
-          (bitmap.height - side) / 2,
-          side,
-          side,
-          0,
-          0,
-          128,
-          128,
-        );
-      const photo = canvas.toDataURL('image/webp', 0.85);
-      await saveProfile(
-        {
-          avatar: photo.startsWith('data:image/webp')
-            ? photo
-            : canvas.toDataURL('image/jpeg', 0.85),
-        },
-        'Photo saved.',
-      );
-    } catch {
-      notify('That picture could not be read. Try a PNG or JPEG.');
-    }
+    if (!file || state.profileRequest) return;
+    await saveProfile((signal) => prepareAvatar(file, { signal }), 'Photo saved.');
   });
   document
     .querySelector('#avatar-remove')
@@ -4611,17 +4853,33 @@ const bind = () => {
   });
 
   const setBlockers = async (issueId, blockedBy) => {
+    if (state.blockerMutation?.loading) return;
+    const here = workspaceContext();
+    const issue = allStories().find((item) => item.id === issueId);
+    if (!issue) return;
+    const mutation = { issueId, blockedBy, loading: true };
+    state.blockerMutation = mutation;
+    render();
     try {
       await apiRequest(
         `/projects/${state.project.id}/issues/${issueId}`,
-        { method: 'PATCH', body: JSON.stringify({ blocked_by: blockedBy }) },
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ blocked_by: blockedBy, expected_version: issue.version }),
+        },
         state.token,
       );
+      if (!here() || state.blockerMutation !== mutation) return;
+      state.blockerMutation = null;
       commit();
     } catch (error) {
-      // A loop is refused by the server, which is the only place that can see
-      // the whole graph.
-      notify(error.message || 'Could not change what this waits on.');
+      if (!here() || state.blockerMutation !== mutation) return;
+      mutation.loading = false;
+      mutation.conflict = error.status === 409;
+      mutation.error = mutation.conflict
+        ? 'This story changed while you were editing its dependencies. Refresh it before trying again.'
+        : error.message || 'Could not change what this story waits on.';
+      render();
     }
   };
   document.querySelector('#add-blocker')?.addEventListener('change', (event) => {
@@ -4637,6 +4895,34 @@ const bind = () => {
         (issue?.blockedBy || []).filter((id) => id !== button.dataset.unblock),
       );
     };
+  });
+  document.querySelector('#retry-blocker-change')?.addEventListener('click', () => {
+    const mutation = state.blockerMutation;
+    if (mutation && !mutation.loading && !mutation.conflict)
+      setBlockers(mutation.issueId, mutation.blockedBy);
+  });
+  document.querySelector('#refresh-blocker-story')?.addEventListener('click', async (event) => {
+    const mutation = state.blockerMutation;
+    if (!mutation || !mutation.conflict) return;
+    const here = workspaceContext();
+    event.currentTarget.disabled = true;
+    try {
+      const latest = toIssue(await apiRequest(`/issues/${mutation.issueId}`, {}, state.token));
+      if (!here() || state.blockerMutation !== mutation || state.openIssue !== mutation.issueId)
+        return;
+      if (!allStories().some((item) => item.id === latest.id))
+        throw new Error('The refreshed story is no longer available in this workspace.');
+      const replace = (items) => items.map((item) => (item.id === latest.id ? latest : item));
+      state.issues = replace(state.issues);
+      state.backlog = replace(state.backlog);
+      state.found = replace(state.found);
+      state.blockerMutation = null;
+      render();
+    } catch (error) {
+      if (!here() || state.blockerMutation !== mutation) return;
+      mutation.error = error.message || 'Could not refresh this story.';
+      render();
+    }
   });
 
   document.querySelectorAll('[data-open-issue]').forEach((button) => {
@@ -4716,8 +5002,8 @@ const bind = () => {
       }
     } catch (error) {
       if (!here() || state.threadSummary !== summary) return;
-      state.threadSummary = null;
-      notify(error.message || 'Could not sum that up.');
+      summary.loading = false;
+      summary.error = error.message || 'Could not sum up the discussion.';
     }
     if (here()) render({ keepTyped: true });
   });
@@ -4767,8 +5053,8 @@ const bind = () => {
         ];
       } catch (error) {
         if (!here() || state.sprintReview !== review) return;
-        state.sprintReview = null;
-        notify(error.message || 'Could not prepare the sprint review story.');
+        review.loading = false;
+        review.error = error.message || 'Could not prepare the sprint review story.';
       }
       render();
     };
@@ -4833,7 +5119,9 @@ const bind = () => {
     const proposal = state.retro;
     const { data, sprintId } = state.retro || {};
     const sprint = state.sprints.find((item) => item.id === sprintId);
-    const kept = [...document.querySelectorAll('[data-retro-item]:checked')].map((box) => {
+    const selectedBoxes = [...document.querySelectorAll('[data-retro-item]:checked')];
+    const selectedItems = selectedBoxes.map((box) => box.dataset.retroItem);
+    const kept = selectedBoxes.map((box) => {
       const [name, index] = box.dataset.retroItem.split(':');
       // Named for the sprint, since a memory is read long after it.
       return {
@@ -4842,6 +5130,7 @@ const bind = () => {
       };
     });
     if (!kept.length) return notify('Tick at least one to keep.');
+    proposal.saveError = '';
     button.disabled = true;
     try {
       await apiRequest(
@@ -4855,11 +5144,12 @@ const bind = () => {
       notify(`${kept.length} saved to team memory.`);
     } catch (error) {
       if (!here() || state.retro !== proposal) return;
-      notify(error.message || 'Could not save those.');
-      button.disabled = false;
+      proposal.selectedItems = selectedItems;
+      proposal.saveError = error.message || 'Could not save those takeaways.';
+      render();
     }
   });
-  document.querySelector('#split-issue')?.addEventListener('click', async () => {
+  const requestSplit = async () => {
     if (document.querySelector('#issue-drawer')?.classList.contains('has-unsaved'))
       return notify('Save your story changes before requesting a split.');
     const issueId = state.openIssue;
@@ -4882,12 +5172,19 @@ const bind = () => {
     } catch (error) {
       if (!here() || state.split !== draft) return;
       if (state.split?.issueId === issueId) {
-        state.split = { issueId, parts: [], note: error.message || 'That did not work.' };
+        state.split = {
+          issueId,
+          version,
+          parts: [],
+          error: error.message || 'Could not draft replacement stories.',
+        };
       }
     }
     render();
     if (state.openIssue === issueId) document.querySelector('[data-split-field="title"]')?.focus();
-  });
+  };
+  document.querySelector('#split-issue')?.addEventListener('click', requestSplit);
+  document.querySelector('#split-retry')?.addEventListener('click', requestSplit);
   document.querySelector('#split-cancel')?.addEventListener('click', async () => {
     if (state.split?.applying) return;
     if (state.split?.blocked) {
@@ -5055,6 +5352,8 @@ const bind = () => {
     }
   });
   const postComment = async () => {
+    if (pendingPastedImage(document.querySelector('#comment-text')))
+      return notify('Finish or dismiss the image upload before posting.');
     const scope = commentScope();
     const key = commentKey(scope);
     if (
@@ -5338,12 +5637,29 @@ const bind = () => {
   };
   // The checklist saves as each box is ticked, without the rest of the panel:
   // anything else being edited there stays as typed, waiting for Save.
-  const saveChecklist = async (change) => {
+  const saveChecklist = async (change, retry = false) => {
     const issue = allStories().find((item) => item.id === state.openIssue);
     if (!issue) return;
     const previous = issue.checklist;
-    const version = issue.version;
-    issue.checklist = change(issue.checklist || []);
+    const priorMutation =
+      state.checklistMutation?.issueId === issue.id ? state.checklistMutation : null;
+    const nextChecklist = retry ? priorMutation.checklist : change(issue.checklist || []);
+    if (
+      priorMutation?.conflict ||
+      (priorMutation &&
+        !retry &&
+        JSON.stringify(nextChecklist) !== JSON.stringify(priorMutation.checklist))
+    )
+      return;
+    const version = priorMutation?.expectedVersion ?? issue.version;
+    state.checklistMutation = {
+      issueId: issue.id,
+      checklist: nextChecklist,
+      expectedVersion: version,
+      loading: true,
+      error: '',
+    };
+    issue.checklist = nextChecklist;
     render({ keepTyped: true });
     try {
       const saved = await apiRequest(
@@ -5360,11 +5676,23 @@ const bind = () => {
         state.issueEdit.version = saved.version;
       }
       issue.checklist = saved.checklist;
+      state.checklistMutation = null;
       persist();
+      render({ keepTyped: true });
+      return true;
     } catch (error) {
       issue.checklist = previous;
+      state.checklistMutation = {
+        issueId: issue.id,
+        checklist: nextChecklist,
+        expectedVersion: version,
+        loading: false,
+        conflict: error.status === 409,
+        error: error.message || 'Could not save the checklist.',
+      };
       render({ keepTyped: true });
       notify(error.message || 'Could not save the checklist.');
+      return error;
     }
   };
   document.querySelectorAll('[data-check-item]').forEach((box) => {
@@ -5384,13 +5712,45 @@ const bind = () => {
     event.preventDefault();
     const text = event.target.value.trim();
     if (!text) return;
-    saveChecklist((items) => [...items, { text }]).then(() =>
-      document.querySelector('[data-check-new]')?.focus(),
-    );
+    saveChecklist((items) => [...items, { text }]).then((saved) => {
+      if (saved === true) document.querySelector('[data-check-new]')?.focus();
+    });
+  });
+  document
+    .querySelector('#checklist-retry')
+    ?.addEventListener('click', () => saveChecklist(null, true));
+  document.querySelector('#checklist-refresh')?.addEventListener('click', async () => {
+    const mutation = state.checklistMutation;
+    if (!mutation?.conflict || mutation.issueId !== state.openIssue) return;
+    const issueId = mutation.issueId;
+    const here = workspaceContext();
+    try {
+      const latest = await apiRequest(`/issues/${issueId}`, {}, state.token);
+      if (!here() || state.openIssue !== issueId || state.checklistMutation !== mutation) return;
+      const issue = allStories().find((item) => item.id === issueId);
+      if (!issue) return;
+      issue.checklist = latest.checklist || [];
+      issue.version = latest.version;
+      state.checklistMutation = {
+        issueId,
+        refreshed: true,
+        error: 'The latest checklist is loaded. Review it, then make your checklist change again.',
+      };
+      render({ keepTyped: true });
+    } catch (error) {
+      if (!here() || state.checklistMutation !== mutation) return;
+      mutation.refreshError = error.message || 'Could not refresh the story.';
+      render({ keepTyped: true });
+    }
+  });
+  document.querySelector('#checklist-dismiss')?.addEventListener('click', () => {
+    state.checklistMutation = null;
+    render({ keepTyped: true });
   });
   document.querySelector('#acceptance-review')?.addEventListener('click', async () => {
     const issue = allStories().find((item) => item.id === state.openIssue);
     if (!issue || state.acceptanceReview?.loading) return;
+    const here = workspaceContext();
     const review = { issueId: issue.id, loading: true, criteria: [], note: '' };
     state.acceptanceReview = review;
     render({ keepTyped: true });
@@ -5405,7 +5765,7 @@ const bind = () => {
         },
         state.token,
       );
-      if (state.acceptanceReview !== review || state.openIssue !== issue.id) return;
+      if (!here() || state.acceptanceReview !== review || state.openIssue !== issue.id) return;
       review.loading = false;
       review.criteria = (draft.acceptance || []).filter(
         (criterion) =>
@@ -5418,9 +5778,9 @@ const bind = () => {
           ? 'A model is needed to propose story-specific criteria.'
           : `Proposed by ${draft.generated_by}; review product intent before adding.`;
     } catch (error) {
-      if (state.acceptanceReview !== review) return;
+      if (!here() || state.acceptanceReview !== review || state.openIssue !== issue.id) return;
       review.loading = false;
-      review.note = error.message || 'Could not review acceptance quality.';
+      review.error = error.message || 'Could not review acceptance quality.';
     }
     render({ keepTyped: true });
   });
@@ -5431,12 +5791,20 @@ const bind = () => {
   document.querySelector('#acceptance-add')?.addEventListener('click', async (event) => {
     const review = state.acceptanceReview;
     if (!review || review.issueId !== state.openIssue) return;
-    const selected = [...document.querySelectorAll('[data-acceptance-proposal]:checked')].map(
-      (box) => review.criteria[Number(box.dataset.acceptanceProposal)],
-    );
+    const selectedCriteria = [...document.querySelectorAll('[data-acceptance-proposal]')]
+      .filter((box) => box.checked)
+      .map((box) => Number(box.dataset.acceptanceProposal));
+    const selected = selectedCriteria.map((index) => review.criteria[index]);
     if (!selected.length) return notify('Select at least one criterion to add.');
     event.currentTarget.disabled = true;
-    await saveChecklist((items) => [...items, ...selected.map((text) => ({ text }))]);
+    const saved = await saveChecklist((items) => [...items, ...selected.map((text) => ({ text }))]);
+    if (saved !== true) {
+      review.selectedCriteria = selectedCriteria;
+      review.saveError = saved?.message || 'Could not save the selected criteria.';
+      review.saveConflict = saved?.status === 409;
+      render({ keepTyped: true });
+      return;
+    }
     state.acceptanceReview = null;
     render({ keepTyped: true });
   });
@@ -5489,7 +5857,10 @@ const bind = () => {
       field.addEventListener('change', markDirty);
     });
   document.querySelector('#save-issue')?.addEventListener('click', async (event) => {
+    if (pendingPastedImage(document.querySelector('#issue-description')))
+      return notify('Finish or dismiss the image upload before saving.');
     const button = event.currentTarget;
+    if (state.issueEdit?.id === button.dataset.issue) state.issueEdit.error = null;
     button.disabled = true;
     button.textContent = 'Saving…';
     try {
@@ -5585,8 +5956,13 @@ const bind = () => {
         }
         return;
       }
-      button.disabled = false;
-      button.textContent = 'Save changes';
+      if (state.issueEdit?.id === button.dataset.issue) {
+        state.issueEdit.error = error.message || 'Could not save that story.';
+        render({ keepTyped: true });
+      } else {
+        button.disabled = false;
+        button.textContent = 'Save changes';
+      }
     }
   });
   document.querySelector('#log-work')?.addEventListener('click', () => modal('work'));
@@ -6282,8 +6658,8 @@ const openRetro = async (sprintId) => {
     proposal.loading = false;
   } catch (error) {
     if (!here() || state.retro !== proposal) return;
-    state.retro = null;
-    notify(error.message || 'Could not draft the retrospective.');
+    proposal.loading = false;
+    proposal.error = error.message || 'Could not draft the retrospective.';
   }
   render();
 };
@@ -6294,8 +6670,12 @@ const openRetro = async (sprintId) => {
 const askAssistant = async (question) => {
   const text = (question || '').trim();
   if (!text || state.asking || !state.project?.id) return;
-  const here = workspaceContext();
+  const controller = new AbortController();
+  state.askController = controller;
+  const workspaceHere = workspaceContext();
+  const here = () => workspaceHere() && state.askController === controller;
   const history = state.askThread
+    .filter((turn) => !turn.interrupted && !turn.streaming)
     .slice(-6)
     .map((turn) => ({ role: turn.role, content: turn.content.slice(0, 2000) }));
   state.askThread = [...state.askThread, { role: 'user', content: text }];
@@ -6309,49 +6689,24 @@ const askAssistant = async (question) => {
   state.askThread = [...state.askThread, turn];
   render();
   try {
-    let response;
-    try {
-      response = await fetch(`/projects/${state.project.id}/assistant/stream`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}` },
-        body: JSON.stringify({ question: text, history }),
-      });
-    } catch {
-      throw new Error('Could not reach the server. Check your connection and try again.');
-    }
-    if (!response.ok || !response.body) {
-      const body = await response.json().catch(() => null);
-      throw new Error(body?.detail || 'That did not work.');
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let reply = null;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (!here()) {
-        await reader.cancel();
-        return;
-      }
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split('\n\n');
-      buffer = events.pop();
-      for (const event of events) {
-        if (!event.startsWith('data: ')) continue;
-        const data = JSON.parse(event.slice(6));
-        if (data.done) reply = data.done;
-        else if (data.text) {
-          turn.content += data.text;
+    const reply = await assistantStream(
+      `/projects/${state.project.id}/assistant/stream`,
+      { question: text, history },
+      state.token,
+      {
+        signal: controller.signal,
+        onText: (piece) => {
+          if (!here()) return;
+          turn.content += piece;
           const live = document.querySelector('#ask-live');
           if (live) live.textContent = turn.content;
           else render();
           const thread = document.querySelector('#ask-thread');
           if (thread) thread.scrollTop = thread.scrollHeight;
-        }
-      }
-    }
-    if (!reply) throw new Error('The answer was cut off. Ask again?');
+        },
+      },
+    );
+    if (!here()) return;
     // The checked answer replaces what was shown: it is what counts.
     Object.assign(turn, {
       content: reply.answer,
@@ -6363,15 +6718,19 @@ const askAssistant = async (question) => {
   } catch (error) {
     if (!here()) return;
     Object.assign(turn, {
-      content: error.message || 'That did not work.',
-      generated_by: 'rules',
+      content: `${turn.content ? `${turn.content}\n\n` : ''}${error.message || 'That did not work.'}`,
+      generated_by: '',
+      interrupted: true,
+      sources: [],
+      actions: [],
       streaming: false,
     });
   } finally {
     if (here()) {
+      state.askController = null;
       state.asking = false;
       render();
-      document.querySelector('#ask-text')?.focus();
+      if (state.askOpen) document.querySelector('#ask-text')?.focus();
     }
   }
 };
@@ -6415,46 +6774,63 @@ const applyProposal = async (turn, at) => {
  * minute and it is opened again at once.
  */
 let listening = '';
+let listeningToken = '';
+let listeningController = null;
 let rereading;
 const listenForChanges = () => {
   const projectId = state.project?.id;
-  if (!projectId || !state.token || listening === projectId) return;
+  const token = state.token;
+  if (!projectId || !token) {
+    listeningController?.abort();
+    listeningController = null;
+    listening = '';
+    listeningToken = '';
+    document.body.classList.remove('live');
+    return;
+  }
+  if (
+    listening === projectId &&
+    listeningToken === token &&
+    listeningController &&
+    !listeningController.signal.aborted
+  )
+    return;
+  listeningController?.abort();
+  document.body.classList.remove('live');
+  const controller = new AbortController();
+  listeningController = controller;
   listening = projectId;
-  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  listeningToken = token;
   const changed = () => {
+    if (controller.signal.aborted || state.project?.id !== projectId || state.token !== token)
+      return;
     // A burst of changes is one re-read.
     clearTimeout(rereading);
     rereading = setTimeout(() => {
+      if (controller.signal.aborted || state.project?.id !== projectId || state.token !== token)
+        return;
       syncProjectFromApi();
-      setTimeout(checkNews, 300);
+      setTimeout(() => {
+        if (!controller.signal.aborted && state.project?.id === projectId && state.token === token)
+          checkNews();
+      }, 300);
     }, 400);
   };
-  (async () => {
-    while (listening === projectId && state.token && state.project?.id === projectId) {
-      try {
-        const response = await fetch(`/projects/${projectId}/events`, {
-          headers: { Authorization: `Bearer ${state.token}` },
-        });
-        if (!response.ok || !response.body) {
-          await pause(15_000);
-          continue;
-        }
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        document.body.classList.add('live');
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (decoder.decode(value, { stream: true }).includes('data: changed')) changed();
-        }
-        document.body.classList.remove('live');
-      } catch {
-        document.body.classList.remove('live');
-        await pause(5_000); // Offline or restarting: try again shortly.
-      }
-    }
-    if (listening === projectId) listening = '';
-  })();
+  void listenToProjectEvents({
+    projectId,
+    token,
+    signal: controller.signal,
+    onChange: changed,
+    onConnected: (connected) => {
+      if (listeningController === controller) document.body.classList.toggle('live', connected);
+    },
+  }).finally(() => {
+    if (listeningController !== controller) return;
+    listeningController = null;
+    listening = '';
+    listeningToken = '';
+    document.body.classList.remove('live');
+  });
 };
 /** Mark some notifications read -- or, with none named, all of them. */
 const readNews = async (ids) => {

@@ -57,12 +57,57 @@ const accessible = async (page) => {
   expect(violations.filter((item) => ['serious', 'critical'].includes(item.impact))).toEqual([]);
 };
 
+test('reduced-motion walkthrough starts paused and plays only after explicit opt-in', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  await page.goto('/');
+  const firstStory = page.locator('.demo-story.active h3');
+  const rotation = page.getByRole('button', { name: /Play rotation/ });
+  await expect(rotation).toHaveAttribute('aria-pressed', 'false');
+  await expect(firstStory).toHaveText('Harden checkout recovery');
+  await rotation.click();
+  await expect(page.getByRole('button', { name: /Pause rotation/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.clock.fastForward(3001);
+  await expect(page.locator('.demo-story.active h3')).toHaveText('Improve onboarding analytics');
+  await expect(page.locator('.demo-story.active')).toBeVisible();
+  await page.getByRole('button', { name: /Pause rotation/ }).click();
+  await page.clock.fastForward(6000);
+  await expect(page.locator('.demo-story.active h3')).toHaveText('Improve onboarding analytics');
+
+  const film = page.locator('.film-player');
+  const toggle = page.getByRole('button', { name: 'Play walkthrough' });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(film).toHaveAttribute('data-film-scene', '0');
+
+  await toggle.click();
+  await expect(page.getByRole('button', { name: 'Pause walkthrough' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await page.clock.fastForward(4801);
+  await expect(film).toHaveAttribute('data-film-scene', '1');
+
+  await page.getByRole('button', { name: 'Pause walkthrough' }).click();
+  await page.clock.fastForward(9600);
+  await expect(film).toHaveAttribute('data-film-scene', '1');
+});
+
 test('the public story leads into a separate product sign-up', async ({ page }) => {
   await page.goto('/');
   await expect(
     page.getByRole('heading', { name: 'Know the work. Know who should own it.' }),
   ).toBeVisible();
   await expect(page.getByText('Watch a decision move from signal to action.')).toBeVisible();
+  await expect(
+    page.getByText('Product illustrations across this page use sample names, stories and metrics.'),
+  ).toBeVisible();
+  await expect(page.getByText('ILLUSTRATIVE SAMPLE DATA')).toBeVisible();
   const aiSteps = page.locator('.ai-flow article');
   await expect(aiSteps).toHaveCount(4);
   const desktopStepWidths = await aiSteps.evaluateAll((steps) =>
@@ -75,27 +120,86 @@ test('the public story leads into a separate product sign-up', async ({ page }) 
   await expect(featureGroups.locator('li')).toHaveCount(30);
   expect(await featureGroups.locator('li').allTextContents()).toHaveLength(30);
   for (const group of await featureGroups.all()) await expect(group.locator('li')).toHaveCount(10);
+  const filmTablist = page.getByRole('tablist', { name: 'Product walkthrough scenes' });
+  const filmExplain = filmTablist.getByRole('tab', { name: /Explain/ });
+  await filmTablist.getByRole('tab', { name: /Detect/ }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(filmExplain).toBeFocused();
+  await expect(filmExplain).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#film-panel')).toBeVisible();
+  await page.getByRole('button', { name: 'Deliver', exact: true }).click();
+  const showcaseTablist = page.getByRole('tablist', { name: 'Product walkthroughs' });
+  const rescueTab = showcaseTablist.getByRole('tab', { name: 'Rescue plans' });
+  await showcaseTablist.getByRole('tab', { name: 'Risk forecast' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(rescueTab).toBeFocused();
+  await expect(rescueTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#showcase-heading')).toHaveText(
+    'Compare recovery paths before changing the sprint.',
+  );
   await accessible(page);
   await page.getByRole('link', { name: 'Start free' }).click();
   await expect(page).toHaveURL(/\/login\?mode=signup/);
   await expect(page.getByRole('heading', { name: 'Create your account.' })).toBeVisible();
 
   for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 820 },
     { width: 1101, height: 800 },
     { width: 1024, height: 768 },
     { width: 900, height: 700 },
+    { width: 768, height: 900 },
     { width: 390, height: 844 },
+    { width: 360, height: 780 },
+    { width: 320, height: 700 },
   ]) {
     await page.setViewportSize(viewport);
     await page.goto('/');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    const pageFits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    if (!pageFits) {
+      const overflowers = await page.evaluate(() =>
+        [...document.body.querySelectorAll('*')]
+          .map((element) => {
+            const rect = element.getBoundingClientRect();
+            return {
+              tag: element.tagName,
+              id: element.id,
+              className: element.className?.baseVal || element.className || '',
+              left: Math.round(rect.left),
+              right: Math.round(rect.right),
+              width: Math.round(rect.width),
+            };
+          })
+          .filter(({ left, right }) => left < -1 || right > innerWidth + 1)
+          .slice(0, 12),
+      );
+      expect(overflowers, `overflow at ${viewport.width}px`).toEqual([]);
+    }
+    expect(pageFits, `landing page should not scroll horizontally at ${viewport.width}px`).toBe(
       true,
     );
     const stepWidths = await page
       .locator('.ai-flow article')
       .evaluateAll((steps) => steps.map((step) => Math.round(step.getBoundingClientRect().width)));
-    expect(Math.min(...stepWidths)).toBeGreaterThan(viewport.width < 700 ? 300 : 180);
+    expect(Math.min(...stepWidths)).toBeGreaterThan(
+      viewport.width < 700 ? viewport.width - 40 : 180,
+    );
     expect(Math.max(...stepWidths) - Math.min(...stepWidths)).toBeLessThan(3);
+    const stepRects = await page.locator('.ai-flow article').evaluateAll((steps) =>
+      steps.map((step) => {
+        const { left, right, top, bottom } = step.getBoundingClientRect();
+        return { left, right, top, bottom };
+      }),
+    );
+    expect(stepRects.every(({ left, right }) => left >= 0 && right <= viewport.width)).toBe(true);
+    for (const [index, first] of stepRects.entries())
+      for (const second of stepRects.slice(index + 1))
+        expect(
+          first.right <= second.left ||
+            second.right <= first.left ||
+            first.bottom <= second.top ||
+            second.bottom <= first.top,
+        ).toBe(true);
     if (viewport.width <= 700) {
       const introGeometry = await page.locator('.feature-index-intro').evaluate((intro) => {
         const heading = intro.querySelector('h2').getBoundingClientRect();

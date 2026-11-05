@@ -23,6 +23,7 @@ test('links go only to the web, and images only to this server', () => {
   );
   expect(markdown('see https://example.com/x.')).toContain('href="https://example.com/x."');
   expect(markdown('[click](javascript:alert(1))')).not.toContain('<a');
+  expect(markdown('[look](https://person:secret@example.com/path)')).not.toContain('<a');
   const id = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
   expect(markdown(`![shot](/attachments/${id})`)).toBe(
     `<p><img data-private-attachment="${id}" alt="shot" loading="lazy" /></p>`,
@@ -39,7 +40,7 @@ test('what is typed stays text', () => {
   expect(page.querySelector('img')).toBeNull();
   const attributes = [...page.querySelectorAll('*')].flatMap((node) => node.getAttributeNames());
   expect(attributes.filter((name) => name.startsWith('on'))).toEqual([]);
-  expect(page.querySelector('a').getAttribute('href')).toBe('https://x.y/"onmouseover=alert(1');
+  expect(page.querySelector('a').getAttribute('href')).toBe('https://x.y/%22onmouseover=alert(1');
   expect(page.textContent).toContain('<img src=x onerror=alert(1)>');
   expect(markdown('snake_case_name and 2*3*4')).toBe('<p>snake_case_name and 2*3*4</p>');
 });

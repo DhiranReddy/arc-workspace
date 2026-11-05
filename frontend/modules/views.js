@@ -15,7 +15,15 @@ import {
   projectDay,
   state,
 } from './state.js';
-import { html, initials, localDay, markdown, plainText } from './format.js';
+import {
+  html,
+  initials,
+  localDay,
+  markdown,
+  plainText,
+  safeAvatarDataUrl,
+  safeExternalUrl,
+} from './format.js';
 import { setupPending, setupSteps } from './setup.js';
 import { reviewPlan } from './planning.js';
 import { SYMBOLS } from './symbols.js';
@@ -308,7 +316,7 @@ export const assistantPanel = () => {
         <p class="ask-text">${html(turn.content)}</p>
         ${sources ? `<div class="ask-sources">${sources}</div>` : ''}
         ${actions ? `<div class="ask-actions">${actions}</div>` : ''}
-        <small class="ask-by">${byModel ? `${spark(11)}${html(turn.generated_by)}` : 'From your data'}</small>
+        <small class="ask-by">${turn.interrupted ? 'Incomplete answer · no actions applied' : byModel ? `${spark(11)}${html(turn.generated_by)}` : 'From your data'}</small>
       </div>`;
     })
     .join('');
@@ -325,7 +333,7 @@ export const assistantPanel = () => {
     <div class="ask-thread" id="ask-thread">${turns || empty}</div>
     <form class="ask-form" id="ask-form">
       <textarea id="ask-text" rows="2" placeholder="Ask a question or describe a change…" aria-label="Your question or requested change">${html(state.askDraft)}</textarea>
-      <button class="button dark" type="submit"${state.asking ? ' disabled' : ''}>Ask</button>
+      ${state.asking ? '<button class="button" type="button" id="ask-stop">Stop</button>' : '<button class="button dark" type="submit">Ask</button>'}
     </form>
   </aside>`;
 };
@@ -334,25 +342,33 @@ export const assistantPanel = () => {
 const bell = () => {
   const { items, unread: storyUnread } = state.inbox;
   const unread = state.workspaceData?.actions?.unread ?? state.inbox.unread;
-  const panel = state.inboxOpen
-    ? `<section class="inbox-panel" id="inbox-panel" aria-label="Notifications">
-      <div class="inbox-head"><strong>Story notifications</strong>${storyUnread ? '<button type="button" class="link-quiet" id="inbox-read-all">Mark stories read</button>' : ''}</div>
-      <button class="button wide" data-view="actions">Open action inbox${state.workspaceData?.actions?.unread ? ` · ${state.workspaceData.actions.unread} new` : ''}</button>
-      ${
-        items.length
-          ? `<ul class="inbox-list">${items
-              .map(
-                (
-                  note,
-                ) => `<li><button type="button" class="inbox-item${note.read ? '' : ' unread'}" data-note="${note.id}" data-note-issue="${note.issue_id}">
+  const feedback = state.inboxError
+    ? `<div class="inbox-feedback" role="alert"><span>${html(state.inboxError)}</span><button type="button" class="link-quiet" id="inbox-retry">Retry</button></div>`
+    : state.inboxLoading && items.length
+      ? '<p class="inbox-refreshing" role="status">Checking for new notifications…</p>'
+      : '';
+  const content = items.length
+    ? `<ul class="inbox-list">${items
+        .map(
+          (
+            note,
+          ) => `<li><button type="button" class="inbox-item${note.read ? '' : ' unread'}" data-note="${note.id}" data-note-issue="${note.issue_id}">
             <span class="inbox-title">${html(note.title)}</span>
             ${note.excerpt ? `<span class="inbox-excerpt">${html(note.excerpt)}</span>` : ''}
             <time datetime="${html(note.created_at)}">${ago(note.created_at)}</time>
           </button></li>`,
-              )
-              .join('')}</ul>`
-          : '<p class="inbox-empty">Nothing yet. Mentions, replies and work put on your name land here.</p>'
-      }
+        )
+        .join('')}</ul>`
+    : state.inboxLoading
+      ? '<p class="inbox-empty" role="status">Loading notifications…</p>'
+      : state.inboxError
+        ? ''
+        : '<p class="inbox-empty">Nothing yet. Mentions, replies and work put on your name land here.</p>';
+  const panel = state.inboxOpen
+    ? `<section class="inbox-panel" id="inbox-panel" aria-label="Notifications">
+      <div class="inbox-head"><strong>Story notifications</strong>${storyUnread ? '<button type="button" class="link-quiet" id="inbox-read-all">Mark stories read</button>' : ''}</div>
+      <button class="button wide" data-view="actions">Open action inbox${state.workspaceData?.actions?.unread ? ` · ${state.workspaceData.actions.unread} new` : ''}</button>
+      ${feedback}${content}
       <label class="inbox-native"><input type="checkbox" id="inbox-native"${state.nativeNews ? ' checked' : ''} /> Also show them as notifications on this device</label>
     </section>`
     : '';
@@ -626,8 +642,9 @@ const workingDaysBetween = (from, to) => {
  */
 export const face = (person, extra = '', name = person?.name || '?') => {
   const index = state.members.findIndex((member) => member.id === person?.id);
-  return person?.avatar
-    ? `<img class="avatar${extra ? ` ${extra}` : ''}" src="${html(person.avatar)}" alt="" title="${html(name)}" />`
+  const avatar = safeAvatarDataUrl(person?.avatar);
+  return avatar
+    ? `<img class="avatar${extra ? ` ${extra}` : ''}" src="${html(avatar)}" alt="" title="${html(name)}" />`
     : `<i class="avatar${extra ? ` ${extra}` : ''}" title="${html(name)}" style="--hue:${index < 0 ? 150 : (index * 83) % 360}">${initials(name)}</i>`;
 };
 
@@ -1374,7 +1391,7 @@ export const sprints = () => {
         ledger.loading
           ? '<div class="chart-empty">Loading the story ledger…</div>'
           : ledger.error
-            ? `<div class="chart-empty">${html(ledger.error)}</div>`
+            ? `<div class="chart-empty" role="alert">${html(ledger.error)}<button type="button" class="button small" data-sprint-ledger="${html(ledger.sprintId)}">Retry story ledger</button></div>`
             : ledger.issues?.length
               ? `<ul class="review-record">${ledger.issues
                   .map((issue) => {
@@ -1388,7 +1405,7 @@ export const sprints = () => {
   const review = state.sprintReview;
   const reviewSprint = state.sprints.find((sprint) => sprint.id === review?.sprintId);
   const reviewPanel = review
-    ? `<section class="card sprint-review-story"><div class="card-head"><div><p class="eyebrow">${spark(12)}SPRINT REVIEW STORY</p><h2>${html(reviewSprint?.name || 'Sprint')} demo narrative</h2><p>Editable talking points grounded in delivered stories</p></div><button type="button" class="icon-button" id="sprint-review-close" aria-label="Close">${icon('close', 18)}</button></div>${review.loading ? '<div class="chart-empty">Preparing verified outcomes…</div>' : `<label>Talking points<textarea id="sprint-review-draft" rows="9" maxlength="6000">${html(review.draft)}</textarea></label><div class="review-evidence"><b>Linked delivery evidence</b>${review.stories.length ? review.stories.map((story) => `<button type="button" data-open-story="${story.id}">${html(state.project?.key || 'ARC')}-${story.number} · ${html(story.title)}</button>`).join('') : '<span>No delivered stories were recorded.</span>'}</div><div class="brief-actions"><button type="button" class="button" id="sprint-review-copy">${icon('content_copy', 16)}Copy talking points</button></div><footer>Arc summarizes verified delivery records. Edit impact claims yourself; nothing is sent, published or presented automatically.</footer>`}</section>`
+    ? `<section class="card sprint-review-story"><div class="card-head"><div><p class="eyebrow">${spark(12)}SPRINT REVIEW STORY</p><h2>${html(reviewSprint?.name || 'Sprint')} demo narrative</h2><p>Editable talking points grounded in delivered stories</p></div><button type="button" class="icon-button" id="sprint-review-close" aria-label="Close">${icon('close', 18)}</button></div>${review.error ? `<div class="business-notice" role="alert"><p>${html(review.error)}</p><button type="button" class="button small" data-sprint-review="${html(review.sprintId)}">Retry review story</button></div>` : review.loading ? '<div class="chart-empty" role="status">Preparing verified outcomes…</div>' : `<label>Talking points<textarea id="sprint-review-draft" rows="9" maxlength="6000">${html(review.draft)}</textarea></label><div class="review-evidence"><b>Linked delivery evidence</b>${review.stories.length ? review.stories.map((story) => `<button type="button" data-open-story="${story.id}">${html(state.project?.key || 'ARC')}-${story.number} · ${html(story.title)}</button>`).join('') : '<span>No delivered stories were recorded.</span>'}</div><div class="brief-actions"><button type="button" class="button" id="sprint-review-copy">${icon('content_copy', 16)}Copy talking points</button></div><footer>Arc summarizes verified delivery records. Edit impact claims yourself; nothing is sent, published or presented automatically.</footer>`}</section>`
     : '';
 
   const row = (sprint) => {
@@ -1417,7 +1434,9 @@ export const sprints = () => {
         ${
           isClosed
             ? '<span class="sprint-note">Closed. Kept as history.</span>'
-            : `<button class="button" data-edit-sprint="${sprint.id}">Edit</button>
+            : state.project?.access_policy === 2 && !isLead()
+              ? '<span class="sprint-note">Your team lead manages sprint changes.</span>'
+              : `<button class="button" data-edit-sprint="${sprint.id}">Edit</button>
               <button class="button" data-close-sprint="${sprint.id}">Close sprint</button>
               ${totals.stories ? '' : `<button class="button danger" data-delete-sprint="${sprint.id}">Delete</button>`}`
         }
@@ -1907,7 +1926,9 @@ export const team = () => {
         }</div>
         ${accessEditor(member)}
         ${isLead() && member.id !== state.user?.id && state.project?.access_policy === 2 ? `<button class="button small" type="button" data-appreciate="${html(member.id)}">${icon('handshake', 16)}Appreciate</button>` : ''}
-        <details class="team-edit"><summary>${icon('tune', 16)}Hours, skills and GitHub</summary>
+        ${
+          isLead() || member.id === state.user?.id
+            ? `<details class="team-edit"><summary>${icon('tune', 16)}Hours, skills and GitHub</summary>
           <div class="team-fields">
             <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
             ${isLead() || member.id === state.user?.id ? `<label class="field wide"><span>Title</span><input type="text" value="${html(member.title || '')}" placeholder="Engineering Lead" maxlength="60" data-field="title" /></label>` : ''}
@@ -1915,7 +1936,9 @@ export const team = () => {
             <label class="field"><span>GitHub username</span><input type="text" value="${html(member.githubLogin || '')}" placeholder="gracehopper" data-field="github_login" /></label>
             <button class="button dark small" data-save-member="${member.id}">Save</button>
           </div>
-        </details>
+        </details>`
+            : ''
+        }
       </article>`;
     })
     .join('');
@@ -2290,8 +2313,10 @@ export const settings = () => {
     ? `<section class="card profile-card">
       <div class="card-head"><div class="card-title"><i class="tile soft">${icon('badge', 20)}</i><h2>Your profile</h2></div></div>
       <div class="profile-row">${face(self, 'large')}<div><b>${html(self.name)}</b><small>${html(self.title || 'No title yet')}</small></div></div>
-      <div class="profile-actions"><label class="button small">${icon('upload_file', 16)}${self.avatar ? 'Change photo' : 'Add a photo'}<input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp" class="sr-only" /></label>${self.avatar ? '<button type="button" class="button small" id="avatar-remove">Remove</button>' : ''}</div>
-      <form id="title-form" class="memory-ask-form"><input id="title-text" maxlength="60" value="${html(self.title)}" placeholder="Engineering Lead" aria-label="Your title" /><button class="button" type="submit">Save</button></form>
+      <div class="profile-actions"><label class="button small">${icon('upload_file', 16)}${self.avatar ? 'Change photo' : 'Add a photo'}<input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp" class="sr-only" ${state.profileRequest ? 'disabled' : ''} /></label>${self.avatar ? `<button class="button small" id="avatar-remove" type="button" ${state.profileRequest ? 'disabled' : ''}>Remove</button>` : ''}</div>
+      <small>PNG, JPEG or WebP · up to 5 MB. Cropped to a square.</small>
+      <p id="profile-save-status" role="status">${state.profileRequest ? 'Saving profile…' : html(state.profileError)}</p>
+      <form id="title-form" class="memory-ask-form"><input id="title-text" maxlength="60" value="${html(self.title)}" placeholder="Engineering Lead" aria-label="Your title" /><button class="button" type="submit" ${state.profileRequest ? 'disabled' : ''}>Save</button></form>
     </section>`
     : '';
   const choice = (on, title, about, chosen) =>
@@ -2751,6 +2776,9 @@ const retroPanel = () => {
   const retro = state.retro;
   if (!retro) return '';
   const sprint = state.sprints.find((item) => item.id === retro.sprintId);
+  if (retro.error) {
+    return `<section class="card panel retro ai"><div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>${html(sprint?.name || '')} retrospective</h2></div><button type="button" class="icon-button" id="retro-close" aria-label="Close">${icon('close', 18)}</button></div><div class="business-notice" role="alert"><p>${html(retro.error)}</p><button type="button" class="button small" data-retro="${html(retro.sprintId)}">Retry retrospective</button></div></section>`;
+  }
   if (retro.loading || !retro.data) {
     return `<section class="card panel retro ai"><div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>${html(sprint?.name || '')} retrospective</h2></div></div><div class="ask-turn ai thinking"><span></span><span></span><span></span></div></section>`;
   }
@@ -2759,15 +2787,19 @@ const retroPanel = () => {
   const group = (name, label, glyph, items, kind) =>
     items.length
       ? `<div class="retro-group ${name}"><h3>${icon(glyph, 18)}${label}</h3><ul>${items
-          .map(
-            (item, index) =>
-              `<li><label class="check"><input type="checkbox" data-retro-item="${name}:${index}" data-kind="${kind}" checked /> ${html(item)}</label></li>`,
-          )
+          .map((item, index) => {
+            const key = `${name}:${index}`;
+            const checked = Array.isArray(retro.selectedItems)
+              ? retro.selectedItems.includes(key)
+              : true;
+            return `<li><label class="check"><input type="checkbox" data-retro-item="${key}" data-kind="${kind}"${checked ? ' checked' : ''} /> ${html(item)}</label></li>`;
+          })
           .join('')}</ul></div>`
       : '';
   return `<section class="card panel retro${byModel ? ' ai' : ''}">
     <div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>${html(sprint?.name || '')} retrospective</h2></div>${byModel ? `<span class="tag mint">${spark(12)}${html(data.generated_by)}</span>` : ''}<button type="button" class="icon-button" id="retro-close" aria-label="Close">${icon('close', 18)}</button></div>
     <div class="retro-facts-box"><p class="brief-kicker">${byModel ? 'Synthesis' : 'From the sprint’s data'}</p><ul class="retro-facts">${data.facts.map((fact) => `<li>${html(fact)}</li>`).join('')}</ul></div>
+    ${retro.saveError ? `<p class="business-notice" role="alert">${html(retro.saveError)} Your selections are still here; retry when ready.</p>` : ''}
     <div class="retro-groups">
       ${group('went_well', 'What went well', 'thumb_up', data.went_well, 'event')}
       ${group('to_improve', 'What to improve', 'priority_high', data.to_improve, 'event')}
@@ -2775,7 +2807,7 @@ const retroPanel = () => {
     </div>
     ${
       data.went_well.length + data.to_improve.length + data.actions.length
-        ? `<div class="brief-actions"><button class="button dark wide" id="retro-save">${icon('psychology', 18)}Save the ticked ones to work memory</button></div><p class="muted-note">Next steps are kept as decisions, which the planner reads.</p>`
+        ? `<div class="brief-actions"><button class="button dark wide" id="retro-save">${icon('psychology', 18)}${retro.saveError ? 'Retry save to work memory' : 'Save the ticked ones to work memory'}</button></div><p class="muted-note">Next steps are kept as decisions, which the planner reads.</p>`
         : ''
     }
   </section>`;
@@ -2787,20 +2819,22 @@ const splitPanel = (issue) => {
   if (!split || split.issueId !== issue.id) return '';
   const body = split.loading
     ? '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>'
-    : split.parts.length
-      ? `<ol class="split-parts">${split.parts
-          .map(
-            (part, index) =>
-              `<li><label>Story ${index + 1}<input data-split-part="${index}" data-split-field="title" maxlength="200" value="${html(part.title)}" required ${split.request ? 'disabled' : ''} /></label><label>Points<input type="number" min="0" max="100" step="1" data-split-part="${index}" data-split-field="story_points" value="${part.story_points}" ${split.request ? 'disabled' : ''} /></label><label class="split-description">Description<textarea rows="3" maxlength="4000" data-split-part="${index}" data-split-field="description" ${split.request ? 'disabled' : ''}>${html(part.description || '')}</textarea></label>${part.acceptance?.length ? `<small>Acceptance criteria: ${part.acceptance.map(html).join(' · ')}</small>` : ''}</li>`,
-          )
-          .join('')}</ol>
+    : split.error
+      ? `<div class="business-notice" role="alert"><p>${html(split.error)}</p></div><div class="split-actions"><button type="button" class="button dark" id="split-retry">Retry split proposal</button><button type="button" class="button" id="split-cancel">Close review</button></div>`
+      : split.parts.length
+        ? `<ol class="split-parts">${split.parts
+            .map(
+              (part, index) =>
+                `<li><label>Story ${index + 1}<input data-split-part="${index}" data-split-field="title" maxlength="200" value="${html(part.title)}" required ${split.request ? 'disabled' : ''} /></label><label>Points<input type="number" min="0" max="100" step="1" data-split-part="${index}" data-split-field="story_points" value="${part.story_points}" ${split.request ? 'disabled' : ''} /></label><label class="split-description">Description<textarea rows="3" maxlength="4000" data-split-part="${index}" data-split-field="description" ${split.request ? 'disabled' : ''}>${html(part.description || '')}</textarea></label>${part.acceptance?.length ? `<small>Acceptance criteria: ${part.acceptance.map(html).join(' · ')}</small>` : ''}</li>`,
+            )
+            .join('')}</ol>
         <p class="muted-note">New stories start in To do and inherit the owner, priority, epic, labels, blockers and checklist. When replaced, the original keeps its comments, links and time history; stories waiting on it will wait on the replacements.</p>
         <p class="review-device-note" role="status">${split.blocked ? 'Another tab is confirming this split. Close this review and check its saved result before making a different change.' : split.persistent ? 'Review saved on this device. Cleared on sign-out.' : 'Review is held in this tab; device storage is unavailable.'}</p>
         ${split.conflict ? `<section class="story-conflict-note" role="status"><b>The original story changed.</b><p>Your edited split is preserved. Review the latest source before deciding whether these replacement stories still fit.</p>${split.conflictVerified ? `<details><summary>Latest source story</summary><p>${html(issue.title)}</p><p>${html(issue.description || 'No description')}</p><small>${issue.points} points · ${html(issue.status)}</small></details>${!closedSplitSource(issue) ? '<button type="button" class="button small" id="split-use-latest">Keep my split on this version</button>' : '<p>This source is finished or archived. The split cannot be applied here.</p>'}` : '<p>Close and continue this review to reload the current source.</p>'}</section>` : ''}
         ${split.request ? '<p class="story-conflict-note" role="alert">The saved result could not be confirmed. Retry this exact split safely—already saved stories will not be duplicated.</p>' : ''}
         <label class="check"><input type="checkbox" id="split-keep" ${split.keepOriginal ? 'checked' : ''} ${split.request ? 'disabled' : ''} /> Keep the original story as well</label>
         <div class="split-actions"><button class="button dark" id="split-apply" ${split.applying || split.blocked || (split.conflict && !split.request) ? 'disabled' : ''}>${split.applying ? 'Applying…' : split.request ? 'Check saved result / retry' : `Apply ${split.parts.length} stories`}</button><button class="button" id="split-cancel" ${split.applying ? 'disabled' : ''}>Close review</button></div>`
-      : `<p class="muted-note">${html(split.note)}</p><div class="split-actions"><button class="button" id="split-cancel">Close</button></div>`;
+        : `<p class="muted-note">${html(split.note)}</p><div class="split-actions"><button class="button" id="split-cancel">Close</button></div>`;
   return `<section class="split ai"><p class="eyebrow">${spark()}Review replacement stories</p><p class="muted-note">For <b>${html(issue.title)}</b>. ${split.request ? 'Confirm the saved result before making another split.' : 'Nothing changes until you apply.'}</p>${body}</section>`;
 };
 
@@ -2838,11 +2872,13 @@ const discussion = (issue) => {
   const summary = recap
     ? recap.loading
       ? '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>'
-      : `<div class="thread-summary${recap.data.generated_by === 'rules' ? '' : ' ai'}"><p>${html(recap.data.summary)}</p>${
-          recap.data.decisions.length
-            ? `<p class="field-label">Decided</p><ul>${recap.data.decisions.map((line) => `<li>${html(line)}</li>`).join('')}</ul>`
-            : ''
-        }</div>`
+      : recap.error
+        ? `<div class="thread-summary" role="alert"><p>${html(recap.error)}</p><button type="button" class="button small" id="catch-up">Retry summary</button></div>`
+        : `<div class="thread-summary${recap.data.generated_by === 'rules' ? '' : ' ai'}"><p>${html(recap.data.summary)}</p>${
+            recap.data.decisions.length
+              ? `<p class="field-label">Decided</p><ul>${recap.data.decisions.map((line) => `<li>${html(line)}</li>`).join('')}</ul>`
+              : ''
+          }</div>`
     : '';
   return `<section class="discussion" aria-label="Discussion">
     <div class="discussion-head"><span class="field-label">Discussion</span><div><button type="button" class="link" id="discussion-retry"${state.comments?.loading ? ' disabled' : ''}>${state.comments?.error ? 'Retry discussion' : 'Refresh'}</button>${
@@ -2874,18 +2910,21 @@ const discussion = (issue) => {
 const checklist = (issue) => {
   const items = issue.checklist || [];
   const ticked = items.filter((item) => item.done).length;
+  const mutation = state.checklistMutation?.issueId === issue.id ? state.checklistMutation : null;
   return `<section class="checklist" aria-label="Checklist">
     <p class="field-label">Checklist${items.length ? ` <small>${ticked} of ${items.length} done</small>` : ''}</p>
+    ${mutation?.loading ? '<p class="muted-note" role="status">Saving checklist…</p>' : ''}
+    ${mutation?.error ? `<div class="business-notice"${mutation.refreshed ? ' role="status"' : ' role="alert"'}><p>${html(mutation.refreshError || mutation.error)}</p>${mutation.conflict && !mutation.refreshed ? '<button type="button" class="button small" id="checklist-refresh">Refresh story</button>' : mutation.refreshed ? '<button type="button" class="button small" id="checklist-dismiss">Dismiss</button>' : '<button type="button" class="button small" id="checklist-retry">Retry checklist save</button><button type="button" class="link" id="checklist-dismiss">Dismiss</button>'}</div>` : ''}
     ${items.length ? `<div class="planning-meter" aria-hidden="true"><i style="width:${Math.round((ticked / items.length) * 100)}%"></i></div>` : ''}
     <ul class="checklist-items">${items
       .map(
         (item) => `<li${item.done ? ' class="done"' : ''}>
-        <label class="check"><input type="checkbox" data-check-item="${item.id}"${item.done ? ' checked' : ''} /> <span>${html(item.text)}</span></label>
-        <button type="button" class="link-danger" data-check-remove="${item.id}" aria-label="Remove ${html(item.text)}">✕</button>
+        <label class="check"><input type="checkbox" data-check-item="${item.id}"${item.done ? ' checked' : ''}${mutation ? ' disabled' : ''} /> <span>${html(item.text)}</span></label>
+        <button type="button" class="link-danger" data-check-remove="${item.id}" aria-label="Remove ${html(item.text)}"${mutation ? ' disabled' : ''}>✕</button>
       </li>`,
       )
       .join('')}</ul>
-    ${items.length < 30 ? '<input class="checklist-new" data-check-new placeholder="Add an item, then Enter" maxlength="200" aria-label="New checklist item" />' : ''}
+    ${items.length < 30 ? `<input class="checklist-new" data-check-new placeholder="Add an item, then Enter" maxlength="200" aria-label="New checklist item"${mutation ? ' disabled' : ''} />` : ''}
   </section>`;
 };
 
@@ -2895,13 +2934,20 @@ export const issuePanel = () => {
   if (!issue) return '';
   const closed = storyClosed(issue);
   const reviewingSplit = state.split?.issueId === issue.id;
+  const blockerMutation =
+    state.blockerMutation?.issueId === issue.id ? state.blockerMutation : null;
+  const blockerNotice = blockerMutation
+    ? blockerMutation.loading
+      ? '<p class="muted-note" role="status">Saving dependency changes…</p>'
+      : `<div class="business-notice" role="alert"><p>${html(blockerMutation.error)}</p>${blockerMutation.conflict ? '<button type="button" class="button small" id="refresh-blocker-story">Refresh story</button>' : '<button type="button" class="button small" id="retry-blocker-change">Retry dependency change</button>'}</div>`
+    : '';
   const blocking = (issue.blockedBy || [])
     .map((id) => {
       const other = all.find((item) => item.id === id);
       return other
         ? `<li class="blocker${other.status === 'done' ? ' done' : ''}">
              <span>${html(other.title)}</span>
-             <button class="link-danger" data-unblock="${id}">Remove</button>
+             <button class="link-danger" data-unblock="${id}"${blockerMutation ? ' disabled' : ''}>Remove</button>
            </li>`
         : '';
     })
@@ -2940,7 +2986,7 @@ export const issuePanel = () => {
   const weakCriteria = (issue.checklist || []).filter((item) =>
     /\b(works?|correct|properly|as expected|good|handle)\b/i.test(item.text || ''),
   );
-  const acceptanceQuality = `<section class="acceptance-quality"><header><div><span>${spark(12)}ACCEPTANCE QUALITY</span><b>${!issue.checklist?.length ? 'No acceptance criteria recorded' : weakCriteria.length ? `${weakCriteria.length} ambiguous ${weakCriteria.length === 1 ? 'criterion' : 'criteria'} to review` : `${issue.checklist.length} criteria recorded`}</b></div>${!closed ? `<button type="button" class="button small" id="acceptance-review"${acceptance?.loading ? ' disabled' : ''}>${acceptance?.loading ? 'Reviewing…' : 'Review quality'}</button>` : ''}</header>${acceptance && !acceptance.loading ? `<div class="acceptance-proposal"><p><b>Proposed testable criteria</b><span>Selected items will be added only when you confirm.</span></p>${acceptance.note ? `<small>${html(acceptance.note)}</small>` : ''}${acceptance.criteria.length ? `<ul>${acceptance.criteria.map((criterion, index) => `<li><label class="check"><input type="checkbox" data-acceptance-proposal="${index}" checked />${html(criterion)}</label></li>`).join('')}</ul><div><button type="button" class="button" id="acceptance-cancel">Cancel</button><button type="button" class="button dark" id="acceptance-add">Add selected criteria</button></div>` : '<p class="muted-note">No grounded criteria were proposed. Add them manually with the product owner.</p>'}</div>` : ''}<footer>Arc reviews testability and likely edge cases. It does not silently rewrite scope or define product intent.</footer></section>`;
+  const acceptanceQuality = `<section class="acceptance-quality"><header><div><span>${spark(12)}ACCEPTANCE QUALITY</span><b>${!issue.checklist?.length ? 'No acceptance criteria recorded' : weakCriteria.length ? `${weakCriteria.length} ambiguous ${weakCriteria.length === 1 ? 'criterion' : 'criteria'} to review` : `${issue.checklist.length} criteria recorded`}</b></div>${!closed ? `<button type="button" class="button small" id="acceptance-review"${acceptance?.loading ? ' disabled' : ''}>${acceptance?.loading ? 'Reviewing…' : acceptance?.saveConflict ? 'Review again' : acceptance?.error ? 'Retry review' : 'Review quality'}</button>` : ''}</header>${acceptance && !acceptance.loading ? (acceptance.error ? `<div class="acceptance-proposal"><p role="alert">${html(acceptance.error)}</p></div>` : `<div class="acceptance-proposal">${acceptance.saveError ? `<p role="alert">${html(acceptance.saveConflict ? 'This story changed while you were reviewing it. Review the latest story before adding criteria.' : acceptance.saveError)}</p>` : ''}<p><b>Proposed testable criteria</b><span>Selected items will be added only when you confirm.</span></p>${acceptance.note ? `<small>${html(acceptance.note)}</small>` : ''}${acceptance.criteria.length ? `<ul>${acceptance.criteria.map((criterion, index) => `<li><label class="check"><input type="checkbox" data-acceptance-proposal="${index}"${(acceptance.selectedCriteria ?? acceptance.criteria.map((_, i) => i)).includes(index) ? ' checked' : ''} />${html(criterion)}</label></li>`).join('')}</ul><div><button type="button" class="button" id="acceptance-cancel">Cancel</button>${acceptance.saveConflict ? '' : `<button type="button" class="button dark" id="acceptance-add">${acceptance.saveError ? 'Retry adding selected criteria' : 'Add selected criteria'}</button>`}</div>` : '<p class="muted-note">No grounded criteria were proposed. Add them manually with the product owner.</p>'}</div>`) : ''}<footer>Arc reviews testability and likely edge cases. It does not silently rewrite scope or define product intent.</footer></section>`;
   return `<aside class="drawer" id="issue-drawer" role="dialog" aria-modal="true" aria-label="${html(issue.title)}">
     <div class="drawer-head">
       <div class="drawer-context"><span class="pill">${html(issue.type || 'story')}</span><span class="drawer-save-state" role="status">${reviewingSplit ? (state.split.applying ? 'Applying…' : state.split.request ? 'Needs verification' : 'Review · not applied') : 'Saved'}</span></div>
@@ -2950,6 +2996,7 @@ export const issuePanel = () => {
     ${issue.splitFrom ? `<button class="link" data-open-story="${issue.splitFrom}">View original story and history</button>` : ''}
     ${decisionContext}
     ${state.issueEdit?.id === issue.id && state.issueEdit.conflict ? `<section class="story-conflict-note" role="status"><b>Your draft is safe.</b><p>A teammate changed this story. Review their saved version, then choose which edits to keep.</p><details><summary>Latest saved version</summary><dl><dt>Title</dt><dd>${html(issue.title)}</dd><dt>Description</dt><dd>${html(issue.description || 'No description')}</dd><dt>Points</dt><dd>${issue.points}</dd><dt>Owner</dt><dd>${html(state.members.find((member) => member.id === issue.assignee)?.name || 'Unassigned')}</dd><dt>Priority</dt><dd>${html(issue.priority || 'medium')}</dd></dl></details>${closed ? '' : '<div><button type="button" class="button" id="issue-use-latest">Use latest version</button><button type="button" class="button dark" id="issue-keep-draft">Keep my edits</button></div>'}</section>` : ''}
+    ${state.issueEdit?.id === issue.id && state.issueEdit.error && !state.issueEdit.conflict ? `<section class="story-conflict-note" role="alert"><b>Your edits are still here.</b><p>${html(state.issueEdit.error)} Try saving again when ready.</p></section>` : ''}
     ${closed && !state.split?.request ? '' : splitPanel(issue)}
     <fieldset class="story-fields"${closed || reviewingSplit ? ' disabled' : ''}><legend class="sr-only">Story details</legend>
     ${issue.risk ? `<p class="risk-note">${icon('standup', 14)}<span><b>Running long.</b> ${html(issue.risk)}</span></p>` : ''}
@@ -2965,10 +3012,11 @@ export const issuePanel = () => {
     ${
       issue.pullRequests?.length
         ? `<section class="pull-requests" aria-label="Pull requests"><p class="field-label">Pull requests</p><ul>${issue.pullRequests
-            .map(
-              (pr) =>
-                `<li><span class="pr-state ${html(pr.state)}">${html(pr.state)}</span><a href="${html(pr.url)}" target="_blank" rel="noopener noreferrer">#${pr.number} ${html(pr.title)}</a>${pr.author ? `<small>@${html(pr.author)}</small>` : ''}</li>`,
-            )
+            .map((pr) => {
+              const url = safeExternalUrl(pr.url);
+              const title = `#${pr.number} ${html(pr.title)}`;
+              return `<li><span class="pr-state ${html(pr.state)}">${html(pr.state)}</span>${url ? `<a href="${html(url)}" target="_blank" rel="noopener noreferrer">${title}</a>` : `<span>${title}</span>`}${pr.author ? `<small>@${html(pr.author)}</small>` : ''}</li>`;
+            })
             .join('')}</ul></section>`
         : ''
     }
@@ -3016,8 +3064,9 @@ export const issuePanel = () => {
       )}</select><small class="muted-note">Used to improve planning patterns; it does not score the assignee.</small></label>
     <div class="blockers">
       <span class="field-label">Waiting on</span>
+      ${blockerNotice}
       ${blocking ? `<ul class="blocker-list">${blocking}</ul>` : '<p class="muted-note">Nothing. This can start whenever.</p>'}
-      ${candidates ? `<select id="add-blocker" aria-label="Add a story it waits on"><option value="">Add a story it waits on…</option>${candidates}</select>` : ''}
+      ${candidates ? `<select id="add-blocker" aria-label="Add a story it waits on"${blockerMutation ? ' disabled' : ''}><option value="">Add a story it waits on…</option>${candidates}</select>` : ''}
     </div>
     </fieldset>
     ${discussion(issue)}
@@ -3211,6 +3260,10 @@ export const insightPanel = () => {
     return `<section class="card panel insight">${top('')}<div class="insight-box"><b class="insight-headline">Your workspace is ready.</b><p>Create your first sprint to begin turning capacity into a shared plan.</p></div></section>`;
   }
   if (!narrative) {
+    if (state.narrativeError)
+      return `<section class="card panel insight ai">${top(update || '<span class="tag">Unavailable</span>')}<div class="insight-box"><p role="alert">${html(state.narrativeError)}</p><button type="button" class="button small" id="refresh-narrative">Retry brief</button></div></section>`;
+    if (state.narrativeLoaded)
+      return `<section class="card panel insight">${top(update || '')}<div class="insight-box"><p role="status">No sprint brief is available yet. Refresh to check again.</p><button type="button" class="button small" id="refresh-narrative">Refresh brief</button></div></section>`;
     return `<section class="card panel insight ai">${top(update || '<span class="tag">Reading…</span>')}<div class="insight-box"><div class="skeleton line"></div><div class="skeleton line"></div><div class="skeleton line short"></div></div></section>`;
   }
   const SIGNAL_ICON = { risk: 'warning', watch: 'error', good: 'check_circle', info: 'info' };
@@ -3261,11 +3314,11 @@ export const insightPanel = () => {
     .join('');
   return `<section class="card panel insight${byModel ? ' ai' : ''}">${top(update || '<span class="tag">Realtime</span>')}<div class="insight-box"><p class="insight-by">${spark(14)}${byModel ? `${html(narrative.generated_by)} synthesis` : 'From your data'}</p><b class="insight-headline">${html(narrative.headline)}</b><p>${html(narrative.narrative)}</p></div>${
     signals ? `<ul class="signals">${signals}</ul>${all.length > 3 ? '</details>' : ''}` : ''
-  }${actionItems ? `<div class="scrum-actions"><p><b>Recommended actions</b><span>Nothing changes until you review and confirm.</span></p><div>${actionItems}</div></div>` : ''}<p class="refresh">${
+  }${actionItems ? `<div class="scrum-actions"><p><b>Recommended actions</b><span>Nothing changes until you review and confirm.</span></p><div>${actionItems}</div></div>` : ''}${state.narrativeError ? `<p class="business-notice" role="alert">${html(state.narrativeError)} Showing the last saved brief.</p>` : ''}<p class="refresh">${
     narrative.generated_by === 'rules'
       ? 'Written from your data'
       : `Written by ${html(narrative.generated_by)}`
-  } · <button type="button" id="refresh-narrative">Refresh</button></p></section>`;
+  } · <button type="button" id="refresh-narrative"${state.narrativeLoading ? ' disabled' : ''}>${state.narrativeLoading ? 'Refreshing…' : 'Refresh'}</button></p></section>`;
 };
 
 /**
@@ -3565,15 +3618,15 @@ export const plan = () => {
 
   const unplanned = proposal.unplanned.length
     ? `<div class="plan-unplanned"><p>${icon('warning', 18)}${proposal.unplanned.length} ${
-        proposal.unplanned.length === 1 ? 'story does' : 'stories do'
-      } not fit this sprint</p><ul>${proposal.unplanned
+        proposal.unplanned.length === 1 ? 'story needs' : 'stories need'
+      } review before planning</p><ul>${proposal.unplanned
         .map(
           (row) =>
-            `<li><span>${html(row.title)} — ${html(row.reason)}</span><button type="button" class="button small ai-outline" data-plan-split="${row.issue_id}" ${state.applyingPlan ? 'disabled' : ''}>${spark(12)}Split with AI</button></li>`,
+            `<li><span><button type="button" class="text-button" data-open-story="${row.issue_id}">${html(row.title)}</button> — ${html(row.reason)}</span><button type="button" class="button small ai-outline" data-plan-split="${row.issue_id}" ${state.applyingPlan ? 'disabled' : ''}>${spark(12)}Split with AI</button></li>`,
         )
         .join('')}</ul>${
         proposal.rebalance
-          ? '<p class="plan-note">Accepting takes these off their current owners, so nobody is left holding work there is no time for. They stay on the board, unassigned.</p>'
+          ? '<p class="plan-note">Accepting takes these off their current owners because no suitable placement was proposed. They stay on the board, unassigned. Review each reason before accepting.</p>'
           : ''
       }</div>`
     : '';
@@ -3766,9 +3819,9 @@ export const plan = () => {
         <section class="card">
           <div class="card-head"><div><h2>Candidate stories</h2><p>Owners and estimates proposed from real availability. Change any before accepting.</p></div><span class="tag">${proposal.assignments.length} ${proposal.assignments.length === 1 ? 'story' : 'stories'} placed</span></div>
           <div class="plan-summary">
-            <span>${spark(13)}Estimated by <strong>${proposal.generated_by === 'rules' ? 'capacity rules' : html(proposal.generated_by)}</strong></span>
+            <span>${spark(13)}Generated with <strong>${proposal.generated_by === 'rules' ? 'local skill and history rules' : html(proposal.generated_by)}</strong></span>
             <span>This team averages <strong>${proposal.hours_per_point}h</strong> a point</span>
-            <span><strong>Learning loop</strong>: estimates use completed work; owner matches use recorded skills and relevant history</span>
+            <span><strong>Owner review</strong>: suggestions require a recorded skill or completed-work keyword match. Evidence is drawn from those records. Review every owner; a keyword match does not prove expertise.</span>
             <span><strong>${proposal.headroom_percent}%</strong> buffer target · ${proposal.headroomKept ? 'kept' : 'reduced by this draft'}</span>
             ${proposal.rebalance ? '<span><strong>Rebalanced</strong>: owned work may change hands</span>' : ''}
           </div>
@@ -3818,7 +3871,7 @@ export const plan = () => {
               // nothing offered "Accept" anyway, and reported "0 stories assigned".
               proposal.assignments.length || (proposal.rebalance && proposal.unplanned.length)
                 ? `<button class="button dark wide" id="apply-plan" ${state.planning || state.applyingPlan || (!proposal.retryPending && (proposal.staleReason || proposal.invalid || (proposal.needsOverride && !proposal.allowOverCapacity))) ? 'disabled' : ''}>${icon('rocket_launch', 18)}${state.applyingPlan ? 'Assigning…' : proposal.retryPending ? 'Check saved result / retry' : 'Accept and assign'}</button><span class="spacer">Stories and availability are checked again when you accept.</span>`
-                : '<span class="spacer">Nothing here to accept. Make room, or split what does not fit, and plan again.</span>'
+                : '<span class="spacer">Nothing here to accept. Review skills, owners, dependencies and capacity, then plan again.</span>'
             }
           </div>
         </section>
@@ -3837,9 +3890,18 @@ const tidyPanel = () => {
   const thinking =
     '<div class="ask-turn ai thinking"><span></span><span></span><span></span></div>';
   const head = `<div class="panel-head"><div><p class="eyebrow">${spark()}Backlog check</p><h2>${
-    tidy.review ? `${tidy.review.checked} stories looked at` : 'Looking over the backlog…'
+    tidy.review
+      ? `${tidy.review.checked} stories looked at`
+      : tidy.reviewError
+        ? 'Backlog check unavailable'
+        : 'Looking over the backlog…'
   }</h2></div><button type="button" class="drawer-close" id="tidy-close" aria-label="Close">✕</button></div>`;
-  if (!tidy.review) return `<section class="panel tidy ai">${head}${thinking}</section>`;
+  if (!tidy.review) {
+    const stateContent = tidy.reviewError
+      ? `<div class="business-notice" role="alert"><p>${html(tidy.reviewError)}</p><button type="button" class="button small" id="tidy-retry"${tidy.reviewLoading ? ' disabled' : ''}>Retry backlog check</button></div>`
+      : `<div role="status">${thinking}</div>`;
+    return `<section class="panel tidy ai">${head}${stateContent}</section>`;
+  }
   const {
     duplicates,
     unclear,
@@ -3854,6 +3916,9 @@ const tidyPanel = () => {
   const some = (refs) =>
     refs.slice(0, 8).map(story).join('') +
     (refs.length > 8 ? `<span class="muted-note">and ${refs.length - 8} more</span>` : '');
+  const estimateApplyError = tidy.applyError
+    ? `<p class="business-notice" role="alert">${html(tidy.applyError)}</p>`
+    : '';
   const estimates = tidy.estimating
     ? thinking
     : tidy.estimates
@@ -3861,17 +3926,20 @@ const tidyPanel = () => {
         ? `<ul class="estimate-list">${tidy.estimates.estimates
             .map(
               (item) => `<li>
-          <label class="check"><input type="checkbox" data-estimate="${item.issue_id}" checked /> ${html(item.label)}</label>
-          <input type="number" min="1" max="100" value="${item.story_points}" data-estimate-points="${item.issue_id}" aria-label="Points for ${html(item.label)}" />
+          <label class="check"><input type="checkbox" data-estimate="${item.issue_id}"${item.selected === false ? '' : ' checked'}${item.conflict ? ' disabled' : ''} /> ${html(item.label)}</label>
+          <input type="number" min="1" max="100" step="1" value="${item.story_points}" data-estimate-points="${item.issue_id}" aria-label="Points for ${html(item.label)}"${item.invalid ? ' aria-invalid="true"' : ''}${item.conflict ? ' disabled' : ''} />
+          ${item.conflict ? '<small role="status">This story changed since the estimate was prepared. Refresh the backlog check and request a new suggestion.</small>' : ''}
           ${item.why ? `<small>${html(item.why)}</small>` : ''}
         </li>`,
             )
             .join('')}</ul>
-          <div class="plan-actions"><button type="button" class="button dark" id="estimates-apply">Apply the ticked estimates</button><span class="spacer">Written by ${html(tidy.estimates.generated_by)}</span></div>`
+          <div class="plan-actions"><button type="button" class="button dark" id="estimates-apply"${tidy.applyingEstimates || tidy.estimates.estimates.every((item) => item.conflict) ? ' disabled' : ''}>${tidy.applyingEstimates ? 'Saving estimates…' : tidy.applyError ? 'Retry selected estimates' : 'Apply the ticked estimates'}</button><span class="spacer">Written by ${html(tidy.estimates.generated_by)}</span></div>`
         : `<p class="muted-note">${html(tidy.estimates.note)}</p>`
-      : unestimated.length
-        ? `<button type="button" class="button ai-outline" id="estimate-backlog">${spark(13)}Propose estimates</button>`
-        : '';
+      : tidy.estimateError
+        ? `<div class="business-notice" role="alert"><p>${html(tidy.estimateError)}</p><button type="button" class="button small" id="estimate-backlog">Retry estimates</button></div>`
+        : unestimated.length
+          ? `<button type="button" class="button ai-outline" id="estimate-backlog">${spark(13)}Propose estimates</button>`
+          : '';
   const section = (title, why, body) =>
     `<div class="tidy-group"><h3>${title}</h3><p class="muted-note">${why}</p>${body}</div>`;
   const clean =
@@ -3912,7 +3980,7 @@ const tidyPanel = () => {
         ? section(
             `${unestimated.length} without an estimate`,
             'The planner guesses a size for these. An estimate the team agrees with is better.',
-            `<div class="ask-sources">${some(unestimated)}</div>${estimates}`,
+            `<div class="ask-sources">${some(unestimated)}</div>${estimateApplyError}${estimates}`,
           )
         : ''
     }
@@ -4044,18 +4112,19 @@ const triagePanel = () => {
     ${
       waiting.length
         ? `<ul class="triage-list">${waiting
-            .map(
-              (item) => `<li>
+            .map((item) => {
+              const url = safeExternalUrl(item.url);
+              return `<li>
         <p class="triage-top"><span class="triage-source ${html(item.source)}"><i class="dot"></i>${SOURCE[item.source] || html(item.source)}</span>${item.draft?.story_points ? `<span class="triage-points">${icon('psychology', 14)}AI: ${item.draft.story_points} pts</span>` : ''}</p>
         ${
           item.draft
             ? `<b>${html(item.draft.title)}</b><p class="triage-body">${html(plainText(item.draft.description).slice(0, 160))}</p>`
             : `<b>${html(item.title)}</b><p class="muted-note">Drafting a story from it…</p>`
         }
-        <div class="triage-actions">${item.draft ? `<span class="tag ${TYPE[item.draft.issue_type] ?? ''}">${html(item.draft.issue_type)}</span>` : ''}${item.url ? `<a href="${html(item.url)}" target="_blank" rel="noopener noreferrer">The original</a>` : ''}<button type="button" class="triage-dismiss" data-triage-dismiss="${item.id}">Dismiss</button><button type="button" class="button dark small" data-triage-accept="${item.id}">Review</button></div>
+        <div class="triage-actions">${item.draft ? `<span class="tag ${TYPE[item.draft.issue_type] ?? ''}">${html(item.draft.issue_type)}</span>` : ''}${url ? `<a href="${html(url)}" target="_blank" rel="noopener noreferrer">The original</a>` : ''}<button type="button" class="triage-dismiss" data-triage-dismiss="${item.id}">Dismiss</button><button type="button" class="button dark small" data-triage-accept="${item.id}">Review</button></div>
         ${incidentLearning(item)}
-      </li>`,
-            )
+      </li>`;
+            })
             .join('')}</ul>`
         : '<p class="triage-empty">Nothing waiting. New GitHub issues, unlinked merged pull requests and Sentry errors arrive here once connected in Settings.</p>'
     }
@@ -4134,6 +4203,13 @@ export const backlog = () => {
         (issue.description || '').toLowerCase().includes(query)),
   );
   const total = Math.max(state.backlogTotal || 0, state.backlog.length);
+  const backlogStatus = state.backlogError
+    ? `<section class="card business-notice" role="alert"><p>${html(state.backlogError)}${state.backlogLoaded ? ' Showing the last loaded backlog.' : ''}</p><button type="button" class="button small" data-backlog-retry>Retry backlog</button></section>`
+    : state.backlogLoading
+      ? `<p class="muted-note" role="status">${state.backlogLoaded ? 'Refreshing backlog… Showing the last loaded stories.' : 'Loading backlog stories…'}</p>`
+      : !state.backlogLoaded
+        ? '<p class="muted-note" role="status">Backlog has not loaded yet.</p>'
+        : '';
   const shown = state.backlog.length;
   const estimated = state.backlog.filter((issue) => Number(issue.points) > 0).length;
   const coverage = shown ? Math.round((estimated / shown) * 100) : 0;
@@ -4250,6 +4326,7 @@ export const backlog = () => {
     'Ranked story pool, drafted stories, and when each epic is likely delivered.',
     `${isLead() ? `<button class="button" type="button" id="import-csv">${icon('upload_file', 18)}Import Jira/Trello CSV</button>` : ''}<button class="button ai-outline" type="button" id="stories-from-notes">${icon('auto_awesome', 18)}Draft from notes (AI)</button><button class="button dark" id="new-backlog-issue">${icon('add', 18)}Add story</button>`,
   )}
+    ${backlogStatus}
     ${stats}
     ${preview}
     ${notesPanel()}
@@ -4285,9 +4362,11 @@ export const backlog = () => {
       ${
         rows
           ? `<div class="backlog-list"><div class="backlog-head" aria-hidden="true"><span>Rank</span><span>Key</span><span>Story title</span><span>Epic</span><span>Estimate</span><span>Priority</span><span>Assignee</span><span>Actions</span></div>${rows}</div>`
-          : narrowed && state.backlog.length
-            ? '<div class="chart-empty">No backlog stories match these filters.</div>'
-            : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
+          : state.backlogError || !state.backlogLoaded
+            ? '<div class="chart-empty" role="status">Backlog stories are unavailable until the list loads.</div>'
+            : narrowed && state.backlog.length
+              ? '<div class="chart-empty">No backlog stories match these filters.</div>'
+              : '<div class="chart-empty">Nothing waiting. Stories you add without a sprint collect here, and unfinished work returns here when a sprint closes.</div>'
       }
       <div class="backlog-foot"><p>Showing ${Math.min(BACKLOG_ROWS, matching.length - page * BACKLOG_ROWS)} of ${narrowed ? matching.length : total} ${total === 1 ? 'story' : 'stories'}${narrowed ? ` <button class="link" id="clear-filters">Show everything</button>` : ''}${state.sprints.length ? ` <span class="sep">•</span> <b>Next sprint planning capacity: ${html(sprint.name)} has ${sprint.commitment} pts committed</b>` : ''}</p>${more}</div>
     </section>

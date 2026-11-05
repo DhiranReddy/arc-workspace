@@ -36,6 +36,32 @@ const paint = () => {
   bindBusiness(paint);
 };
 const submit = (form) => form.dispatchEvent(new Event('submit', { cancelable: true }));
+const receiptRecords = (count = 1) => {
+  const records = data();
+  records.expenses = Array.from({ length: count }, (_, index) => ({
+    id: `claim${index}`,
+    user_id: 'u1',
+    title: 'Travel',
+    expense_date: '2026-10-05',
+    amount: '20.00',
+    currency: 'USD',
+    category: 'travel',
+    status: 'draft',
+    version: 2,
+    receipt_id: null,
+  }));
+  state.businessData = records;
+  return records;
+};
+const selectReceipt = (
+  id = 'claim0',
+  file = new File(['%PDF-1.4 Receipt'], 'receipt.pdf', { type: 'application/pdf' }),
+) => {
+  const input = document.querySelector(`[data-receipt-upload="${id}"]`);
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  return file;
+};
 beforeEach(() => {
   vi.clearAllMocks();
   apiRequest.mockReset();
@@ -57,6 +83,131 @@ beforeEach(() => {
 test('weeks normalize to Monday, including Sundays', () => {
   expect(monday('2026-10-11')).toBe('2026-10-05');
   expect(monday('2026-10-05')).toBe('2026-10-05');
+});
+
+test('receipt sends remain single-flight through repaints and block claim submission', async () => {
+  const records = receiptRecords();
+  let finish;
+  apiRequest.mockImplementation((path) =>
+    path.includes('/receipt?')
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : Promise.resolve(records),
+  );
+  paint();
+  selectReceipt();
+  paint();
+  expect(document.querySelector('[data-receipt-upload]').disabled).toBe(true);
+  expect(document.querySelector('[data-business-submit] button').disabled).toBe(true);
+  selectReceipt();
+  expect(apiRequest.mock.calls.filter(([path]) => path.includes('/receipt?'))).toHaveLength(1);
+  finish({});
+  await settle();
+  expect(document.querySelector('[data-receipt-upload]').disabled).toBe(false);
+});
+
+test('an uncertain upload retries its original file and version after a refresh', async () => {
+  const records = receiptRecords();
+  let attempts = 0;
+  apiRequest.mockImplementation(async (path) => {
+    if (path.includes('/receipt?') && ++attempts === 1)
+      throw Object.assign(new Error('Offline'), { retryable: true });
+    return records;
+  });
+  paint();
+  const file = selectReceipt();
+  await settle();
+  expect(document.querySelector('[data-receipt-retry]')).not.toBeNull();
+  records.expenses[0].version = 7;
+  paint();
+  document.querySelector('[data-receipt-retry]').click();
+  await settle();
+  const writes = apiRequest.mock.calls.filter(([path]) => path.includes('/receipt?'));
+  expect(writes).toHaveLength(2);
+  expect(writes.map(([path]) => path)).toEqual(
+    Array(2).fill('/organizations/org1/expenses/claim0/receipt?expected_version=2'),
+  );
+  expect(writes[0][1].body).toBe(file);
+  expect(writes[1][1].body).toBe(file);
+  expect(document.querySelector('[data-receipt-retry]')).toBeNull();
+});
+
+test('leaving an organization cancels a receipt and keeps late results out of the new view', async () => {
+  const records = receiptRecords();
+  let reject, signal;
+  apiRequest.mockImplementation((path, options) => {
+    if (path.includes('/receipt?')) {
+      signal = options.signal;
+      return new Promise((_, fail) => {
+        reject = fail;
+      });
+    }
+    return Promise.resolve(records);
+  });
+  paint();
+  selectReceipt();
+  state.businessOrg = 'org2';
+  prepareBusinessAccount();
+  const next = data();
+  next.organization_id = 'org2';
+  state.businessData = next;
+  reject(Object.assign(new Error('Cancelled'), { retryable: true }));
+  await settle();
+  expect(signal.aborted).toBe(true);
+  expect(state.businessData).toBe(next);
+  state.businessOrg = 'org1';
+  state.businessData = records;
+  paint();
+  expect(document.querySelector('[data-receipt-retry]')).not.toBeNull();
+  state.token = 'another-account';
+  prepareBusinessAccount();
+  state.businessOrg = 'org1';
+  state.businessData = records;
+  paint();
+  expect(document.querySelector('[data-receipt-retry]')).toBeNull();
+  state.businessWeek = '2026-10-05';
+  paint();
+  expect(document.querySelector('[data-receipt-upload]').disabled).toBe(false);
+});
+
+test('discarding an uncertain receipt requires confirmation and refreshes saved data', async () => {
+  const records = receiptRecords();
+  apiRequest.mockImplementation(async (path) => {
+    if (path.includes('/receipt?')) throw Object.assign(new Error('Offline'), { retryable: true });
+    return records;
+  });
+  paint();
+  selectReceipt();
+  await settle();
+  confirmAction.mockResolvedValueOnce(false);
+  document.querySelector('[data-receipt-discard]').click();
+  await settle();
+  expect(document.querySelector('[data-receipt-retry]')).not.toBeNull();
+  records.expenses[0].status = 'submitted';
+  paint();
+  expect(document.querySelector('[data-receipt-discard]')).not.toBeNull();
+  document.querySelector('[data-receipt-discard]').click();
+  await settle();
+  expect(confirmAction.mock.calls.at(-1)[0].description).toContain('not removed');
+  expect(document.querySelector('[data-receipt-retry]')).toBeNull();
+  expect(apiRequest.mock.calls.filter(([path]) => path.includes('/receipt?'))).toHaveLength(1);
+});
+
+test('retains at most four pending receipt files and rejects empty uploads', async () => {
+  const records = receiptRecords(5);
+  apiRequest.mockImplementation(async (path) => {
+    if (path.includes('/receipt?')) throw Object.assign(new Error('Offline'), { retryable: true });
+    return records;
+  });
+  paint();
+  selectReceipt('claim0', new File([], 'empty.pdf'));
+  expect(apiRequest).not.toHaveBeenCalled();
+  for (let index = 0; index < 5; index++) {
+    selectReceipt(`claim${index}`);
+    await settle();
+  }
+  expect(apiRequest.mock.calls.filter(([path]) => path.includes('/receipt?'))).toHaveLength(4);
 });
 
 test('weekly time entry is unavailable until company policy is enabled', () => {
@@ -316,6 +467,36 @@ test('late reads cannot restore finance data after account changes', async () =>
   await pending;
   expect(state.businessData).toBeNull();
   expect(state.businessDrafts).toEqual({});
+});
+
+test('a transient finance refresh failure keeps scoped records visible with a retry', async () => {
+  const records = receiptRecords();
+  apiRequest.mockRejectedValueOnce(new Error('Offline'));
+  let repaint = 0;
+  document.addEventListener('aas:synced', () => repaint++);
+
+  const pending = refreshBusiness();
+  expect(state.businessLoading).toBe(true);
+  expect(repaint).toBe(1);
+  await pending;
+
+  expect(state.businessData).toBe(records);
+  expect(state.businessError).toBe('Offline');
+  const page = businessDashboard();
+  expect(page).toContain('Your weekly time');
+  expect(page).toContain('Your last loaded records are still shown');
+  expect(page).toContain('Retry refresh');
+});
+
+test('revoked finance access clears previously loaded private records', async () => {
+  const records = receiptRecords();
+  apiRequest.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+
+  await refreshBusiness();
+
+  expect(state.businessData).toBeNull();
+  expect(records).not.toBe(state.businessData);
+  expect(businessDashboard()).toContain('Couldn’t load company operations');
 });
 
 test('stale sheet drafts keep edits and require a saved-version review', () => {

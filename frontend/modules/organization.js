@@ -1,6 +1,7 @@
 import { state } from './state.js';
 import { html, initials, localDay, notify } from './format.js';
 import { apiRequest } from './api.js';
+import { requestBlob } from './request.js';
 import { confirmAction } from './dialogs.js';
 import { rescheduleForm, timeOffPanel, bindOrganizationCalendar } from './organization-calendar.js';
 import { organizationPulse, organizationScheduling, refreshWorkspace } from './workspace.js';
@@ -20,6 +21,7 @@ export const refreshOrganization = async () => {
   const mine = ++read;
   state.organizationLoading = true;
   document.body.classList.add('organization-syncing');
+  changed();
   const here = () => state.token === token && read === mine;
   try {
     const orgs = await apiRequest('/organizations', {}, token);
@@ -112,8 +114,13 @@ const feedOverview = () => {
   const feeds = state.organizationFeed || [];
   if (state.organizationError)
     return `<section class="card org-feed"><h2>From your organization</h2><p role="status">${html(state.organizationError)}</p><button class="button" data-org-refresh>Try again</button></section>`;
-  if (!feeds.some((feed) => feed.announcements.length || feed.events.length)) return '';
-  return `<section class="card org-feed"><div class="card-head"><div><h2>From your organization</h2><p>Updates for everyone. Invitations just for you.</p></div><button type="button" class="button small" data-org-refresh>Refresh</button></div>${feeds.map((feed) => `<section class="org-feed-section"><h3>${html(feed.name)}</h3>${announcements(feed.announcements.slice(0, 3))}${events(feed.events.filter((event) => event.cancelled_at || new Date(event.ends_at) > new Date()).slice(-5), feed.organization_id)}</section>`).join('')}</section>`;
+  if (!feeds.some((feed) => feed.announcements.length || feed.events.length)) {
+    if (state.organizationLoading && !feeds.length)
+      return '<section class="card org-feed"><h2>From your organization</h2><p role="status">Loading organization updates…</p></section>';
+    if (!state.organizations?.length) return '';
+    return `<section class="card org-feed"><div class="card-head"><div><h2>From your organization</h2><p>${state.organizationLoading ? 'Refreshing your organization updates…' : 'Updates for everyone. Invitations just for you.'}</p></div><button type="button" class="button small" data-org-refresh>Refresh</button></div><p class="org-empty">No organization updates yet. Announcements and invitations will appear here.</p></section>`;
+  }
+  return `<section class="card org-feed"><div class="card-head"><div><h2>From your organization</h2><p>${state.organizationLoading ? 'Refreshing · showing the last loaded updates.' : 'Updates for everyone. Invitations just for you.'}</p></div><button type="button" class="button small" data-org-refresh>Refresh</button></div>${feeds.map((feed) => `<section class="org-feed-section"><h3>${html(feed.name)}</h3>${announcements(feed.announcements.slice(0, 3))}${events(feed.events.filter((event) => event.cancelled_at || new Date(event.ends_at) > new Date()).slice(-5), feed.organization_id)}</section>`).join('')}</section>`;
 };
 
 export const organizationEventsOn = (day) =>
@@ -129,8 +136,15 @@ export const organizationEventsOn = (day) =>
 
 const eventCalendar = () => {
   const feeds = (state.organizationFeed || []).filter((feed) => feed.events.length);
-  if (!feeds.length) return '';
-  return `<section class="card org-feed"><div class="card-head"><div><h2>Your organization calendar</h2><p>Event invitations and your responses. Downloads are separate from the team subscription feed.</p></div><button class="button small" data-org-refresh>Refresh</button></div>${feeds
+  if (state.organizationError)
+    return `<section class="card org-feed"><h2>Your organization calendar</h2><p role="status">${html(state.organizationError)}</p><button class="button" data-org-refresh>Try again</button></section>`;
+  if (!feeds.length) {
+    if (state.organizationLoading && !state.organizationFeed.length)
+      return '<section class="card org-feed"><h2>Your organization calendar</h2><p role="status">Loading organization invitations…</p></section>';
+    if (!state.organizations?.length) return '';
+    return `<section class="card org-feed"><div class="card-head"><div><h2>Your organization calendar</h2><p>${state.organizationLoading ? 'Refreshing your organization calendar…' : 'Event invitations and your responses.'}</p></div><button type="button" class="button small" data-org-refresh>Refresh</button></div><p class="org-empty">No organization event invitations yet.</p></section>`;
+  }
+  return `<section class="card org-feed"><div class="card-head"><div><h2>Your organization calendar</h2><p>${state.organizationLoading ? 'Refreshing · showing the last loaded calendar.' : 'Event invitations and your responses. Downloads are separate from the team subscription feed.'}</p></div><button class="button small" data-org-refresh>Refresh</button></div>${feeds
     .map(
       (feed) =>
         `<h3>${html(feed.name)}</h3>${events(
@@ -160,6 +174,9 @@ export const organizationDashboard = () => {
   if (!org || !current())
     return `${top}<section class="card"><h2>Organization admin access required</h2><p>Your work dashboard is unchanged. An organization owner can grant this separate role.</p></section>`;
   const data = state.organizationData;
+  if (state.organizationLoading)
+    top +=
+      '<p class="muted-note" role="status">Refreshing organization details… Showing the last loaded information.</p>';
   top += organizationPulse();
   top += organizationScheduling();
   const upcoming = data.events.filter(
@@ -432,11 +449,9 @@ export const bindOrganization = (render) => {
           if (state.token !== token) return;
           const base = `/organizations/${orgId}/events/${eventId}`;
           if (control.dataset.orgCalendar) {
-            const response = await fetch(`${base}/calendar`, {
+            const { blob } = await requestBlob(`${base}/calendar`, {
               headers: { Authorization: `Bearer ${token}` },
             });
-            if (!response.ok) throw new Error('Could not download this calendar invitation.');
-            const blob = await response.blob();
             if (state.token !== token) return;
             const url = URL.createObjectURL(blob),
               link = document.createElement('a');

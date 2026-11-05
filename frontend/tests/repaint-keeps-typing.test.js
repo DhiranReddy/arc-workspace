@@ -52,7 +52,14 @@ test('a sync keeps an open form and unsaved typing', async () => {
 
   expect(document.querySelector('#issue-description').value).toBe('Half written');
   expect(document.querySelector('#modal-form').elements.title.value).toBe('Also half written');
-  // Closing the form still closes it: it is the same one, with its handlers.
+  // Dismissing an edited form needs explicit approval and can be cancelled.
   document.querySelector('#close-modal').click();
+  expect(document.querySelector('#confirmation')).not.toBeNull();
+  document.querySelector('#confirmation-cancel').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(document.querySelector('#modal-form').elements.title.value).toBe('Also half written');
+  document.querySelector('#close-modal').click();
+  document.querySelector('#confirmation-accept').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(document.querySelector('#modal')).toBeNull();
 });

@@ -49,7 +49,13 @@ beforeEach(async () => {
         issue_type: 'bug',
       },
     },
-    { id: 't2', source: 'github', url: '', title: 'Dark mode please', draft: null },
+    {
+      id: 't2',
+      source: 'github',
+      url: 'javascript:alert(document.domain)',
+      title: 'Dark mode please',
+      draft: null,
+    },
   ];
   posted = [];
   failure = false;
@@ -114,6 +120,11 @@ test('a drafted report is taken in, and one still drafting says so', async () =>
   await settle();
   expect(posted).toEqual(['/triage/t1/accept']);
   expect(document.querySelector('.triage').textContent).toContain('1 report');
+});
+
+test('an unsafe source destination stays plain text in the triage card', () => {
+  const row = document.querySelector('[data-triage-accept="t2"]')?.closest('li');
+  expect(row.querySelector('.triage-actions a')).toBeNull();
 });
 
 test('a Sentry report gets a blameless learning pack without creating follow-up work', () => {

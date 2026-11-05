@@ -20,6 +20,7 @@ const openView = async (page, width, view, tab) => {
 };
 
 test('all workspace designs reflow without page overflow', async ({ page, request }) => {
+  test.setTimeout(90_000);
   const ada = await person(request);
   // The worker's account is shared, and its theme now survives between tests.
   expect(
@@ -60,9 +61,14 @@ test('all workspace designs reflow without page overflow', async ({ page, reques
   ];
   const sizes = [
     { width: 1440, metricColumns: 4 },
+    { width: 1280 },
     { width: 1200, metricColumns: 2 },
+    { width: 1024 },
     { width: 900, metricColumns: 2 },
+    { width: 768 },
     { width: 390, metricColumns: 1 },
+    { width: 360 },
+    { width: 320 },
   ];
 
   for (const size of sizes) {
@@ -135,8 +141,12 @@ test('all workspace designs reflow without page overflow', async ({ page, reques
             .evaluate((element) => element.scrollWidth <= element.clientWidth),
         )
         .toBe(true);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `${view} at ${size.width}px should not create page-level horizontal scrolling`,
+      ).toBe(true);
       const pageMetrics = page.locator('.stat-cards').first();
-      if (await pageMetrics.count())
+      if (size.metricColumns && (await pageMetrics.count()))
         await expect.poll(() => columns(pageMetrics)).toBe(size.metricColumns);
     }
   }

@@ -102,6 +102,9 @@ test('a pasted image lands in the comment, and shows once posted', async () => {
   const delayed = new Event('paste', { bubbles: true, cancelable: true });
   delayed.clipboardData = paste.clipboardData;
   document.querySelector('#comment-text').dispatchEvent(delayed);
+  document.querySelector('#post-comment').click();
+  await settle();
+  expect(posted).toHaveLength(1);
   const { state, resetWorkspace } = await import('../modules/state.js');
   resetWorkspace();
   state.project = { id: 'p2', name: 'Another team', key: 'NEXT' };

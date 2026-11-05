@@ -39,6 +39,33 @@ export const html = (value) =>
     (character) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[character],
   );
+
+/** Absolute external destinations only; HTML escaping does not make a URL safe. */
+export const safeExternalUrl = (value) => {
+  if (typeof value !== 'string') return '';
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password
+      ? url.href
+      : '';
+  } catch {
+    return '';
+  }
+};
+
+/** Avatar values are server-owned raster data URLs, never arbitrary image URLs. */
+export const safeAvatarDataUrl = (value) =>
+  typeof value === 'string' &&
+  value.length <= 60_000 &&
+  /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+    ? value
+    : '';
+
+const decodeHtmlText = (value) =>
+  value.replace(
+    /&amp;|&quot;|&#039;|&lt;|&gt;/g,
+    (entity) => ({ '&amp;': '&', '&quot;': '"', '&#039;': "'", '&lt;': '<', '&gt;': '>' })[entity],
+  );
 /**
  * Toasts, held in a list rather than loose in the document.
  *
@@ -121,14 +148,22 @@ export const markdown = (text) => {
       .replace(/!\[([^\]]*)\]\(\/attachments\/([0-9a-f-]{36})\)/g, (_, alt, id) =>
         hold(`<img data-private-attachment="${id}" alt="${alt}" loading="lazy" />`),
       )
-      .replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (_, label, href) =>
-        hold(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`),
-      )
-      .replace(
-        /(^|[\s(])(https?:\/\/[^\s<)]+)/g,
-        (_, before, href) =>
-          `${before}${hold(`<a href="${href}" target="_blank" rel="noopener noreferrer">${href}</a>`)}`,
-      )
+      .replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (_, label, href) => {
+        const decoded = decodeHtmlText(href);
+        const destination =
+          safeExternalUrl(decoded) || (/^mailto:[^?#\s]+$/i.test(decoded) ? decoded : '');
+        return destination
+          ? hold(
+              `<a href="${html(destination)}" target="_blank" rel="noopener noreferrer">${label}</a>`,
+            )
+          : hold(`[${label}](${href})`);
+      })
+      .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, before, href) => {
+        const destination = safeExternalUrl(decodeHtmlText(href));
+        return destination
+          ? `${before}${hold(`<a href="${html(destination)}" target="_blank" rel="noopener noreferrer">${html(destination)}</a>`)}`
+          : `${before}${href}`;
+      })
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<em>$2</em>');
   const blocks = [];

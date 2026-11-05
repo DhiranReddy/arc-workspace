@@ -35,6 +35,22 @@ test('a server fault does not blame the person who clicked', async () => {
   await expect(apiRequest('/projects')).rejects.toThrow(/server had a problem/);
 });
 
+test('an unconfirmed write tells the user to check before retrying and keeps its request id', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ...reply(500, { detail: 'Internal server error', outcome: 'unknown' }),
+    headers: new Headers({ 'X-Request-ID': 'write-uncertain-42' }),
+  });
+
+  await expect(apiRequest('/projects/p1/issues/i1', { method: 'PATCH' })).rejects.toMatchObject({
+    message:
+      'The server could not confirm whether this was saved. Refresh and check before trying again.',
+    requestId: 'write-uncertain-42',
+    status: 500,
+    retryable: true,
+    uncertainOutcome: true,
+  });
+});
+
 test('being rate limited reads as something to wait out', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
     reply(429, { detail: 'Too many attempts. Try again shortly.' }),
@@ -53,6 +69,32 @@ test('a failure with an unreadable body still gives a usable message', async () 
   });
 
   await expect(apiRequest('/projects')).rejects.toThrow('That did not work.');
+});
+
+test('an unreadable response preserves its request correlation id', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'X-Request-ID': 'req-unreadable' }),
+    json: async () => {
+      throw new SyntaxError('Unexpected token');
+    },
+  });
+
+  await expect(apiRequest('/projects')).rejects.toMatchObject({
+    requestId: 'req-unreadable',
+    retryable: true,
+  });
+});
+
+test('a nonstandard validation detail remains readable', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    reply(422, { detail: [{ type: 'value_error' }, 'Use a valid project name.'] }),
+  );
+
+  await expect(apiRequest('/projects')).rejects.toThrow(
+    'The submitted value is invalid. Use a valid project name.',
+  );
 });
 
 test('a 204 returns nothing rather than trying to parse a body', async () => {

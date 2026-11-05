@@ -195,12 +195,12 @@ export const paletteTemplate = (matches, active) => {
   return matches
     .map((command, index) => {
       const header =
-        command.group === lastGroup ? '' : `<p class="palette-group">${command.group}</p>`;
+        command.group === lastGroup ? '' : `<p class="palette-group">${html(command.group)}</p>`;
       lastGroup = command.group;
       const avatar = command.id.startsWith('issue:')
         ? `<i class="avatar">${initials(command.label)}</i>`
         : '';
-      return `${header}<button class="palette-item${index === active ? ' active' : ''}" data-command="${command.id}" data-index="${index}">
+      return `${header}<button class="palette-item${index === active ? ' active' : ''}" data-command="${html(command.id)}" data-index="${index}">
         ${avatar}<span class="palette-label">${html(command.label)}</span>
         ${command.hint ? `<span class="palette-hint">${html(command.hint)}</span>` : ''}
       </button>`;

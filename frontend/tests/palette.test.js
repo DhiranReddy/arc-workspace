@@ -1,7 +1,7 @@
 /** The command palette's matching, which is the part worth pinning down. */
 import { beforeEach, expect, test } from 'vitest';
 
-import { commands, filterCommands } from '../modules/palette.js';
+import { commands, filterCommands, paletteTemplate } from '../modules/palette.js';
 import { state } from '../modules/state.js';
 
 const noop = () => {};
@@ -83,4 +83,28 @@ test('matching ignores case', () => {
   expect(filterCommands(commands(actions), 'DARK MODE').map((c) => c.label)).toEqual([
     'Dark mode for the dashboard',
   ]);
+});
+
+test('palette escapes server-backed ids and display text before building markup', () => {
+  const id = 'story-1" onmouseover="alert(1)';
+  const markup = paletteTemplate(
+    [
+      {
+        id,
+        group: '<img src=x onerror=alert(1)>',
+        label: '<svg onload=alert(1)>',
+        hint: '" autofocus onfocus="alert(1)',
+        run: noop,
+      },
+    ],
+    0,
+  );
+  const host = document.createElement('div');
+  host.innerHTML = markup;
+
+  expect(host.querySelector('img, svg')).toBeNull();
+  expect(host.querySelector('[onmouseover], [onerror], [onfocus], [autofocus]')).toBeNull();
+  expect(host.querySelector('.palette-item').dataset.command).toBe(id);
+  expect(host.querySelector('.palette-group').textContent).toBe('<img src=x onerror=alert(1)>');
+  expect(host.querySelector('.palette-label').textContent).toBe('<svg onload=alert(1)>');
 });

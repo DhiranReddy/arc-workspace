@@ -184,6 +184,34 @@ test('an invited person with no organization does not enter a refresh loop', asy
   expect(apiRequest).not.toHaveBeenCalled();
 });
 
+test('a transient company refresh failure keeps same-scope data and invitations visible', async () => {
+  const cached = state.companyData;
+  state.companyInvitations = [{ id: 'invite', name: 'Next company', expires_at: '2030-01-01' }];
+  apiRequest.mockRejectedValueOnce(new Error('Offline'));
+
+  const pending = refreshCompany();
+  expect(state.companyLoading).toBe(true);
+  await pending;
+
+  expect(state.companyData).toBe(cached);
+  expect(state.companyInvitations).toHaveLength(1);
+  expect(companyDashboard()).toContain('Your responsibilities');
+  expect(companyDashboard()).toContain('last loaded company information is still shown');
+  expect(companyDashboard()).toContain('Retry refresh');
+});
+
+test('revoked company access clears cached private details and invitations', async () => {
+  state.companyInvitations = [{ id: 'invite', name: 'Private company', expires_at: '2030-01-01' }];
+  apiRequest.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+
+  await refreshCompany();
+
+  expect(state.companyData).toBeNull();
+  expect(state.companyInvitations).toEqual([]);
+  expect(companyDashboard()).toContain('Company hub unavailable');
+  expect(companyDashboard()).not.toContain('Private company');
+});
+
 test('accepting another company opens the joined organization', async () => {
   state.companyInvitations = [{ id: 'inv', name: 'Next company', expires_at: '2030-01-01' }];
   state.organizations.push({ id: 'next', name: 'Next company' });

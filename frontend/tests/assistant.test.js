@@ -193,3 +193,53 @@ test('the answer shows as it is written, then settles into the checked one', asy
   expect(document.querySelector('#assistant').textContent).toContain(ANSWER.answer);
   expect(document.querySelector('[data-review-proposal]')).not.toBeNull();
 });
+
+test('Stop interrupts an answer and excludes the partial answer from the next question', async () => {
+  let signal;
+  const cancel = vi.fn();
+  globalThis.fetch.mockImplementationOnce(async (_, init) => {
+    signal = init.signal;
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"text":"Unfinished idea"}\n\n'));
+        },
+        cancel,
+      }),
+    );
+  });
+  document.querySelector('[data-ask="Who has room this sprint?"]').click();
+  await settle();
+  expect(document.querySelector('#ask-live').textContent).toBe('Unfinished idea');
+  document.querySelector('#ask-stop').click();
+  await settle();
+
+  expect(signal.aborted).toBe(true);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('#assistant').textContent).toContain('Incomplete answer');
+  expect(document.querySelector('[data-review-proposal]')).toBeNull();
+  expect(document.querySelector('#ask-stop')).toBeNull();
+  document.querySelector('#ask-text').value = 'Try another question';
+  document.querySelector('#ask-text').dispatchEvent(new Event('input', { bubbles: true }));
+  document
+    .querySelector('#ask-form')
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+  const requests = calls('POST', '/projects/p1/assistant/stream');
+  expect(requests).toHaveLength(2);
+  expect(requests[1].history.every((turn) => !turn.content.includes('Unfinished idea'))).toBe(true);
+});
+
+test('closing the assistant cancels generation and keeps the panel closed', async () => {
+  let signal;
+  globalThis.fetch.mockImplementationOnce((_, init) => {
+    signal = init.signal;
+    return new Promise(() => {});
+  });
+  document.querySelector('[data-ask="Who has room this sprint?"]').click();
+  await settle();
+  document.querySelector('#ask-close').click();
+  await settle();
+  expect(signal.aborted).toBe(true);
+  expect(document.querySelector('#assistant')).toBeNull();
+});

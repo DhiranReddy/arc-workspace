@@ -7,7 +7,7 @@ import {
   isOrgAdmin,
   canReview,
 } from '../modules/state.js';
-import { appTemplate, plan, team, memory } from '../modules/views.js';
+import { appTemplate, plan, team, memory, sprints } from '../modules/views.js';
 
 beforeEach(() => {
   resetWorkspace();
@@ -47,6 +47,36 @@ test('members have no planning action or role editor', () => {
   expect(document.querySelector('.side-nav [data-view="plan"]')).toBeNull();
   expect(plan()).toContain('Your team lead manages sprint planning');
   expect(team()).not.toContain('data-member-access');
+  document.body.innerHTML = team();
+  expect(document.querySelector('[data-save-member="u1"]')).not.toBeNull();
+  expect(document.querySelector('[data-save-member="u2"]')).toBeNull();
+});
+
+test('scoped sprint edits and closure controls are available only to delivery leads', () => {
+  state.year = 2026;
+  state.sprints = [
+    { id: 's1', name: 'Sprint', start: '2026-10-05', end: '2026-10-16', commitment: 20 },
+  ];
+  document.body.innerHTML = sprints();
+  expect(document.querySelector('[data-edit-sprint]')).toBeNull();
+  expect(document.querySelector('[data-close-sprint]')).toBeNull();
+  expect(document.querySelector('[data-delete-sprint]')).toBeNull();
+  state.project.lead_ids = ['u1'];
+  document.body.innerHTML = sprints();
+  expect(document.querySelector('[data-edit-sprint]')).not.toBeNull();
+  expect(document.querySelector('[data-close-sprint]')).not.toBeNull();
+});
+
+test('project leads can edit planning profiles while managers and org admins cannot edit peers', () => {
+  for (const role of ['manager', 'org_admin']) {
+    state.project.manager_ids = role === 'manager' ? ['u1'] : [];
+    state.access = { project_id: 'p1', roles: [role] };
+    document.body.innerHTML = team();
+    expect(document.querySelector('[data-save-member="u2"]')).toBeNull();
+  }
+  state.project.lead_ids = ['u1'];
+  document.body.innerHTML = team();
+  expect(document.querySelector('[data-save-member="u2"]')).not.toBeNull();
 });
 
 test('organization admins have a scoped, multi-role editor with stable input IDs', () => {

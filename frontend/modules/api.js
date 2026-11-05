@@ -32,19 +32,35 @@ export const apiRequest = async (path, options = {}, token = '') => {
       );
     }
     if (response.status >= 500) {
+      const method = (options.method || 'GET').toUpperCase();
+      const uncertainOutcome =
+        body?.outcome === 'unknown' && !['GET', 'HEAD', 'OPTIONS'].includes(method);
       throw Object.assign(
-        new Error(body?.detail || 'The server had a problem with that. Try again in a moment.'),
-        { ...metadata, retryable: true },
+        new Error(
+          uncertainOutcome
+            ? 'The server could not confirm whether this was saved. Refresh and check before trying again.'
+            : body?.detail || 'The server had a problem with that. Try again in a moment.',
+        ),
+        { ...metadata, retryable: true, uncertainOutcome },
       );
     }
     // A validation failure's detail is a list of problems; say them, not "[object Object]".
     const detail = Array.isArray(body?.detail)
-      ? body.detail.map((problem) => String(problem.msg).replace(/^Value error, /, '')).join(' ')
+      ? body.detail
+          .map((problem) => {
+            if (typeof problem === 'string') return problem;
+            if (problem && typeof problem.msg === 'string') return problem.msg;
+            if (problem && typeof problem.message === 'string') return problem.message;
+            return 'The submitted value is invalid.';
+          })
+          .map((message) => message.replace(/^Value error, /, ''))
+          .join(' ')
       : body?.detail;
     throw Object.assign(new Error(detail || 'That did not work.'), metadata);
   }
   if (unreadable)
     throw Object.assign(new Error('The server response could not be confirmed. Try again.'), {
+      ...metadata,
       retryable: true,
     });
   return body;

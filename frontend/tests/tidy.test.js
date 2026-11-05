@@ -27,8 +27,14 @@ test('the check shows what it found, and only ticked estimates are saved', async
   };
   const estimates = {
     estimates: [
-      { issue_id: 'b', label: 'ATL-2 Refunds by card', story_points: 3, why: 'Like ATL-1.' },
-      { issue_id: 'c', label: 'ATL-3 Dark mode', story_points: 5, why: '' },
+      {
+        issue_id: 'b',
+        label: 'ATL-2 Refunds by card',
+        story_points: 3,
+        expected_version: 1,
+        why: 'Like ATL-1.',
+      },
+      { issue_id: 'c', label: 'ATL-3 Dark mode', story_points: 5, expected_version: 1, why: '' },
     ],
     generated_by: 'Qwen2.5-7B-Instruct-4bit (local)',
     note: '',
@@ -74,5 +80,5 @@ test('the check shows what it found, and only ticked estimates are saved', async
   document.querySelector('#estimates-apply').click();
   await settle();
 
-  expect(patched).toEqual([['b', { story_points: 2 }]]);
+  expect(patched).toEqual([['b', { story_points: 2, expected_version: 1 }]]);
 });

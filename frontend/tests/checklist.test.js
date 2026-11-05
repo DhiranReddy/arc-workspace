@@ -8,6 +8,8 @@ const settle = async () => {
   for (let turn = 0; turn < 8; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
+let failNextChecklistSave = false;
+
 test('ticking saves the list and leaves unsaved edits in place', async () => {
   localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
   localStorage.setItem('aas_token', 'token');
@@ -31,11 +33,20 @@ test('ticking saves the list and leaves unsaved edits in place', async () => {
     ],
   };
   const sent = [];
+  failNextChecklistSave = true;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
     const path = String(url);
     if (options.method === 'PATCH') {
       const body = JSON.parse(options.body);
       sent.push(body);
+      if (body.checklist && failNextChecklistSave) {
+        failNextChecklistSave = false;
+        return {
+          ok: false,
+          status: 503,
+          json: async () => ({ detail: 'Checklist write unavailable' }),
+        };
+      }
       return { ok: true, status: 200, json: async () => ({ ...story, ...body, version: 5 }) };
     }
     let body = [];
@@ -69,6 +80,29 @@ test('ticking saves the list and leaves unsaved edits in place', async () => {
   box.checked = true;
   box.dispatchEvent(new Event('change'));
   await settle();
+  expect(document.querySelector('#issue-drawer [role="alert"]').textContent).toContain(
+    'Checklist write unavailable',
+  );
+  expect(document.querySelector('#issue-title').value).toBe('Refunds, renamed');
+  expect(document.querySelector('[data-check-item="c2"]').checked).toBe(false);
+  document.querySelector('#checklist-retry').click();
+  await settle();
+  expect(sent.slice(0, 2)).toEqual([
+    {
+      checklist: [
+        { id: 'c1', text: 'Partial refunds', done: true },
+        { id: 'c2', text: 'Webhook', done: true },
+      ],
+      expected_version: 4,
+    },
+    {
+      checklist: [
+        { id: 'c1', text: 'Partial refunds', done: true },
+        { id: 'c2', text: 'Webhook', done: true },
+      ],
+      expected_version: 4,
+    },
+  ]);
   expect(sent.pop().checklist.map((item) => item.done)).toEqual([true, true]);
   expect(document.querySelector('#issue-title').value).toBe('Refunds, renamed');
 

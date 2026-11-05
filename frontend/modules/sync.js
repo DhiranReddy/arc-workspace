@@ -61,15 +61,31 @@ export const toIssue = (issue) => ({
 let narrativeRead = 0;
 const readNarrative = async (get, path, stillHere) => {
   const mine = (narrativeRead += 1);
-  const narrative = await get(`${path}/narrative`).catch(() => undefined);
-  if (mine !== narrativeRead || !stillHere()) return;
-  if (narrative === undefined) return;
-  state.narrative = narrative;
-  persist();
+  state.narrativeLoading = true;
+  state.narrativeError = '';
   announce();
+  try {
+    const narrative = await get(`${path}/narrative`).catch(() => undefined);
+    if (mine !== narrativeRead || !stillHere()) return;
+    if (narrative === undefined) {
+      state.narrativeError =
+        'Could not refresh the sprint brief. Retry when the connection is available.';
+      return;
+    }
+    state.narrative = narrative;
+    state.narrativeError = '';
+    state.narrativeLoaded = true;
+    persist();
+  } finally {
+    if (mine === narrativeRead && stillHere()) {
+      state.narrativeLoading = false;
+      announce();
+    }
+  }
 };
 
 let syncInFlight = false;
+let projectListRead = 0;
 // Asked for again while one was out -- a teammate's change arriving mid-read.
 // Dropped, that change would sit unseen until the next one.
 let wanted = false;
@@ -80,6 +96,8 @@ export const syncProjectFromApi = async () => {
   }
   if (!state.token || !state.project?.id) return;
   syncInFlight = true;
+  state.backlogLoading = true;
+  state.backlogError = '';
   // A class rather than state plus a re-render: the bar is pure decoration and
   // must not cost a full repaint at the start and end of every sync.
   document.body.classList.add('syncing');
@@ -248,6 +266,14 @@ export const syncProjectFromApi = async () => {
     state.activities = activities || state.activities;
     state.memories = memories || state.memories;
     state.epics = (epics || state.epics).filter((epic) => !state.pendingDeletes.has(epic.id));
+    if (backlog !== undefined && backlog !== null) {
+      state.backlog = backlog.rows
+        .map(toIssue)
+        .filter((issue) => !state.pendingDeletes.has(issue.id));
+      state.backlogTotal = backlog.total;
+      state.backlogLoaded = true;
+      state.backlogError = '';
+    }
     if (triage !== undefined) state.triage = triage || [];
     if (oneOnOnes !== undefined) state.oneOnOnes = oneOnOnes || [];
     // When it was read, so the clock can count on from there without asking again.
@@ -266,12 +292,6 @@ export const syncProjectFromApi = async () => {
       }));
       if (holidays !== undefined) state.holidays = holidays || [];
       if (forecast !== undefined) state.forecast = forecast;
-      if (backlog !== undefined && backlog !== null) {
-        state.backlog = backlog.rows
-          .map(toIssue)
-          .filter((issue) => !state.pendingDeletes.has(issue.id));
-        state.backlogTotal = backlog.total;
-      }
       if (history !== undefined) state.history = history;
       if (finished !== undefined) state.recentlyFinished = (finished || []).map(toIssue);
       if (state.sprints.length) {
@@ -304,19 +324,25 @@ export const syncProjectFromApi = async () => {
         state.issues = [];
         state.summary = null;
         state.narrative = null;
+        state.narrativeLoaded = true;
         state.standup = null;
         state.hydrated = true;
       }
     }
+    if (backlog === undefined && failures.some((failure) => failure.path.startsWith('/backlog')))
+      state.backlogError = 'Could not refresh backlog stories. Retry to check the latest list.';
     state.syncError = failures.length
       ? 'Some workspace data could not be refreshed. Your last loaded work is still here.'
       : '';
+    state.backlogLoading = false;
     if (!failures.length) state.lastSyncedAt = Date.now();
     persist();
     announce();
   } catch {
     if (stillHere()) {
       state.syncError = 'Could not refresh this workspace. Check your connection and try again.';
+      state.backlogError = 'Could not refresh backlog stories. Retry to check the latest list.';
+      state.backlogLoading = false;
       announce();
     }
   } finally {
@@ -336,41 +362,68 @@ export const syncProjectFromApi = async () => {
  */
 let known = null;
 let knownToken = '';
-export const syncInbox = async () => {
-  if (!state.token || !state.user) return [];
+let inboxRead = null;
+export const syncInbox = () => {
+  if (!state.token || !state.user) return Promise.resolve([]);
   const token = state.token;
+  if (state.inboxOpen) {
+    state.inboxLoading = true;
+    state.inboxError = '';
+    announce();
+  }
+  if (inboxRead?.token === token) return inboxRead.promise;
   if (knownToken !== token) {
     known = null;
     knownToken = token;
   }
-  try {
-    const {
-      response,
-      body: inbox,
-      unreadable,
-    } = await requestJson('/auth/me/notifications', {
-      headers: { Authorization: `Bearer ${state.token}` },
-      timeoutMs: SYNC_TIMEOUT_MS,
-    });
-    if (!response.ok || unreadable) return [];
-    if (state.token !== token || !inbox?.items) return [];
-    const fresh = known ? inbox.items.filter((note) => !note.read && !known.has(note.id)) : [];
-    known = new Set(inbox.items.map((note) => note.id));
-    const changed =
-      inbox.unread !== state.inbox.unread || inbox.items[0]?.id !== state.inbox.items[0]?.id;
-    state.inbox = inbox;
-    if (changed) {
-      persist();
-      announce();
+  const promise = (async () => {
+    try {
+      const {
+        response,
+        body: inbox,
+        unreadable,
+      } = await requestJson('/auth/me/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+        timeoutMs: SYNC_TIMEOUT_MS,
+      });
+      if (state.token !== token) return [];
+      if (response.status === 401) {
+        clearSession('Your session has expired. Sign in to continue.');
+        announce();
+        return [];
+      }
+      if (!response.ok || unreadable || !Array.isArray(inbox?.items)) throw new Error();
+      const fresh = known ? inbox.items.filter((note) => !note.read && !known.has(note.id)) : [];
+      known = new Set(inbox.items.map((note) => note.id));
+      const changed =
+        inbox.unread !== state.inbox.unread || inbox.items[0]?.id !== state.inbox.items[0]?.id;
+      state.inbox = inbox;
+      state.inboxLoading = false;
+      state.inboxError = '';
+      if (changed) persist();
+      if (changed || state.inboxOpen) announce();
+      return fresh;
+    } catch {
+      if (state.token === token) {
+        state.inboxLoading = false;
+        state.inboxError = 'Could not load notifications. Check your connection and try again.';
+        if (state.inboxOpen) announce();
+      }
+      return [];
     }
-    return fresh;
-  } catch {
-    return [];
-  }
+  })().finally(() => {
+    if (inboxRead?.promise === promise) inboxRead = null;
+  });
+  inboxRead = { token, promise };
+  return promise;
 };
 export const syncProjectsFromApi = async () => {
   if (!state.token || !state.user) return;
   const token = state.token;
+  const mine = ++projectListRead;
+  state.projectsLoading = true;
+  state.projectsError = '';
+  announce();
   try {
     const {
       response,
@@ -386,10 +439,15 @@ export const syncProjectsFromApi = async () => {
       announce();
       return;
     }
-    if (!response.ok || unreadable) return;
-    if (state.token !== token || !Array.isArray(projects)) return;
+    if (state.token !== token || mine !== projectListRead) return;
+    if (!response.ok || unreadable || !Array.isArray(projects)) {
+      state.projectsError =
+        'Could not refresh your workspace list. Check your connection and retry.';
+      return;
+    }
     const previouslyListed = state.projects.some((project) => project.id === state.project?.id);
     state.projects = projects;
+    state.projectsLoaded = true;
     // An unconfirmed account is re-read each time: the address may have been
     // confirmed on another device, or SMTP may have been set up since, which
     // is when a confirmation first becomes something to ask for.
@@ -441,6 +499,13 @@ export const syncProjectsFromApi = async () => {
     persist();
     if (fresh) announce();
   } catch {
-    /* Local project list remains available when the API is offline. */
+    if (state.token === token && mine === projectListRead)
+      state.projectsError =
+        'Could not refresh your workspace list. Check your connection and retry.';
+  } finally {
+    if (state.token === token && mine === projectListRead) {
+      state.projectsLoading = false;
+      announce();
+    }
   }
 };

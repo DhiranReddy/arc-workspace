@@ -12,6 +12,11 @@ const workspace = async (request) => {
     })
   ).json();
   const base = `/projects/${project.id}`;
+  const profile = await request.patch(`${base}/members/${who.user.id}`, {
+    headers,
+    data: { skills: 'Payments' },
+  });
+  expect(profile.ok()).toBe(true);
   const today = new Date().toISOString().slice(0, 10);
   const end = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
   const sprint = await (

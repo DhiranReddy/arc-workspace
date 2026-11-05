@@ -6,6 +6,7 @@ import {
   ensureOrganization,
   organizationDashboard,
   organizationEventsOn,
+  organizationCalendar,
   organizationFeed,
   refreshOrganization,
 } from '../modules/organization.js';
@@ -129,6 +130,53 @@ test('failed reads have a cooldown, not an immediate repaint retry loop', async 
   await settle();
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(organizationFeed()).toContain('Try again');
+});
+
+test('organization feed and calendar distinguish initial loading from confirmed empty', () => {
+  state.organizationData = null;
+  state.organizationFeed = [];
+  state.organizationLoading = true;
+  expect(organizationFeed()).toContain('Loading organization updates');
+  expect(organizationCalendar()).toContain('Loading organization invitations');
+
+  state.organizationLoading = false;
+  state.organizationFeed = [
+    { organization_id: 'org1', name: 'Northstar', announcements: [], events: [] },
+  ];
+  expect(organizationFeed()).toContain('No organization updates yet');
+  expect(organizationCalendar()).toContain('No organization event invitations yet');
+});
+
+test('organization feed, calendar and dashboard identify stale data during refresh', () => {
+  state.organizationFeed = [
+    {
+      organization_id: 'org1',
+      name: 'Northstar',
+      announcements: [{ title: 'Launch', message: 'Ready', created_at: '2030-01-01' }],
+      events: [
+        {
+          id: 'event1',
+          title: 'Planning',
+          starts_at: '2030-01-01T10:00:00Z',
+          ends_at: '2030-01-01T11:00:00Z',
+          timezone: 'UTC',
+          invited_ids: ['u1'],
+          responses: {},
+        },
+      ],
+    },
+  ];
+  state.organizationLoading = true;
+  expect(organizationFeed()).toContain('showing the last loaded updates');
+  expect(organizationCalendar()).toContain('showing the last loaded calendar');
+  expect(organizationDashboard()).toContain('Showing the last loaded information');
+});
+
+test('organization feed and calendar render explicit read failures with retry', () => {
+  state.organizationLoading = false;
+  state.organizationError = 'Network unavailable';
+  expect(organizationFeed()).toContain('Network unavailable');
+  expect(organizationCalendar()).toContain('Try again');
 });
 
 test('an unconfirmed announcement retries with the same ID and preserves the typed message', async () => {

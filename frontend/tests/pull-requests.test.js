@@ -39,6 +39,13 @@ test('a story shows the pull requests that name it', async () => {
         state: 'merged',
         author: '',
       },
+      {
+        url: 'javascript:alert(document.domain)',
+        number: 6,
+        title: 'Unsafe destination',
+        state: 'open',
+        author: 'attacker',
+      },
     ],
   };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
@@ -69,7 +76,7 @@ test('a story shows the pull requests that name it', async () => {
   expect(marker.classList).toContain('open');
   // The first pull request by number, and how many more there are.
   expect(marker.textContent).toContain('PR #8');
-  expect(marker.textContent).toContain('+1');
+  expect(marker.textContent).toContain('+2');
 
   document.querySelector('[data-issue="i1"]').click();
   await settle();
@@ -79,5 +86,7 @@ test('a story shows the pull requests that name it', async () => {
     'https://github.com/acme/app/pull/7',
   ]);
   expect(links[1].textContent).toBe('#7 <b>Refunds</b>'); // a title is text
+  expect(document.querySelector('.pull-requests').textContent).toContain('#6 Unsafe destination');
+  expect(document.querySelector('.pull-requests a[href^="javascript:"]')).toBeNull();
   expect(document.querySelector('.pr-state.merged')).not.toBeNull();
 });

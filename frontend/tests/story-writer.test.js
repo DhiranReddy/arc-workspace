@@ -11,6 +11,7 @@ const settle = async () => {
 let draft;
 let epics;
 let sourceIssue;
+let failNextSplit = false;
 const issueCreates = [];
 const calls = (method, path) =>
   globalThis.fetch.mock.calls
@@ -32,6 +33,7 @@ beforeEach(async () => {
     generated_by: 'Qwen2.5-7B-Instruct-4bit (local)',
   };
   epics = [];
+  failNextSplit = false;
   sourceIssue = {
     id: 'big',
     project_id: 'p1',
@@ -55,6 +57,13 @@ beforeEach(async () => {
     else if (path === '/projects/p1/epics') body = epics;
     else if (path === '/projects/p1/issues' && init?.method === 'POST') {
       issueCreates.push(JSON.parse(init.body));
+    } else if (path === '/projects/p1/issues/big/split' && failNextSplit) {
+      failNextSplit = false;
+      return {
+        ok: false,
+        status: 503,
+        json: async () => ({ detail: 'Split service unavailable' }),
+      };
     } else if (path === '/projects/p1/issues/big/split') {
       body = {
         parts: [
@@ -237,6 +246,28 @@ test('a reviewed split is submitted as one versioned operation, never separate c
   expect(operation.operation_id).toMatch(/^[0-9a-f-]{36}$/);
   expect(calls('POST', '/projects/p1/issues')).toEqual([]);
   expect(calls('DELETE', '/projects/p1/issues/big')).toEqual([]);
+});
+
+test('a failed split proposal stays in the drawer and can be retried', async () => {
+  document.querySelector('[data-issue="big"]').click();
+  await settle();
+  failNextSplit = true;
+  document.querySelector('#split-issue').click();
+  await settle();
+
+  expect(document.querySelector('.split [role="alert"]').textContent).toContain(
+    'Split service unavailable',
+  );
+  expect(document.querySelector('#split-retry').textContent).toBe('Retry split proposal');
+  expect(document.querySelector('#issue-title').value).toBe('Payments');
+  expect(calls('POST', '/projects/p1/issues/big/split/apply')).toEqual([]);
+
+  document.querySelector('#split-retry').click();
+  await settle();
+
+  expect(document.querySelectorAll('[data-split-field="title"]')).toHaveLength(2);
+  expect(document.querySelector('.split [role="alert"]')).toBeNull();
+  expect(calls('POST', '/projects/p1/issues/big/split/apply')).toEqual([]);
 });
 
 test('a saved split restores edits and keep-original choice, then requires acknowledgment of source changes', async () => {

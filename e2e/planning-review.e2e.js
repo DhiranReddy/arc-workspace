@@ -12,6 +12,11 @@ const workspace = async (request) => {
   });
   const project = await created.json();
   const base = `/projects/${project.id}`;
+  const profile = await request.patch(`${base}/members/${who.user.id}`, {
+    headers,
+    data: { skills: 'Payments, receipts' },
+  });
+  expect(profile.ok()).toBe(true);
   const makeSprint = async (name, offset) => {
     const response = await request.post(`${base}/sprints`, {
       headers,
@@ -43,6 +48,76 @@ const preview = async (page, context) => {
   await page.locator('#make-plan').click();
   await expect(page.locator('.plan-row')).toHaveCount(2);
 };
+
+test('rules-only planning leaves unmatched work open until relevant skills are recorded', async ({
+  page,
+  request,
+}) => {
+  const context = await workspace(request);
+  const cleared = await request.patch(`${context.base}/members/${context.who.user.id}`, {
+    headers: context.headers,
+    data: { skills: '' },
+  });
+  expect(cleared.ok()).toBe(true);
+  await open(page, context.who, context.project, 'plan');
+  await page.locator('#planning-sprint').selectOption(context.next.id);
+  await page.locator('#planning-backlog').check();
+  await page.locator('#make-plan').click();
+  await expect(page.locator('.plan-unplanned')).toContainText(
+    'No recorded skills or completed work match',
+  );
+  await expect(page.locator('.plan-row')).toHaveCount(0);
+  await expect(page.locator('#apply-plan')).toHaveCount(0);
+  await page.locator('.sidebar [data-view="team"]').click();
+  const row = page.locator(`.team-row[data-member="${context.who.user.id}"]`);
+  await row.getByText('Hours, skills and GitHub', { exact: true }).click();
+  await row.locator('[data-field="skills"]').fill('Payments, receipts');
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' &&
+      response.url().includes(`/members/${context.who.user.id}`),
+  );
+  await row.locator('[data-save-member]').click();
+  expect((await saved).ok()).toBe(true);
+  await page.locator('.sidebar [data-view="plan"]').click();
+  await page.locator('#planning-sprint').selectOption(context.next.id);
+  await page.locator('#planning-backlog').check();
+  await page.locator('#make-plan').click();
+  await expect(page.locator('.plan-row')).toHaveCount(2);
+  await expect(page.locator('.plan-row').first()).toContainText('Matching recorded skill:');
+});
+
+test('stories without an owner match explain the gap and can be opened for review', async ({
+  page,
+  request,
+}) => {
+  const context = await workspace(request);
+  await page.route(new RegExp(`/sprints/${context.next.id}/plan(?:[?]|$)`), async (route) => {
+    const response = await route.fetch();
+    const proposal = await response.json();
+    proposal.generated_by = 'Synthetic model response';
+    proposal.unplanned = proposal.assignments.map((row) => ({
+      issue_id: row.issue_id,
+      title: row.title,
+      story_points: row.story_points,
+      expected_version: row.expected_version,
+      reason: 'No suitable owner was recommended. Record relevant skills or completed work.',
+    }));
+    proposal.assignments = [];
+    await route.fulfill({ response, json: proposal });
+  });
+  await open(page, context.who, context.project, 'plan');
+  await page.locator('#planning-sprint').selectOption(context.next.id);
+  await page.locator('#planning-backlog').check();
+  await page.locator('#make-plan').click();
+  await expect(page.locator('.plan-unplanned')).toContainText(
+    '2 stories need review before planning',
+  );
+  await expect(page.locator('.plan-unplanned')).toContainText('No suitable owner was recommended');
+  await expect(page.locator('#apply-plan')).toHaveCount(0);
+  await page.locator('.plan-unplanned [data-open-story]').first().click();
+  await expect(page.locator('#issue-drawer')).toBeVisible();
+});
 
 test('a delayed preview cannot replace the sprint selected afterwards', async ({
   page,

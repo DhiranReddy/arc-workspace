@@ -127,6 +127,72 @@ test('revoked project access clears its data and selects an accessible project',
   expect(state.plan).toBeNull();
 });
 
+test('failed project discovery retains the saved list and exposes a retryable error state', async () => {
+  state.projects = [{ id: 'p1', name: 'Atlas' }];
+  let finish;
+  fetch.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+
+  const pending = syncProjectsFromApi();
+  expect(state.projectsLoading).toBe(true);
+  expect(state.projectsError).toBe('');
+  finish(reply(null, 503));
+  await pending;
+
+  expect(state.projects).toEqual([{ id: 'p1', name: 'Atlas' }]);
+  expect(state.projectsLoading).toBe(false);
+  expect(state.projectsLoaded).toBe(false);
+  expect(state.projectsError).toContain('Could not refresh');
+});
+
+test('successful empty project discovery is distinct from loading or failed discovery', async () => {
+  state.projects = [{ id: 'old', name: 'Old workspace' }];
+  fetch.mockImplementationOnce(async () => reply([]));
+
+  await syncProjectsFromApi();
+
+  expect(state.projects).toEqual([]);
+  expect(state.projectsLoaded).toBe(true);
+  expect(state.projectsLoading).toBe(false);
+  expect(state.projectsError).toBe('');
+});
+
+test('a failed backlog page preserves its cache and records a list-specific error', async () => {
+  const cached = [{ id: 'old', title: 'Saved backlog story', points: 3 }];
+  state.backlog = cached;
+  state.backlogTotal = 1;
+  state.backlogLoaded = true;
+  fetch.mockImplementation(async (path) =>
+    String(path).includes('/backlog?') ? reply(null, 503) : reply(fixture(String(path))),
+  );
+
+  const pending = syncProjectFromApi();
+  expect(state.backlogLoading).toBe(true);
+  await pending;
+
+  expect(state.backlog).toBe(cached);
+  expect(state.backlogLoaded).toBe(true);
+  expect(state.backlogLoading).toBe(false);
+  expect(state.backlogError).toContain('Could not refresh backlog stories');
+  const { backlog } = await import('../modules/views.js');
+  const stalePage = backlog();
+  expect(stalePage).toContain('Retry backlog');
+  expect(stalePage).toContain('Showing the last loaded backlog');
+  expect(stalePage).toContain('Saved backlog story');
+
+  state.backlog = [];
+  state.backlogLoaded = false;
+  const unavailablePage = backlog();
+  expect(unavailablePage).toContain('Backlog stories are unavailable until the list loads');
+  expect(unavailablePage).not.toContain(
+    'Nothing waiting. Stories you add without a sprint collect here',
+  );
+});
+
 test('initial project discovery preserves an account-level company page', async () => {
   state.view = 'company';
   state.project = null;
