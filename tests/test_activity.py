@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
@@ -24,17 +24,40 @@ def test_project_activity_supports_bounded_pages_and_total_count():
     project, ada, _, _ = team(client)
     base = f"/projects/{project['id']}"
     for index in range(5):
-        assert client.post(
-            f'{base}/issues',
-            headers=ada,
-            json={'title': f'Activity story {index}'},
-        ).status_code == 201
+        assert (
+            client.post(
+                f"{base}/issues",
+                headers=ada,
+                json={"title": f"Activity story {index}"},
+            ).status_code
+            == 201
+        )
 
-    page = client.get(f'{base}/activity', headers=ada, params={'limit': 2, 'offset': 2})
+    page = client.get(f"{base}/activity", headers=ada, params={"limit": 2, "offset": 2})
 
     assert page.status_code == 200
-    assert int(page.headers['x-total-count']) >= 5
+    assert int(page.headers["x-total-count"]) >= 5
     assert len(page.json()) == 2
+
+
+def test_project_activity_pagination_reaches_rows_beyond_the_default_page():
+    client = TestClient(app)
+    project, ada, _, _ = team(client)
+    project_id = UUID(project["id"])
+    actor = {"id": project["owner_id"], "name": "Ada"}
+    before = store.get_project_activity_page(project_id, 0, 100)[1]
+    for index in range(35):
+        store.record(project_id, actor, f"Older activity {index}")
+
+    page = client.get(
+        f"/projects/{project_id}/activity",
+        headers=ada,
+        params={"limit": 5, "offset": 30},
+    )
+
+    assert page.status_code == 200
+    assert int(page.headers["x-total-count"]) == before + 35
+    assert len(page.json()) == 5
 
 
 def test_appearance_is_scoped_exported_and_rejects_a_forged_owner():

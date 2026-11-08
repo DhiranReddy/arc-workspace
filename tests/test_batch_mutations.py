@@ -1,7 +1,9 @@
 """Batch rollback and response-loss recovery, on memory and an isolated replica set.
 
-ARC_TEST_MONGO=1 runs the same tests against a temporary local mongod. It never
-uses .env or an existing server and only drops databases created by this fixture.
+ARC_TEST_MONGO=1 runs against a temporary local mongod. Alternatively,
+ARC_TEST_MONGO_URL explicitly opts into a configured disposable Atlas/replica-set
+cluster. Every test uses a unique ``arc_test_*`` database and drops only that
+database; the application's configured database is never a test target.
 """
 
 import os
@@ -19,19 +21,43 @@ from fastapi.testclient import TestClient
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
+from app.audit_context import context as audit_context
+from app.auth import create_access_token
 from app.config import settings
 from app.main import app
-from app.models import Timer
+from app.models import (
+    HolidayCreate,
+    LeaveRequest,
+    Organization,
+    Project,
+    ProjectCreate,
+    Recognition,
+    Sprint,
+    SprintCreate,
+    Timer,
+    WorkLog,
+)
 from app.store import MongoStore
 from app.store import store as memory_store
 from tests.test_plan_review import setup_plan
-from tests.test_sprint_lifecycle import make_issue
+from tests.test_sprint_lifecycle import PASSWORD, make_issue
 
 
 @pytest.fixture(scope="session")
 def temporary_mongo(tmp_path_factory):
+    external_url = os.environ.get("ARC_TEST_MONGO_URL", "").strip()
+    if external_url:
+        client = MongoClient(external_url, serverSelectionTimeoutMS=5_000)
+        try:
+            client.admin.command("ping")
+            if not client.admin.command("hello").get("isWritablePrimary"):
+                pytest.fail("ARC_TEST_MONGO_URL must point to a writable replica-set primary")
+            yield external_url
+        finally:
+            client.close()
+        return
     if os.environ.get("ARC_TEST_MONGO") != "1":
-        pytest.skip("Enable ARC_TEST_MONGO=1 to test real MongoDB transactions")
+        pytest.skip("Set ARC_TEST_MONGO=1 or ARC_TEST_MONGO_URL for real MongoDB transactions")
     executable = shutil.which("mongod")
     if not executable:
         pytest.fail("ARC_TEST_MONGO requires mongod on PATH")
@@ -91,19 +117,34 @@ def batch_store(request, monkeypatch):
     if request.param == "memory":
         yield memory_store
         return
-    url = request.getfixturevalue("temporary_mongo")
-    database_name = f"arc_test_batch_{uuid4().hex}"
-    monkeypatch.setattr(settings, "mongodb_url", url)
-    monkeypatch.setattr(settings, "mongodb_database", database_name)
-    database = MongoStore()
+    database = request.getfixturevalue("isolated_mongo_store")
+    # A fresh uniquely named database is shared by this test run; clear records
+    # between cases while retaining indexes. This avoids repeatedly building
+    # dozens of indexes on Atlas, which can trigger provider throttling.
+    for collection_name in database.database.list_collection_names():
+        database.database[collection_name].delete_many({})
     for name, module in list(sys.modules.items()):
         if name.startswith("app.") and getattr(module, "store", None) is memory_store:
             monkeypatch.setattr(module, "store", database)
+    yield database
+
+
+@pytest.fixture(scope="session")
+def isolated_mongo_store(temporary_mongo):
+    # Atlas limits database names to 38 bytes (9-byte prefix + 29 hex chars).
+    database_name = f"arc_test_{uuid4().hex[:29]}"
+    previous_url, previous_name = settings.mongodb_url, settings.mongodb_database
+    settings.mongodb_url = temporary_mongo
+    settings.mongodb_database = database_name
+    database = None
     try:
+        database = MongoStore()
         yield database
     finally:
-        database.client.drop_database(database_name)
-        database.client.close()
+        if database is not None:
+            database.client.drop_database(database_name)
+            database.client.close()
+        settings.mongodb_url, settings.mongodb_database = previous_url, previous_name
 
 
 def split_setup(client):
@@ -145,6 +186,194 @@ def split_setup(client):
     }
     path = f"{base}/issues/{source['id']}/split/apply"
     return headers, project, sprint, source, dependent, base, path, body
+
+
+def test_mongodb_records_and_serves_metadata_only_personal_activity(batch_store):
+    if not hasattr(batch_store, "audit_page"):
+        pytest.skip("MongoDB audit journal is exercised by the real-store variant")
+    actor = uuid4()
+    identity = {"id": str(actor), "email": f"{actor}@example.com", "name": "Ada"}
+    token = audit_context.set({"actor": str(actor), "request": "test-request"})
+    try:
+        batch_store.add_user(identity)
+        batch_store.add_user({**identity, "name": "Ada Lovelace"})
+        organization = Organization(
+            name="Audit workspace", owner_id=actor, member_ids=[actor], admin_ids=[actor]
+        )
+        batch_store.save_organization(organization)
+    finally:
+        audit_context.reset(token)
+
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {create_access_token(actor)}"}
+    response = client.get(
+        "/auth/me/activity",
+        headers=headers,
+        params={"limit": 1},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["durable"] is True
+    assert payload["items"]
+    assert payload["next_cursor"]
+    assert payload["items"][0]["at"].endswith("+00:00")
+    events = payload["items"]
+    while payload["next_cursor"]:
+        response = client.get(
+            "/auth/me/activity",
+            headers=headers,
+            params={"limit": 1, "cursor": payload["next_cursor"]},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        events.extend(payload["items"])
+    user_events = [event for event in events if event["collection"] == "users"]
+    assert len(user_events) == 2
+    created = next(event for event in user_events if event["operation"] == "created")
+    updated = next(event for event in user_events if event["operation"] == "updated")
+    assert created["collection"] == "users"
+    assert created["changed_fields"] == ["email", "name"]
+    assert updated["changed_fields"] == ["name"]
+    assert all(event["request_id"] == "test-request" for event in events)
+    assert "Ada" not in str(user_events)
+
+    response = client.get(f"/organizations/{organization.id}/activity", headers=headers)
+    assert response.status_code == 200
+    organization_events = response.json()["items"]
+    assert len(organization_events) == 1
+    assert organization_events[0]["collection"] == "organizations"
+    assert organization_events[0]["visibility"] == "organization"
+
+    batch_store.delete_user(actor)
+    assert batch_store.audit_page(actor=actor) == []
+    retained = batch_store.audit_page(organization=organization.id)
+    assert len(retained) == 1
+    assert retained[0]["actor_id"] is None
+
+
+def test_mongodb_signup_persists_and_audits_its_device_session(batch_store):
+    if not hasattr(batch_store, "audit_page"):
+        pytest.skip("MongoDB session persistence is exercised by the real-store variant")
+    email = f"{uuid4()}@example.com"
+
+    response = TestClient(app).post(
+        "/auth/signup",
+        json={"name": "Session test", "email": email, "password": PASSWORD},
+    )
+
+    assert response.status_code == 201
+    actor = UUID(response.json()["user"]["id"])
+    sessions = batch_store.get_user_sessions(actor)
+    assert len(sessions) == 1
+    assert sessions[0].sid
+    assert any(event["collection"] == "sessions" for event in batch_store.audit_page(actor=actor))
+
+
+def test_project_activity_page_uses_offset_and_reports_the_untruncated_total(batch_store):
+    if not hasattr(batch_store, "audit_page"):
+        pytest.skip("MongoDB activity paging is exercised by the real-store variant")
+    project_id = uuid4()
+    for index in range(35):
+        batch_store.record(project_id, None, f"Activity {index}")
+
+    page, total = batch_store.get_project_activity_page(project_id, offset=30, limit=5)
+
+    assert total == 35
+    assert len(page) == 5
+    assert len({item.id for item in page}) == 5
+
+
+def test_project_work_log_page_is_database_bounded_and_stably_ordered(batch_store):
+    project = batch_store.save_project(
+        Project(
+            **ProjectCreate(name="Work log pages", key="WLP").model_dump(),
+            owner_id=uuid4(),
+        )
+    )
+    sprint = batch_store.add_sprint(
+        Sprint(
+            **SprintCreate(
+                name="Sprint",
+                start_date="2026-09-07",
+                end_date="2026-09-18",
+                committed_story_points=10,
+            ).model_dump(),
+            project_id=project.id,
+        )
+    )
+    for index in range(35):
+        batch_store.add_work_log(
+            WorkLog(
+                sprint_id=sprint.id,
+                member_id=project.owner_id,
+                title=f"Log {index}",
+                hours_worked=1,
+                logged_at=datetime(2026, 9, 7, tzinfo=UTC) + timedelta(minutes=index),
+            )
+        )
+
+    page, total = batch_store.get_project_work_logs_page(project, offset=30, limit=5)
+
+    assert total == 35
+    assert len(page) == 5
+    assert [row.title for row in page] == ["Log 4", "Log 3", "Log 2", "Log 1", "Log 0"]
+
+
+def test_project_recognition_page_preserves_visibility_and_total(batch_store):
+    project_id, actor_id, other_id = uuid4(), uuid4(), uuid4()
+    for index in range(36):
+        batch_store.save_recognition(
+            Recognition(
+                project_id=project_id,
+                member_id=other_id,
+                author_id=other_id,
+                message=f"Recognition {index}",
+                shared=index % 2 == 0,
+                created_at=datetime(2026, 9, 7, tzinfo=UTC) + timedelta(minutes=index),
+            )
+        )
+    own = Recognition(
+        project_id=project_id,
+        member_id=actor_id,
+        author_id=other_id,
+        message="Private recognition",
+        created_at=datetime(2026, 9, 8, tzinfo=UTC),
+    )
+    batch_store.save_recognition(own)
+
+    page, total = batch_store.get_project_recognitions_page(
+        project_id, actor_id, offset=15, limit=5
+    )
+
+    assert total == 19
+    assert len(page) == 4
+    assert all(row.shared or actor_id in (row.member_id, row.author_id) for row in page)
+    assert own.id not in {row.id for row in page}
+
+
+def test_project_leave_request_page_filters_before_count_and_paging(batch_store):
+    project_id, visible_id, private_id = uuid4(), uuid4(), uuid4()
+    for index in range(36):
+        batch_store.save_leave_request(
+            LeaveRequest(
+                **HolidayCreate(
+                    member_id=visible_id if index % 2 == 0 else private_id,
+                    start_date="2026-09-07",
+                    end_date="2026-09-08",
+                ).model_dump(),
+                project_id=project_id,
+                created_at=datetime(2026, 9, 7, tzinfo=UTC) + timedelta(minutes=index),
+            )
+        )
+
+    page, total = batch_store.get_project_leave_requests_page(
+        project_id, {visible_id}, offset=10, limit=5
+    )
+
+    assert total == 18
+    assert len(page) == 5
+    assert all(row.member_id == visible_id for row in page)
 
 
 def test_split_preserves_metadata_history_timer_and_dependency_links(batch_store):

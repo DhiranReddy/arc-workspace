@@ -19,6 +19,7 @@ from app.models import (
     WorkLog,
     WorkStatus,
 )
+from app import store as store_module
 from app.store import MongoStore
 
 
@@ -27,6 +28,25 @@ def store(monkeypatch) -> MongoStore:
     monkeypatch.setattr("app.store.MongoClient", mongomock.MongoClient)
     monkeypatch.setattr("app.store.settings.mongodb_url", "mongodb://fake")
     return MongoStore()
+
+
+def test_database_configuration_cannot_silently_select_one_store(monkeypatch) -> None:
+    monkeypatch.setattr(store_module.settings, "database_url", "postgresql://db.example/arc")
+    monkeypatch.setattr(store_module.settings, "mongodb_url", "mongodb://mongo.example/arc")
+
+    with pytest.raises(RuntimeError, match="Configure exactly one durable database"):
+        store_module.build_store()
+
+
+def test_mongodb_is_the_selected_durable_store_when_configured(monkeypatch) -> None:
+    class SelectedMongoStore:
+        pass
+
+    monkeypatch.setattr(store_module.settings, "database_url", None)
+    monkeypatch.setattr(store_module.settings, "mongodb_url", "mongodb://mongo.example/arc")
+    monkeypatch.setattr(store_module, "MongoStore", SelectedMongoStore)
+
+    assert isinstance(store_module.build_store(), SelectedMongoStore)
 
 
 def a_project(store: MongoStore, owner, *members) -> Project:

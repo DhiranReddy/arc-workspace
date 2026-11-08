@@ -1,7 +1,7 @@
 """Images pasted into stories: kept, served as images, and nothing else accepted."""
 
 from concurrent.futures import ThreadPoolExecutor
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
@@ -66,6 +66,30 @@ def test_only_images_from_the_team_up_to_a_size() -> None:
     )
     missing = client.get("/attachments/00000000-0000-0000-0000-000000000000", headers=ada)
     assert missing.status_code == 404
+
+
+def test_a_member_of_another_project_cannot_retrieve_its_attachment() -> None:
+    client = TestClient(app)
+    project_a, member_a, *_ = team(client)
+    other = client.post(
+        "/auth/signup",
+        json={
+            "name": "Lin",
+            "email": f"lin-{uuid4()}@elsewhere.com",
+            "password": "correct horse battery staple",
+        },
+    ).json()
+    member_b = {"Authorization": f"Bearer {other['access_token']}"}
+    project_b = client.post(
+        "/projects", headers=member_b, json={"name": "B", "key": f"B{uuid4().hex[:5]}"}
+    ).json()
+    saved = client.post(f"/projects/{project_b['id']}/attachments", headers=member_b, content=PNG)
+
+    assert saved.status_code == 201
+    assert client.get(saved.json()["url"], headers=member_b).status_code == 200
+    denied = client.get(saved.json()["url"], headers=member_a)
+    assert denied.status_code == 404
+    assert denied.json()["detail"] == "Project not found"
 
 
 def test_project_attachment_storage_has_an_atomic_quota(monkeypatch) -> None:
@@ -191,9 +215,7 @@ def test_token_revocation_is_rechecked_after_the_upload_body_arrives(monkeypatch
         return original_atomic(callback)
 
     monkeypatch.setattr(store, "atomic", revoke_then_apply)
-    response = client.post(
-        f"/projects/{project['id']}/attachments", headers=ada, content=PNG
-    )
+    response = client.post(f"/projects/{project['id']}/attachments", headers=ada, content=PNG)
 
     assert response.status_code == 401
     assert store.get_project_attachments(UUID(project["id"])) == []

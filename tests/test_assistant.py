@@ -5,13 +5,14 @@ it: that it is given only what the asker may see, that nothing it invents
 becomes a button, and that without a model the facts still answer.
 """
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
 from app import assistant
+from app.dependencies import project_today
 from app.main import app
 from app.models import (
     Issue,
@@ -30,27 +31,35 @@ from tests.test_sprint_lifecycle import PASSWORD, make_issue, make_sprint
 
 def setup(client):
     project, ada, grace, grace_id = team(client)
-    today = date.today().isoformat()
-    start, end = date.today() - timedelta(days=7), date.today() + timedelta(days=7)
+    today = project_today(store.get_project(UUID(project["id"])))
+    start, end = today - timedelta(days=7), today + timedelta(days=7)
     sprint = make_sprint(client, ada, project, "Sprint 5", start.isoformat(), end.isoformat())
     refunds = make_issue(client, ada, project, sprint, "Refund webhooks", 5)
     shipped = make_issue(client, ada, project, sprint, "Shipped already", 3, status="done")
     base = f"/projects/{project['id']}"
     client.patch(f"{base}/issues/{refunds['id']}", headers=ada, json={"assignee_id": grace_id})
     entries = f"{base}/work-entries"
-    client.post(entries, headers=grace, json=[{"day": today, "text": "Shared: fixed retries"}])
+    client.post(
+        entries,
+        headers=grace,
+        json=[{"day": today.isoformat(), "text": "Shared: fixed retries"}],
+    )
     client.post(
         entries,
         headers=grace,
         json=[
-            {"day": today, "text": "Private: interviewing elsewhere", "shared": False},
+            {
+                "day": today.isoformat(),
+                "text": "Private: interviewing elsewhere",
+                "shared": False,
+            },
         ],
     )
     client.post(
         entries,
         headers=ada,
         json=[
-            {"day": today, "text": "My own private note", "shared": False},
+            {"day": today.isoformat(), "text": "My own private note", "shared": False},
         ],
     )
     return project, ada, grace, grace_id, refunds, shipped, base
@@ -87,8 +96,8 @@ def test_assistant_privacy_manifest_excludes_private_records_and_other_organizat
         member_id=grace_uuid,
         member_name="Grace",
         period="2026-Q4",
-        start=date.today(),
-        end=date.today(),
+        start=project_today(store.get_project(UUID(project["id"]))),
+        end=project_today(store.get_project(UUID(project["id"]))),
         entries_logged=0,
         days_logged=0,
         working_days=0,
@@ -153,7 +162,7 @@ def test_assistant_privacy_manifest_excludes_private_records_and_other_organizat
             WorkEntry(
                 project_id=other_project.id,
                 member_id=outsider_id,
-                day=date.today(),
+                day=project_today(other_project),
                 text="FOREIGN_ORG_JOURNAL_SENTINEL",
                 shared=True,
             )
@@ -190,9 +199,7 @@ def test_assistant_privacy_manifest_excludes_private_records_and_other_organizat
         "other_members_private_journal_present": int("My own private note" in teammate_prompt),
         "manager_review_draft_present": int("PRIVATE_MANAGER_REVIEW_SENTINEL" in teammate_prompt),
         "one_on_one_record_present": int(meeting_secret in teammate_prompt),
-        "other_organization_story_present": int(
-            "FOREIGN_ORG_STORY_SENTINEL" in teammate_prompt
-        ),
+        "other_organization_story_present": int("FOREIGN_ORG_STORY_SENTINEL" in teammate_prompt),
         "other_organization_journal_present": int(
             "FOREIGN_ORG_JOURNAL_SENTINEL" in teammate_prompt
         ),

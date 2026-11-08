@@ -340,6 +340,48 @@ def test_project_work_logs_are_listed_for_members_only() -> None:
     ).status_code == 404
 
 
+def test_project_work_logs_use_stable_database_pages() -> None:
+    client = TestClient(app)
+    owner, token = auth(client, 'Log Pager', 'log-pager@example.com')
+    headers = {'Authorization': f'Bearer {token}'}
+    project = client.post(
+        '/projects', headers=headers, json={'name': 'Log pages', 'key': 'LP'}
+    ).json()
+    sprint = client.post(
+        f"/projects/{project['id']}/sprints",
+        headers=headers,
+        json={
+            'name': 'Sprint 1',
+            'start_date': '2026-09-07',
+            'end_date': '2026-09-18',
+            'committed_story_points': 20,
+        },
+    ).json()
+    for index in range(3):
+        created = client.post(
+            f"/projects/{project['id']}/work-logs",
+            headers=headers,
+            json={
+                'sprint_id': sprint['id'],
+                'member_id': owner['id'],
+                'title': f'Log {index}',
+                'hours_worked': 1,
+                'logged_at': f'2026-09-0{index + 7}T12:00:00Z',
+            },
+        )
+        assert created.status_code == 201
+
+    page = client.get(
+        f"/projects/{project['id']}/work-logs",
+        headers=headers,
+        params={'limit': 2, 'offset': 1},
+    )
+
+    assert page.status_code == 200
+    assert page.headers['x-total-count'] == '3'
+    assert [row['title'] for row in page.json()] == ['Log 1', 'Log 0']
+
+
 def test_project_work_logs_exclude_other_projects() -> None:
     client = TestClient(app)
     owner, token = auth(client, 'Owner', 'two-projects@example.com')

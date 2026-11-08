@@ -3,7 +3,12 @@ from uuid import UUID
 
 from fastapi.testclient import TestClient
 
-from app.auth import LEGACY_ITERATIONS, MAX_SIGNED_TOKEN_LENGTH, decode_access_token
+from app.auth import (
+    LEGACY_ITERATIONS,
+    MAX_SIGNED_TOKEN_LENGTH,
+    create_verify_token,
+    decode_access_token,
+)
 from app.main import app
 from app.store import store
 
@@ -47,6 +52,32 @@ def test_signup_login_and_current_user() -> None:
         '/auth/login', json={'email': 'ada@example.com', 'password': 'wrongpass'}
     ).status_code == 401
     assert client.get('/auth/me', headers={'Authorization': 'Bearer invalid'}).status_code == 401
+
+
+def test_signup_email_confirmation_link_verifies_the_new_account() -> None:
+    client = TestClient(app)
+    signup = client.post(
+        '/auth/signup',
+        json={
+            'name': 'First Run',
+            'email': 'first-run-confirm@example.com',
+            'password': 'correct horse battery staple',
+        },
+    )
+    assert signup.status_code == 201
+    assert signup.json()['user']['email_verified'] is False
+
+    user = store.find_user_by_email('first-run-confirm@example.com')
+    token = create_verify_token(user)
+    verified = client.post('/auth/verify-email', json={'token': token})
+    assert verified.status_code == 200
+    assert verified.json()['email_verified'] is True
+    assert client.get(
+        '/auth/me', headers={'Authorization': f"Bearer {signup.json()['access_token']}"}
+    ).status_code == 200
+
+    invalid = client.post('/auth/verify-email', json={'token': 'not-a-verification-link'})
+    assert invalid.status_code == 400
 
 
 def test_oversized_and_malformed_bearer_tokens_fail_before_signature_work() -> None:

@@ -1,13 +1,13 @@
 """Reviewed plans must still match the work and availability being approved."""
 
 import json
-from datetime import date
 from unittest.mock import patch
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.dependencies import project_today
 from app.main import app
 from app.models import Memory, MemoryKind, WorkEntry
 from app.store import store
@@ -105,32 +105,49 @@ def test_planner_prompt_contains_only_project_scoped_shared_context():
     store.add_memories(
         [
             Memory(
-                project_id=UUID(project["id"]), member_id=member_id, author_id=member_id,
-                summary="Shared skill note: payment services", kind=MemoryKind.FACT,
+                project_id=UUID(project["id"]),
+                member_id=member_id,
+                author_id=member_id,
+                summary="Shared skill note: payment services",
+                kind=MemoryKind.FACT,
             ),
             Memory(
-                project_id=UUID(project["id"]), member_id=member_id, author_id=None,
-                summary="Private internal event marker", kind=MemoryKind.EVENT,
+                project_id=UUID(project["id"]),
+                member_id=member_id,
+                author_id=None,
+                summary="Private internal event marker",
+                kind=MemoryKind.EVENT,
             ),
             Memory(
-                project_id=UUID(other_project["id"]), member_id=member_id,
-                summary="Foreign project secret marker", kind=MemoryKind.FACT,
+                project_id=UUID(other_project["id"]),
+                member_id=member_id,
+                summary="Foreign project secret marker",
+                kind=MemoryKind.FACT,
             ),
         ]
     )
     store.add_work_entries(
         [
             WorkEntry(
-                project_id=UUID(project["id"]), member_id=member_id, day=date.today(),
-                text="Shared recent payment work marker", shared=True,
+                project_id=UUID(project["id"]),
+                member_id=member_id,
+                day=project_today(store.get_project(UUID(project["id"]))),
+                text="Shared recent payment work marker",
+                shared=True,
             ),
             WorkEntry(
-                project_id=UUID(project["id"]), member_id=member_id, day=date.today(),
-                text="Private journal secret marker", shared=False,
+                project_id=UUID(project["id"]),
+                member_id=member_id,
+                day=project_today(store.get_project(UUID(project["id"]))),
+                text="Private journal secret marker",
+                shared=False,
             ),
             WorkEntry(
-                project_id=UUID(other_project["id"]), member_id=member_id, day=date.today(),
-                text="Foreign project journal marker", shared=True,
+                project_id=UUID(other_project["id"]),
+                member_id=member_id,
+                day=project_today(store.get_project(UUID(other_project["id"]))),
+                text="Foreign project journal marker",
+                shared=True,
             ),
         ]
     )

@@ -19,6 +19,7 @@ from tests.test_timers import at
 
 batch_store = batch_tests.batch_store
 temporary_mongo = batch_tests.temporary_mongo
+isolated_mongo_store = batch_tests.isolated_mongo_store
 
 
 def timer_setup(client):

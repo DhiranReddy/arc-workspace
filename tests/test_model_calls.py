@@ -159,6 +159,70 @@ def test_hosted_calls_have_bounded_time_retries_and_output() -> None:
     assert client.messages.create.call_args.kwargs['max_tokens'] == 800
 
 
+def test_truncated_non_streaming_provider_answer_is_rejected_for_rules_fallback() -> None:
+    client = fake_client(blocks=[SimpleNamespace(type='text', text='{"partial":')])
+    client.messages.create.return_value.stop_reason = 'max_tokens'
+    with (
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch('anthropic.Anthropic', return_value=client),
+    ):
+        assert model._ask_anthropic('system', 'prompt', 40) is None
+
+
+def test_truncated_hosted_stream_is_marked_incomplete_after_final_chunk() -> None:
+    final = SimpleNamespace(stop_reason='max_tokens')
+
+    class Answer:
+        text_stream = iter(['{"partial":'])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def get_final_message(self):
+            return final
+
+        def close(self):
+            pass
+
+    messages = SimpleNamespace(stream=lambda **_kwargs: Answer())
+    client = SimpleNamespace(messages=messages, close=lambda: None)
+    with (
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
+        patch('anthropic.Anthropic', return_value=client),
+    ):
+        stream = model._stream_anthropic('system', 'prompt', 40)
+        assert next(stream) == '{"partial":'
+        with pytest.raises(RuntimeError, match='output limit'):
+            next(stream)
+
+
+@pytest.mark.parametrize(
+    ('responses', 'expected'),
+    [
+        ([SimpleNamespace(text='complete', finish_reason='stop')], 'complete'),
+        ([SimpleNamespace(text='partial', finish_reason='length')], None),
+    ],
+)
+def test_non_streamed_local_answers_reject_output_limit(responses, expected) -> None:
+    local = SimpleNamespace()
+    with (
+        patch.object(model.settings, 'local_model_max_tokens', 100),
+        patch('app.model._loaded', return_value=(local, local, 'chat')),
+    ):
+        result = model._generate_locally(
+            'system',
+            'prompt',
+            200,
+            MagicMock(),
+            lambda *_args, **_kwargs: iter(responses),
+            lambda **_kwargs: 'sampler',
+        )
+    assert result == expected
+
+
 def test_oversized_input_never_reaches_the_provider() -> None:
     with (
         patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
