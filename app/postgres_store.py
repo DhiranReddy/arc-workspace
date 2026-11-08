@@ -61,14 +61,18 @@ def predicate(query):
 class Rows:
     def __init__(self, collection, query):
         self.collection, self.query = collection, query
-        self.order, self.maximum = None, None
+        self.order, self.maximum, self.offset = None, None, 0
 
-    def sort(self, field, direction):
-        self.order = (field, direction)
+    def sort(self, field, direction=None):
+        self.order = [(field, direction)] if direction is not None else list(field)
         return self
 
     def limit(self, maximum):
         self.maximum = max(0, maximum)
+        return self
+
+    def skip(self, offset):
+        self.offset = max(0, offset)
         return self
 
     def __iter__(self):
@@ -76,11 +80,16 @@ class Rows:
         sql = "SELECT data FROM arc_records WHERE collection = %s AND " + where
         args = [self.collection.name, *args]
         if self.order:
-            sql += " ORDER BY data ->> %s " + ("DESC" if self.order[1] < 0 else "ASC")
-            args.append(self.order[0])
+            sql += " ORDER BY " + ", ".join(
+                "data ->> %s " + ("DESC" if direction < 0 else "ASC") for _, direction in self.order
+            )
+            args.extend(field for field, _ in self.order)
         if self.maximum is not None:
             sql += " LIMIT %s"
             args.append(self.maximum)
+        if self.offset:
+            sql += " OFFSET %s"
+            args.append(self.offset)
         with self.collection.store.connection() as connection:
             records = connection.execute(sql, args).fetchall()
         return iter(row[0] for row in records)
@@ -186,9 +195,21 @@ class PostgresStore(MongoStore):
                 connection.execute(
                     (Path(__file__).parent / "sql" / "007_leave_request_policy.sql").read_text()
                 )
+                connection.execute(
+                    (Path(__file__).parent / "sql" / "008_activity_pagination.sql").read_text()
+                )
+                connection.execute(
+                    (Path(__file__).parent / "sql" / "009_work_log_pagination.sql").read_text()
+                )
+                connection.execute(
+                    (Path(__file__).parent / "sql" / "010_recognition_pagination.sql").read_text()
+                )
+                connection.execute(
+                    (Path(__file__).parent / "sql" / "011_leave_request_pagination.sql").read_text()
+                )
             else:
                 if not connection.execute(
-                    "SELECT 1 FROM arc_schema_versions WHERE version = 7"
+                    "SELECT 1 FROM arc_schema_versions WHERE version = 11"
                 ).fetchone():
                     raise RuntimeError("Arc schema is missing; run owner migrations first")
             if not connection.execute(

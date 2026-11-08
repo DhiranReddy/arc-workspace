@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     database_auto_migrate: bool = True
     mongodb_url: str | None = None
     mongodb_database: str = "ai_auto_scrum"
+    mongodb_server_selection_timeout_ms: int = Field(default=5000, ge=1000, le=60000)
     auth_secret: str = Field(min_length=32)
     # Which model answers: "anthropic" (needs a key) or "local" (a Hugging Face
     # model through MLX, for trying the product out without one). Neither is
@@ -79,7 +80,8 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
     # "json" writes one JSON object a line, for a log collector to read.
     log_format: Literal["text", "json"] = "text"
-    # What is running, reported by /health and with every error: a git SHA or a tag.
+    # Deployment build identity (git SHA/tag), reported by /health and telemetry.
+    # Backend/API semantic version lives in app.version; desktop versions independently.
     app_version: str = "dev"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")

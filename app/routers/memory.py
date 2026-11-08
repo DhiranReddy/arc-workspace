@@ -8,6 +8,7 @@ from .. import ratelimit
 from ..dependencies import (
     current_user,
     is_manager_of,
+    oauth2_scheme,
     project_today,
     require_project_lead,
     require_project_member,
@@ -135,7 +136,10 @@ def forget(project_id: UUID, memory_id: UUID, user: dict[str, str] = Depends(cur
 
 @router.post("/projects/{project_id}/memory/ask", response_model=MemoryAnswer)
 def ask(
-    project_id: UUID, payload: MemoryQuestion, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    payload: MemoryQuestion,
+    user: dict[str, str] = Depends(current_user),
+    token: str = Depends(oauth2_scheme),
 ) -> MemoryAnswer:
     """Answer from what the team has recorded, citing the memories used.
 
@@ -143,6 +147,7 @@ def ask(
     matching memories in `sources` are the answer.
     """
     project = require_project_member(project_id, user)
+    model_policy = project.use_model
     _limit(user)
     result = answer(
         payload.question,
@@ -150,19 +155,39 @@ def ask(
         store.get_project_members(project),
         payload.history,
     )
-    _fresh_member(project_id, user)
+    fresh_project = require_project_member(project_id, current_user(token))
+    if fresh_project.use_model != model_policy:
+        raise HTTPException(409, "AI mode changed while answering. Ask again.")
+    # A generated answer may have spent seconds outside the store. Do not
+    # return text grounded in a record removed or replaced in that interval.
+    for source in result.sources:
+        fresh_source = store.get_memory(source.id)
+        if (
+            not fresh_source
+            or fresh_source.project_id != project_id
+            or fresh_source != source
+        ):
+            raise HTTPException(409, "Team memory changed while answering. Ask again.")
     return result
 
 
 @router.post("/projects/{project_id}/memories/extract", response_model=list[MemoryCreate])
 def extract_memories(
-    project_id: UUID, payload: MemoryNotes, user: dict[str, str] = Depends(current_user)
+    project_id: UUID,
+    payload: MemoryNotes,
+    user: dict[str, str] = Depends(current_user),
+    token: str = Depends(oauth2_scheme),
 ) -> list[MemoryCreate]:
     """Propose memories from pasted notes. A preview: save the ones you keep."""
     project = require_project_member(project_id, user)
+    model_policy = project.use_model
     _limit(user)
     result = extract(payload.text, store.get_project_members(project))
-    _fresh_member(project_id, user)
+    fresh_project = require_project_member(project_id, current_user(token))
+    if fresh_project.use_model != model_policy:
+        raise HTTPException(409, "AI mode changed while extracting. Try again.")
+    if any(item.member_id and item.member_id not in fresh_project.member_ids for item in result):
+        raise HTTPException(409, "Team membership changed while extracting. Try again.")
     return result
 
 

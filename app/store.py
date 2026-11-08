@@ -2,14 +2,15 @@ from contextvars import ContextVar
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from threading import RLock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from pymongo import MongoClient, ReturnDocument, timeout
+from pymongo import IndexModel, MongoClient, ReturnDocument, timeout
 from pymongo.errors import DuplicateKeyError, OperationFailure
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
+from .audit_context import context as audit_context
 from .auth import ACCESS_TOKEN_DAYS
 from .config import settings
 from .models import (
@@ -168,6 +169,20 @@ class MemoryStore:
             request for request in self.leave_requests.values() if request.project_id == project_id
         ]
 
+    def get_project_leave_requests_page(
+        self, project_id: UUID, visible_member_ids: set[UUID], offset: int, limit: int
+    ) -> tuple[list[LeaveRequest], int]:
+        rows = sorted(
+            (
+                request
+                for request in self.get_project_leave_requests(project_id)
+                if request.member_id in visible_member_ids
+            ),
+            key=lambda request: (request.created_at, request.id),
+            reverse=True,
+        )
+        return rows[offset : offset + limit], len(rows)
+
     def save_recognition(self, recognition: Recognition) -> Recognition:
         return self._put("recognitions", recognition)
 
@@ -176,6 +191,20 @@ class MemoryStore:
 
     def get_project_recognitions(self, project_id: UUID) -> list[Recognition]:
         return [item for item in self.recognitions.values() if item.project_id == project_id]
+
+    def get_project_recognitions_page(
+        self, project_id: UUID, actor_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Recognition], int]:
+        rows = sorted(
+            (
+                item
+                for item in self.get_project_recognitions(project_id)
+                if item.shared or actor_id in (item.member_id, item.author_id)
+            ),
+            key=lambda item: (item.created_at, item.id),
+            reverse=True,
+        )
+        return rows[offset : offset + limit], len(rows)
 
     def add_work_log(self, work_log: WorkLog) -> WorkLog:
         return self._put("work_logs", work_log)
@@ -284,6 +313,16 @@ class MemoryStore:
             sprint.id for sprint in self.sprints.values() if sprint.project_id == project.id
         }
         return [log for log in self.work_logs.values() if log.sprint_id in sprint_ids]
+
+    def get_project_work_logs_page(
+        self, project: Project, offset: int, limit: int
+    ) -> tuple[list[WorkLog], int]:
+        rows = sorted(
+            self.get_project_work_logs(project),
+            key=lambda log: (log.logged_at, log.id),
+            reverse=True,
+        )
+        return rows[offset : offset + limit], len(rows)
 
     def find_user_by_email(self, email: str) -> dict[str, str] | None:
         return deepcopy(
@@ -435,6 +474,16 @@ class MemoryStore:
     def get_project_activity(self, project_id: UUID, limit: int = 30) -> list[Activity]:
         found = [item for item in self.activities.values() if item.project_id == project_id]
         return sorted(found, key=lambda item: item.at, reverse=True)[:limit]
+
+    def get_project_activity_page(
+        self, project_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Activity], int]:
+        found = sorted(
+            (item for item in self.activities.values() if item.project_id == project_id),
+            key=lambda item: (item.at, item.id),
+            reverse=True,
+        )
+        return found[offset : offset + limit], len(found)
 
     def save_activity(self, activity: Activity) -> Activity:
         return self._put("activities", activity)
@@ -711,7 +760,7 @@ class MongoStore(MemoryStore):
         "attachments": ["project_id"],
         "triage": ["project_id"],
         "one_on_ones": ["project_id"],
-        "sessions": ["user_id"],
+        "sessions": ["user_id", "created_at"],
         "timers": ["project_id", "issue_id"],
         "timer_settlements": ["project_id", "actor_id"],
         "operations": ["project_id", "actor_id"],
@@ -723,23 +772,199 @@ class MongoStore(MemoryStore):
         "users": ["email", "id"],
     }
 
+    audited_collections = (
+        set(WORKSPACE_COLLECTIONS)
+        | {
+            "users",
+            "members",
+            "timers",
+            "projects",
+            "organizations",
+            "sprints",
+            "issues",
+            "epics",
+            "comments",
+            "attachments",
+            "holidays",
+            "work_logs",
+            "integrations",
+            "invitations",
+            "organization_announcements",
+            "organization_events",
+            "triage",
+            "work_entries",
+            "leave_requests",
+            "recognitions",
+            "goals",
+            "saved_reviews",
+            "one_on_ones",
+            "notifications",
+            "sessions",
+        }
+    ) - {
+        "sent",
+        "counters",
+        "operations",
+        "organization_operations",
+        "business_operations",
+        "company_operations",
+        "timer_settlements",
+        "activities",
+        "audit_events",
+    }
+    shared_audit_collections = {
+        "organizations",
+        "projects",
+        "sprints",
+        "issues",
+        "epics",
+        "comments",
+        "attachments",
+        "holidays",
+        "work_logs",
+        "integrations",
+        "invitations",
+        "organization_announcements",
+        "organization_events",
+        "triage",
+        "company_policies",
+        "company_delegations",
+        "company_employees",
+        "company_invitations",
+        "time_sheets",
+        "expense_claims",
+        "expense_receipts",
+        "business_decisions",
+        "organization_time_off",
+    }
+    audited_fields = {
+        "name",
+        "email",
+        "title",
+        "skills",
+        "avatar",
+        "password_hash",
+        "token_version",
+        "email_verified",
+        "totp_secret",
+        "email_notifications",
+        "digest",
+        "member_ids",
+        "lead_ids",
+        "manager_ids",
+        "admin_ids",
+        "owner_id",
+        "reporting_lines",
+        "access_policy",
+        "status",
+        "column",
+        "assignee_id",
+        "member_id",
+        "sprint_id",
+        "points",
+        "hours",
+        "version",
+        "feedback_version",
+        "published_at",
+        "starts_at",
+        "ends_at",
+        "start",
+        "end",
+        "day",
+        "closed_at",
+        "cancelled_at",
+        "responses",
+        "invited_ids",
+        "timezone",
+        "workday_start",
+        "quiet_start",
+        "quiet_end",
+        "reminders",
+        "theme",
+        "synced_at",
+        "window_end",
+        "read",
+        "sent_at",
+        "attempts",
+        "shared",
+        "capacity_hours_per_day",
+        "finance_ids",
+        "department",
+        "location",
+        "start_date",
+        "leave_allowance",
+        "completed_tasks",
+        "offboarding_tasks",
+        "cost_centre",
+        "receipt_exception",
+        "policy_snapshot",
+        "expense_enabled",
+        "expense_limits",
+        "cost_centres",
+        "leave_enabled",
+        "annual_leave_days",
+        "leave_accrual",
+        "receipt_quota_mb",
+        "retain_financial_on_deletion",
+        "delegate_id",
+        "kinds",
+        "entries",
+        "week",
+        "amount",
+        "currency",
+        "category",
+        "reviewer_id",
+        "review_comment",
+        "payment_reference",
+        "paid_at",
+        "receipt_id",
+        "revision",
+        "updated_at",
+        "end_date",
+        "half_day",
+    }
+
     def __init__(self) -> None:
         super().__init__()
-        self.client = MongoClient(settings.mongodb_url, serverSelectionTimeoutMS=500)
+        self.client = MongoClient(
+            settings.mongodb_url,
+            serverSelectionTimeoutMS=settings.mongodb_server_selection_timeout_ms,
+        )
         self.database = self.client[settings.mongodb_database]
         self.client.admin.command("ping")
         self._ensure_indexes()
 
     def _ensure_indexes(self) -> None:
         for collection_name, fields in self.indexes.items():
-            for field in fields:
-                self.database[collection_name].create_index(field)
+            self.database[collection_name].create_indexes(
+                [IndexModel([(field, 1)]) for field in fields]
+            )
         for collection_name, fields in self.unique_indexes.items():
-            for field in fields:
-                self.database[collection_name].create_index(field, unique=True)
+            self.database[collection_name].create_indexes(
+                [IndexModel([(field, 1)], unique=True) for field in fields]
+            )
         # One project key per owner, enforced by the database rather than only
         # by the check in the router, which two concurrent requests can both pass.
         self.database["projects"].create_index([("owner_id", 1), ("key", 1)], unique=True)
+        self.database["audit_log"].create_indexes(
+            [
+                IndexModel([("actor_id", 1), ("at", -1), ("id", -1)]),
+                IndexModel([("subject_id", 1), ("at", -1), ("id", -1)]),
+                IndexModel([("organization_id", 1), ("at", -1), ("id", -1)]),
+            ]
+        )
+        self.database["activities"].create_index([("project_id", 1), ("at", -1), ("id", -1)])
+        self.database["work_logs"].create_index([("sprint_id", 1), ("logged_at", -1), ("id", -1)])
+        self.database["recognitions"].create_indexes(
+            [
+                IndexModel([("project_id", 1), ("shared", 1), ("created_at", -1), ("id", -1)]),
+                IndexModel([("project_id", 1), ("member_id", 1), ("created_at", -1), ("id", -1)]),
+                IndexModel([("project_id", 1), ("author_id", 1), ("created_at", -1), ("id", -1)]),
+            ]
+        )
+        self.database["leave_requests"].create_index(
+            [("project_id", 1), ("member_id", 1), ("created_at", -1), ("id", -1)]
+        )
         self.database["triage"].create_index([("project_id", 1), ("source", 1), ("external_id", 1)])
         # Everything claimed is only asked about for a few days: a standup or a
         # reminder on its own date, a signed-out session until its token would
@@ -753,7 +978,23 @@ class MongoStore(MemoryStore):
 
     def _session_options(self):
         transaction = _mongo_transaction.get()
-        return {"session": transaction[1]} if transaction and transaction[0] is self else {}
+        return (
+            {"session": transaction[1]}
+            if transaction and transaction[0] is self and transaction[1] is not None
+            else {}
+        )
+
+    def _transactional_write(self, callback):
+        # Mongomock is used only for repository shape tests and does not model
+        # sessions. Real deployments and integration tests still require the
+        # replica-set transactions established by MongoStore.atomic().
+        if self.client.__class__.__module__.startswith("mongomock"):
+            token = _mongo_transaction.set((self, None))
+            try:
+                return callback()
+            finally:
+                _mongo_transaction.reset(token)
+        return self.atomic(callback)
 
     def atomic(self, callback):
         active = _mongo_transaction.get()
@@ -886,11 +1127,65 @@ class MongoStore(MemoryStore):
     def get_project_leave_requests(self, project_id: UUID) -> list[LeaveRequest]:
         return self._many("leave_requests", LeaveRequest, project_id=str(project_id))
 
+    def get_project_leave_requests_page(
+        self, project_id: UUID, visible_member_ids: set[UUID], offset: int, limit: int
+    ) -> tuple[list[LeaveRequest], int]:
+        query = {
+            "project_id": str(project_id),
+            "member_id": {"$in": [str(member_id) for member_id in visible_member_ids]},
+        }
+        collection = self.database["leave_requests"]
+        total = collection.count_documents(query, **self._session_options())
+        rows = (
+            collection.find(query, **self._session_options())
+            .sort([("created_at", -1), ("id", -1)])
+            .skip(offset)
+            .limit(limit)
+        )
+        return (
+            [
+                LeaveRequest.model_validate(
+                    {key: value for key, value in row.items() if key != "_id"}
+                )
+                for row in rows
+            ],
+            total,
+        )
+
     def get_recognition(self, recognition_id: UUID) -> Recognition | None:
         return self._one("recognitions", Recognition, id=str(recognition_id))
 
     def get_project_recognitions(self, project_id: UUID) -> list[Recognition]:
         return self._many("recognitions", Recognition, project_id=str(project_id))
+
+    def get_project_recognitions_page(
+        self, project_id: UUID, actor_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Recognition], int]:
+        query = {
+            "project_id": str(project_id),
+            "$or": [
+                {"shared": True},
+                {"member_id": str(actor_id)},
+                {"author_id": str(actor_id)},
+            ],
+        }
+        collection = self.database["recognitions"]
+        total = collection.count_documents(query, **self._session_options())
+        rows = (
+            collection.find(query, **self._session_options())
+            .sort([("created_at", -1), ("id", -1)])
+            .skip(offset)
+            .limit(limit)
+        )
+        return (
+            [
+                Recognition.model_validate(
+                    {key: value for key, value in row.items() if key != "_id"}
+                )
+                for row in rows
+            ],
+            total,
+        )
 
     def get_invitation(self, invitation_id: UUID) -> Invitation | None:
         return self._one("invitations", Invitation, id=str(invitation_id))
@@ -986,10 +1281,11 @@ class MongoStore(MemoryStore):
         return self._many("sessions", Session, user_id=str(user_id))
 
     def save_session(self, session: Session) -> Session:
+        transaction = _mongo_transaction.get()
+        if not transaction or transaction[0] is not self:
+            return self._transactional_write(lambda: self.save_session(session))
         cutoff = datetime.now(UTC) - timedelta(days=ACCESS_TOKEN_DAYS + 1)
-        self.database["sessions"].delete_many(
-            {"created_at": {"$lt": cutoff.isoformat()}}, **self._session_options()
-        )
+        self.delete_where("sessions", created_at={"$lt": cutoff.isoformat()})
         return self._put("sessions", session)
 
     def delete_one_on_one(self, meeting_id: UUID) -> None:
@@ -1024,6 +1320,20 @@ class MongoStore(MemoryStore):
             .limit(limit)
         )
         return [Activity.model_validate(document) for document in found]
+
+    def get_project_activity_page(
+        self, project_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Activity], int]:
+        collection = self.database["activities"]
+        query = {"project_id": str(project_id)}
+        total = collection.count_documents(query)
+        rows = (
+            collection.find(query, **self._session_options())
+            .sort([("at", -1), ("id", -1)])
+            .skip(offset)
+            .limit(limit)
+        )
+        return [Activity.model_validate(document) for document in rows], total
 
     def get_project_work_entries(self, project_id: UUID, start: date, end: date) -> list[WorkEntry]:
         return self._many(
@@ -1106,6 +1416,27 @@ class MongoStore(MemoryStore):
     def get_project_work_logs(self, project: Project) -> list[WorkLog]:
         return self._many("work_logs", WorkLog, sprint_id={"$in": self._sprint_ids(project)})
 
+    def get_project_work_logs_page(
+        self, project: Project, offset: int, limit: int
+    ) -> tuple[list[WorkLog], int]:
+        sprint_ids = self._sprint_ids(project)
+        query = {"sprint_id": {"$in": sprint_ids}}
+        collection = self.database["work_logs"]
+        total = collection.count_documents(query, **self._session_options())
+        rows = (
+            collection.find(query, **self._session_options())
+            .sort([("logged_at", -1), ("id", -1)])
+            .skip(offset)
+            .limit(limit)
+        )
+        return (
+            [
+                WorkLog.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in rows
+            ],
+            total,
+        )
+
     def get_project_holidays(self, project: Project) -> list[Holiday]:
         member_ids = [str(member_id) for member_id in project.member_ids]
         local = self._many(
@@ -1165,41 +1496,164 @@ class MongoStore(MemoryStore):
     # -- writing ---------------------------------------------------------
 
     def compare_and_save_issue(self, issue: Issue, version: int) -> Issue | None:
+        transaction = _mongo_transaction.get()
+        if not transaction or transaction[0] is not self:
+            return self._transactional_write(lambda: self.compare_and_save_issue(issue, version))
         issue.version = version + 1
         document = issue.model_dump(mode="json")
+        previous = self.database["issues"].find_one(
+            {"_id": str(issue.id), "version": version}, **self._session_options()
+        )
         result = self.database["issues"].replace_one(
             {"_id": str(issue.id), "version": version},
             {"_id": str(issue.id), **document},
             **self._session_options(),
         )
+        if result.matched_count:
+            self._record_change("issues", str(issue.id), previous, document)
         return issue if result.matched_count else None
 
     def _write(self, collection_name: str, record) -> None:
+        transaction = _mongo_transaction.get()
+        if not transaction or transaction[0] is not self:
+            return self._transactional_write(lambda: self._write(collection_name, record))
         document = record.model_dump(mode="json")
+        previous = self.database[collection_name].find_one(
+            {"_id": str(record.id)}, **self._session_options()
+        )
         self.database[collection_name].replace_one(
             {"_id": str(record.id)},
             {"_id": str(record.id), **document},
             upsert=True,
             **self._session_options(),
         )
+        self._record_change(collection_name, str(record.id), previous, document)
+
+    def _record_change(self, collection_name: str, target: str, previous, following) -> None:
+        if collection_name not in self.audited_collections:
+            return
+        previous_data = {key: value for key, value in (previous or {}).items() if key != "_id"}
+        current = following if following is not None else previous_data
+        if following is not None and previous is not None and previous_data == following:
+            return
+        if collection_name == "saved_reviews":
+            subject = None
+        elif collection_name in {"users", "members", "timers"}:
+            subject = target
+        else:
+            subject = current.get("user_id") or current.get("member_id")
+        project = current.get("project_id")
+        if collection_name == "projects":
+            project = target
+        if not project and current.get("sprint_id"):
+            sprint = self.database["sprints"].find_one(
+                {"id": current["sprint_id"]}, **self._session_options()
+            )
+            project = sprint.get("project_id") if sprint else None
+        organization = current.get("organization_id")
+        if collection_name == "organizations":
+            organization = target
+        if not organization and project:
+            project_record = self.database["projects"].find_one(
+                {"id": project}, **self._session_options()
+            )
+            organization = project_record.get("organization_id") if project_record else None
+        attribution = audit_context.get() or {}
+        operation = (
+            "created"
+            if previous is None and following is not None
+            else ("deleted" if following is None else "updated")
+        )
+        fields = sorted(
+            key
+            for key in set(previous_data) | set(following or {})
+            if key in self.audited_fields and previous_data.get(key) != (following or {}).get(key)
+        )
+        self.database["audit_log"].insert_one(
+            {
+                "id": str(uuid4()),
+                "at": datetime.now(UTC),
+                "actor_id": attribution.get("actor") or None,
+                "subject_id": subject,
+                "organization_id": organization,
+                "project_id": project,
+                "collection": collection_name,
+                "target_id": target,
+                "operation": operation,
+                "visibility": (
+                    "organization"
+                    if collection_name in self.shared_audit_collections
+                    else "personal"
+                ),
+                "changed_fields": fields,
+                "request_id": attribution.get("request"),
+            },
+            **self._session_options(),
+        )
+
+    def audit_page(self, *, actor=None, organization=None, collection=None, before=None, limit=40):
+        clauses = []
+        if organization is not None:
+            clauses.append({"organization_id": str(organization), "visibility": "organization"})
+        elif actor is not None:
+            clauses.append({"$or": [{"actor_id": str(actor)}, {"subject_id": str(actor)}]})
+        else:
+            raise ValueError("An audit scope is required")
+        if collection:
+            clauses.append({"collection": collection})
+        if before:
+            clauses.append(
+                {
+                    "$or": [
+                        {"at": {"$lt": before[0]}},
+                        {"at": before[0], "id": {"$lt": before[1]}},
+                    ]
+                }
+            )
+        query = {"$and": clauses} if len(clauses) > 1 else clauses[0]
+        rows = list(
+            self.database["audit_log"]
+            .find(query, **self._session_options())
+            .sort([("at", -1), ("id", -1)])
+            .limit(min(100, max(1, limit)) + 1)
+        )
+        events = [{key: value for key, value in row.items() if key != "_id"} for row in rows]
+        for event in events:
+            at = event.get("at")
+            if isinstance(at, datetime) and at.tzinfo is None:
+                event["at"] = at.replace(tzinfo=UTC)
+        return events
 
     def _put(self, collection_name: str, record):
         self._write(collection_name, record)
         return record  # Nothing is mirrored, so there is no local copy to update.
 
     def add_user(self, user: dict[str, str]) -> dict[str, str]:
+        transaction = _mongo_transaction.get()
+        if not transaction or transaction[0] is not self:
+            return self._transactional_write(lambda: self.add_user(user))
+        previous = self.database["users"].find_one({"_id": user["id"]}, **self._session_options())
         self.database["users"].replace_one(
             {"_id": user["id"]},
             {"_id": user["id"], **user},
             upsert=True,
             **self._session_options(),
         )
+        self._record_change("users", user["id"], previous, user)
         return user
 
     def _delete(self, collection_name: str, record_id: UUID) -> None:
+        transaction = _mongo_transaction.get()
+        if not transaction or transaction[0] is not self:
+            return self._transactional_write(lambda: self._delete(collection_name, record_id))
+        previous = self.database[collection_name].find_one(
+            {"_id": str(record_id)}, **self._session_options()
+        )
         self.database[collection_name].delete_one(
             {"_id": str(record_id)}, **self._session_options()
         )
+        if previous:
+            self._record_change(collection_name, str(record_id), previous, None)
 
     def delete_invitation(self, invitation_id: UUID) -> None:
         self._delete("invitations", invitation_id)
@@ -1214,13 +1668,58 @@ class MongoStore(MemoryStore):
         self._delete("sprints", sprint_id)
 
     def delete_where(self, collection_name: str, **fields) -> None:
+        transaction = _mongo_transaction.get()
+        if not transaction or transaction[0] is not self:
+            return self._transactional_write(lambda: self.delete_where(collection_name, **fields))
         query = {
             name: str(value) if isinstance(value, UUID) else value for name, value in fields.items()
         }
+        targets = list(self.database[collection_name].find(query, **self._session_options()))
         self.database[collection_name].delete_many(query, **self._session_options())
+        for previous in targets:
+            target = str(previous.get("id", previous.get("_id")))
+            self._record_change(collection_name, target, previous, None)
 
     def delete_user(self, user_id: UUID) -> None:
-        self.database["users"].delete_one({"id": str(user_id)}, **self._session_options())
+        transaction = _mongo_transaction.get()
+        if not transaction or transaction[0] is not self:
+            return self._transactional_write(lambda: self.delete_user(user_id))
+        actor = str(user_id)
+        self.database["audit_log"].delete_many(
+            {"visibility": "personal", "$or": [{"actor_id": actor}, {"subject_id": actor}]},
+            **self._session_options(),
+        )
+        self.database["audit_log"].update_many(
+            {"actor_id": actor}, {"$set": {"actor_id": None}}, **self._session_options()
+        )
+        self.database["audit_log"].update_many(
+            {"subject_id": actor}, {"$set": {"subject_id": None}}, **self._session_options()
+        )
+        self.database["audit_log"].update_many(
+            {"target_id": actor, "collection": {"$in": ["users", "members", "timers"]}},
+            {"$set": {"target_id": None}},
+            **self._session_options(),
+        )
+        user = self.database["users"].find_one({"id": actor}, **self._session_options())
+        self.database["users"].delete_one({"id": actor}, **self._session_options())
+        if user:
+            self.database["audit_log"].insert_one(
+                {
+                    "id": str(uuid4()),
+                    "at": datetime.now(UTC),
+                    "actor_id": None,
+                    "subject_id": None,
+                    "organization_id": None,
+                    "project_id": None,
+                    "collection": "users",
+                    "target_id": None,
+                    "operation": "deleted",
+                    "visibility": "personal",
+                    "changed_fields": [],
+                    "request_id": (audit_context.get() or {}).get("request"),
+                },
+                **self._session_options(),
+            )
 
     def delete_memory(self, memory_id: UUID) -> None:
         self._delete("memories", memory_id)
@@ -1247,18 +1746,30 @@ class MongoStore(MemoryStore):
         return unread, [Notification.model_validate(document) for document in newest]
 
     def mark_read(self, user_id: UUID, ids: list[UUID] | None) -> None:
+        transaction = _mongo_transaction.get()
+        if not transaction or transaction[0] is not self:
+            return self._transactional_write(lambda: self.mark_read(user_id, ids))
         query: dict = {"user_id": str(user_id), "read": False}
         if ids is not None:
             query["id"] = {"$in": [str(note_id) for note_id in ids]}
+        previous = list(self.database["notifications"].find(query, **self._session_options()))
         self.database["notifications"].update_many(query, {"$set": {"read": True}})
+        for document in previous:
+            following = {key: value for key, value in document.items() if key != "_id"}
+            following["read"] = True
+            self._record_change("notifications", str(document.get("id")), document, following)
 
 
 def build_store() -> MemoryStore:
     """Build the configured store.
 
-    A configured MONGODB_URL that cannot be reached is fatal on purpose: falling
-    back to memory would accept writes and lose them on the next restart.
+    A durable database that cannot be reached is fatal on purpose: falling back
+    to memory would accept writes and lose them on the next restart. Refuse
+    ambiguous configuration instead of silently choosing one database and
+    leaving the other application's records behind.
     """
+    if settings.database_url and settings.mongodb_url:
+        raise RuntimeError("Configure exactly one durable database: DATABASE_URL or MONGODB_URL")
     if settings.database_url:
         from .postgres_store import PostgresStore
 

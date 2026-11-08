@@ -1,4 +1,4 @@
-"""Scope-checked views of PostgreSQL's metadata-only change journal."""
+"""Scope-checked views of the configured durable store's metadata-only journal."""
 
 import base64
 import json
@@ -31,7 +31,7 @@ def decode_cursor(cursor):
 def activity_page(response, *, user, org=None, collection=None, cursor=None, limit=40):
     response.headers["Cache-Control"] = "no-store"
     before = decode_cursor(cursor)
-    if not getattr(store, "postgres", False):
+    if not hasattr(store, "audit_page"):
         return {"items": [], "next_cursor": None, "durable": False}
     rows = store.audit_page(
         actor=UUID(user["id"]) if org is None else None,

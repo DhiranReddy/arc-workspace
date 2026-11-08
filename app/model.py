@@ -246,8 +246,12 @@ def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str 
             messages=[{"role": "user", "content": prompt}],
             **options,
         )
-        if getattr(response, "stop_reason", None) == "refusal":
+        stop_reason = getattr(response, "stop_reason", None)
+        if stop_reason == "refusal":
             logger.warning("The model refused the request")
+            return None
+        if stop_reason == "max_tokens":
+            logger.warning("The model response reached its output limit")
             return None
         text = "".join(
             block.text
@@ -263,7 +267,7 @@ def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str 
 
 def _ask_local(system: str, prompt: str, max_tokens: int) -> str | None:
     try:
-        from mlx_lm import generate, load
+        from mlx_lm import load, stream_generate
         from mlx_lm.sample_utils import make_sampler
     except ImportError:
         logger.warning("MODEL_PROVIDER=local needs mlx-lm (pip install mlx-lm) on Apple silicon")
@@ -272,7 +276,9 @@ def _ask_local(system: str, prompt: str, max_tokens: int) -> str | None:
         if not _one_at_a_time.acquire(timeout=settings.model_timeout_seconds):
             return None
         try:
-            return _generate_locally(system, prompt, max_tokens, load, generate, make_sampler)
+            return _generate_locally(
+                system, prompt, max_tokens, load, stream_generate, make_sampler
+            )
         finally:
             _one_at_a_time.release()
     except Exception as error:
@@ -295,17 +301,32 @@ def _loaded(load, system: str, prompt: str) -> tuple:
     return model, tokenizer, chat
 
 
-def _generate_locally(system, prompt, max_tokens, load, generate, make_sampler) -> str | None:
+def _generate_locally(
+    system, prompt, max_tokens, load, stream_generate, make_sampler
+) -> str | None:
     model, tokenizer, chat = _loaded(load, system, prompt)
-    text = generate(
+    generation = stream_generate(
         model,
         tokenizer,
         prompt=chat,
         # A small model is slow and rambles; this is a ceiling, not a target.
         max_tokens=min(max_tokens, settings.local_model_max_tokens),
         sampler=make_sampler(temp=0.2),
-    ).strip()
-    return text or None
+    )
+    parts = []
+    try:
+        for response in generation:
+            if getattr(response, "finish_reason", None) in {"length", "max_tokens"}:
+                logger.warning("Local model response reached its output limit")
+                return None
+            text = getattr(response, "text", None)
+            if isinstance(text, str):
+                parts.append(text)
+        return "".join(parts).strip() or None
+    finally:
+        close = getattr(generation, "close", None)
+        if close:
+            close()
 
 
 def stream(
@@ -448,6 +469,12 @@ def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str
                 if control.stopped():
                     return
             yield from answer.text_stream
+            # The stream can produce plausible-looking partial prose or JSON
+            # before the provider reports that it hit max_tokens. Let the
+            # caller mark that answer incomplete instead of committing it.
+            final_message = answer.get_final_message()
+            if getattr(final_message, "stop_reason", None) == "max_tokens":
+                raise RuntimeError("Model stream reached its output limit")
     finally:
         client.close()
 
@@ -480,6 +507,8 @@ def _stream_local(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
             if control and control.stopped():
                 break
             yield response.text
+            if getattr(response, "finish_reason", None) in {"length", "max_tokens"}:
+                raise RuntimeError("Local model stream reached its output limit")
     finally:
         try:
             close = getattr(generation, "close", None)

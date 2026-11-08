@@ -62,9 +62,7 @@ def create_project(
         raise HTTPException(status_code=403, detail="Only an organization admin can add projects")
     if not organization:
         organization = store.save_organization(
-            Organization(
-                name=name, owner_id=user_id, member_ids=[user_id], admin_ids=[user_id]
-            )
+            Organization(name=name, owner_id=user_id, member_ids=[user_id], admin_ids=[user_id])
         )
     if not store.get_member(user_id):
         store.add_member(Member(id=user_id, name=user["name"], email=user["email"]))
@@ -118,6 +116,7 @@ def change_role(
     user: dict[str, str] = Depends(current_user),
 ) -> Project:
     """Make someone a lead, or a member again. The owner decides."""
+
     def apply():
         fresh = fresh_actor(user)
         project = _require_owner(project_id, fresh, "change roles")
@@ -144,6 +143,7 @@ def transfer_ownership(
     project_id: UUID, payload: OwnershipTransfer, user: dict[str, str] = Depends(current_user)
 ) -> Project:
     """Hand the project to another member. The old owner stays on as a lead."""
+
     def apply():
         fresh = fresh_actor(user)
         project = _require_owner(project_id, fresh, "hand the project over")
@@ -204,15 +204,15 @@ def ai_status(project_id: UUID, user: dict[str, str] = Depends(current_user)) ->
 def list_project_activity(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=30, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Activity]:
-    """The last 30 things that happened, newest first, for everyone on the project."""
+    """Page project activity, newest first; the default page contains 30 items."""
     require_project_member(project_id, user)
-    activities = store.get_project_activity(project_id)
-    response.headers["X-Total-Count"] = str(len(activities))
-    return activities[offset : offset + limit] if limit else activities[offset:]
+    activities, total = store.get_project_activity_page(project_id, offset, limit)
+    response.headers["X-Total-Count"] = str(total)
+    return activities
 
 
 @router.post("/projects/demo", response_model=Project, status_code=201)

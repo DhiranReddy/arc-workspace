@@ -439,13 +439,14 @@ def create_project_work_log(
 def list_project_work_logs(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[WorkLog]:
-    logs = store.get_project_work_logs(require_project_member(project_id, user))
-    response.headers["X-Total-Count"] = str(len(logs))
-    return logs[offset : offset + limit] if limit else logs[offset:]
+    project = require_project_member(project_id, user)
+    logs, total = store.get_project_work_logs_page(project, offset, limit)
+    response.headers["X-Total-Count"] = str(total)
+    return logs
 
 
 @router.get("/projects/{project_id}/sprints/{sprint_id}/summary", response_model=SprintSummary)

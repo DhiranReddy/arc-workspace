@@ -44,6 +44,7 @@ from .routers.triage import router as triage_router
 from .routers.workspace import router as workspace_router
 from .security_headers import ProductionHosts, RequestBodyLimits, SecurityHeaders
 from .store import MongoStore, store
+from .version import __version__
 
 start_logging()
 start_error_reports()
@@ -107,7 +108,7 @@ async def lifespan(_: FastAPI):
 # extension and would call it text/plain.
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
-app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
 app.include_router(business_router)
 app.include_router(company_router)
 

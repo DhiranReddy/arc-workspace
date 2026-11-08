@@ -279,7 +279,7 @@ def _verified_payload(token: str) -> dict[str, str] | None:
         data = json.loads(decoded.decode())
         if not isinstance(data, dict):
             return None
-        if int(data["exp"]) < int(datetime.now(UTC).timestamp()):
+        if int(data["exp"]) <= int(datetime.now(UTC).timestamp()):
             return None
         return data
     except (binascii.Error, KeyError, ValueError, TypeError, UnicodeDecodeError):

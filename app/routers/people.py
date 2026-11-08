@@ -5,8 +5,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from ..company import policy, review_leave, validate_leave
-from ..dependencies import current_user, require_project_lead, require_project_member
+from ..company import delegated, policy, review_leave, validate_leave
+from ..dependencies import current_user, is_manager_of, require_project_lead, require_project_member
 from ..models import (
     Holiday,
     HolidayCreate,
@@ -33,18 +33,38 @@ def fresh_member(project_id: UUID, user: dict[str, str]) -> tuple[dict[str, str]
 def requests(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ):
     project = require_project_member(project_id, user)
-    rows = [
-        request
-        for request in store.get_project_leave_requests(project_id)
-        if str(request.member_id) == user["id"] or review_leave(project, request, UUID(user["id"]))
-    ]
-    response.headers["X-Total-Count"] = str(len(rows))
-    return rows[offset : offset + limit] if limit else rows[offset:]
+    actor = UUID(user["id"])
+    visible_member_ids = {actor}
+    delegated_sources = set()
+    org = store.get_organization(project.organization_id) if project.organization_id else None
+    if org:
+        delegated_sources = {
+            member_id
+            for member_id in project.member_ids
+            if delegated(org, actor, member_id, "leave")
+        }
+    for member_id in project.member_ids:
+        if is_manager_of(project, {"id": str(actor)}, member_id):
+            visible_member_ids.add(member_id)
+        elif (
+            org
+            and member_id in org.member_ids
+            and any(
+                is_manager_of(project, {"id": str(source)}, member_id)
+                for source in delegated_sources
+            )
+        ):
+            visible_member_ids.add(member_id)
+    rows, total = store.get_project_leave_requests_page(
+        project_id, visible_member_ids, offset, limit
+    )
+    response.headers["X-Total-Count"] = str(total)
+    return rows
 
 
 @router.post("/projects/{project_id}/leave-requests", response_model=LeaveRequest, status_code=201)
@@ -150,23 +170,15 @@ def cancel_request(
 def recognitions(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ):
     require_project_member(project_id, user)
     actor = UUID(user["id"])
-    rows = sorted(
-        (
-            item
-            for item in store.get_project_recognitions(project_id)
-            if item.shared or actor in (item.member_id, item.author_id)
-        ),
-        key=lambda item: item.created_at,
-        reverse=True,
-    )
-    response.headers["X-Total-Count"] = str(len(rows))
-    return rows[offset : offset + limit] if limit else rows[offset:]
+    rows, total = store.get_project_recognitions_page(project_id, actor, offset, limit)
+    response.headers["X-Total-Count"] = str(total)
+    return rows
 
 
 @router.post("/projects/{project_id}/recognitions", response_model=Recognition, status_code=201)
