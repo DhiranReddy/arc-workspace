@@ -8,6 +8,23 @@
       name="description"
       content="AI sprint planning grounded in real skills, capacity and history—with 1-on-1s, manager communication, organization admin and time entry."
     />
+    <link rel="canonical" href="{{CANONICAL_URL}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Arc" />
+    <meta property="og:title" content="Arc — AI work intelligence for ambitious teams" />
+    <meta
+      property="og:description"
+      content="Plan work around real skills, capacity and delivery history. Keep people and operations connected."
+    />
+    <meta property="og:url" content="{{CANONICAL_URL}}" />
+    <meta property="og:image" content="{{PUBLIC_ORIGIN}}/static/icons/icon-512.png" />
+    <meta property="og:image:alt" content="Arc work intelligence" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Arc — AI work intelligence for ambitious teams" />
+    <meta
+      name="twitter:description"
+      content="Plan work around real skills, capacity and delivery history."
+    />
     <meta name="theme-color" content="#f4f3ed" />
     <link rel="icon" href="/static/icons/favicon-64.png" />
     <link rel="stylesheet" href="/static/landing.css" />
@@ -51,6 +68,9 @@
             <a class="button" href="/login?mode=signup">Build your first plan →</a
             ><a href="#ai">Watch the product ↓</a>
           </div>
+          <p class="illustration-note">
+            Product illustrations across this page use sample names, stories and metrics.
+          </p>
           <div class="proof">
             <span><b>Skills</b><small>Declared strengths</small></span
             ><span><b>History</b><small>Related delivery</small></span
@@ -60,7 +80,7 @@
         </div>
         <div class="demo-window reveal">
           <div class="window-bar">
-            <i></i><i></i><i></i><b>Arc · Sprint planner</b><em>LIVE DEMO</em>
+            <i></i><i></i><i></i><b>Arc · Sprint planner</b><em>ILLUSTRATIVE SAMPLE DATA</em>
           </div>
           <div class="demo-shell">
             <aside>
@@ -81,9 +101,9 @@
                   <div>
                     <i class="avatar coral">AR</i>
                     <p><b>Asha Rao</b><small>Payments · 4 related stories</small></p>
-                    <strong>92%</strong>
+                    <strong>Strong</strong>
                   </div>
-                  <footer><span>68% capacity</span><span>High confidence</span></footer>
+                  <footer><span>68% capacity</span><span>Recorded skill match</span></footer>
                 </article>
                 <article class="demo-story">
                   <small>ATL-191 · 3 pts</small>
@@ -91,9 +111,9 @@
                   <div>
                     <i class="avatar mint">MK</i>
                     <p><b>Mateo Kim</b><small>Analytics · frontend history</small></p>
-                    <strong>87%</strong>
+                    <strong>Good</strong>
                   </div>
-                  <footer><span>54% capacity</span><span>Medium confidence</span></footer>
+                  <footer><span>54% capacity</span><span>Related work match</span></footer>
                 </article>
                 <article class="demo-story">
                   <small>ATL-204 · 8 pts</small>
@@ -101,7 +121,7 @@
                   <div>
                     <i class="avatar blue">NS</i>
                     <p><b>Nia Shah</b><small>Event systems · strongest match</small></p>
-                    <strong>89%</strong>
+                    <strong>Strong</strong>
                   </div>
                   <footer><span>74% capacity</span><span>Leave included</span></footer>
                 </article>
@@ -111,13 +131,20 @@
                 <p>
                   <b>Why this match?</b
                   ><small id="demo-reason"
-                    >Asha has the strongest verified payments history and protected focus
+                    >Asha has the strongest recorded payments history and protected focus
                     time.</small
                   >
                 </p>
               </div>
               <div class="demo-footer">
                 <span>3 suggestions · nothing applied yet</span
+                ><button
+                  type="button"
+                  class="demo-rotation-toggle"
+                  aria-pressed="false"
+                  aria-label="Pause story rotation"
+                >
+                  Pause rotation</button
                 ><button type="button" data-demo-target="plan">Review plan</button>
               </div>
             </div>
@@ -169,7 +196,7 @@
             <em>✓</em>
             <div>
               <small>ON TRACK</small><b>The sprint goal remains achievable.</b>
-              <p>78% finish confidence after the proposed change.</p>
+              <p>A stronger recovery outlook after the proposed change.</p>
             </div>
           </article>
           <footer>
@@ -344,21 +371,33 @@
             to review.
           </p>
           <div class="film-steps" role="tablist" aria-label="Product walkthrough scenes">
-            <button class="active" data-film-step="0" role="tab" aria-selected="true">
+            <button
+              class="active"
+              data-film-step="0"
+              role="tab"
+              aria-selected="true"
+              aria-controls="film-panel"
+            >
               <b>01</b><span>Detect<small>Capacity changed</small></span>
             </button>
-            <button data-film-step="1" role="tab" aria-selected="false">
+            <button data-film-step="1" role="tab" aria-selected="false" aria-controls="film-panel">
               <b>02</b><span>Explain<small>Evidence stays visible</small></span>
             </button>
-            <button data-film-step="2" role="tab" aria-selected="false">
+            <button data-film-step="2" role="tab" aria-selected="false" aria-controls="film-panel">
               <b>03</b><span>Review<small>Human chooses</small></span>
             </button>
           </div>
           <button class="film-toggle" type="button" aria-pressed="false">Pause walkthrough</button>
         </div>
-        <div class="film-player" data-film-scene="0" aria-live="polite">
+        <div
+          id="film-panel"
+          class="film-player"
+          role="tabpanel"
+          data-film-scene="0"
+          aria-live="polite"
+        >
           <header>
-            <span><i></i><i></i><i></i></span><b>Arc · Sprint 08</b><em>GUIDED WALKTHROUGH</em>
+            <span><i></i><i></i><i></i></span><b>Arc · Sprint 08</b><em>SAMPLE DATA</em>
           </header>
           <div class="film-stage">
             <aside>
@@ -411,7 +450,7 @@
         <div class="section-intro center reveal">
           <p class="eyebrow">SEE IT MOVE</p>
           <h2>Small workflows. Serious leverage.</h2>
-          <p>Choose a live product walkthrough.</p>
+          <p>Explore an interactive example. All names, metrics and outcomes use sample data.</p>
         </div>
         <div class="showcase-groups" aria-label="Feature groups">
           <button class="active" type="button" data-showcase-group="plan">Plan</button>
@@ -532,7 +571,7 @@
             Time entry
           </button>
         </div>
-        <div class="showcase-screen reveal">
+        <div id="showcase-panel" class="showcase-screen reveal" role="tabpanel" aria-live="polite">
           <div class="showcase-copy">
             <span id="showcase-kicker">AI PLANNING</span>
             <h3 id="showcase-heading">A credible plan in minutes.</h3>
@@ -548,7 +587,7 @@
           <div class="walkthrough" data-mode="plan">
             <aside><i></i><i class="active"></i><i></i><i></i></aside>
             <div>
-              <header><span>Arc workspace</span><b>✦ AI active</b></header>
+              <header><span>Arc workspace · sample data</span><b>✦ AI active</b></header>
               <main>
                 <article class="primary">
                   <small>RECOMMENDATION</small>
@@ -558,7 +597,7 @@
                 </article>
                 <article class="secondary">
                   <small>BACKUP OWNER</small>
-                  <h4>Grace · 81% match</h4>
+                  <h4>Grace · good skill match</h4>
                   <p>Strong API experience · less payments history</p>
                 </article>
                 <div class="toast">✓ Capacity remains healthy</div>
@@ -788,11 +827,14 @@
           </p>
         </div>
         <div class="feature-groups">
-          <article class="feature-group">
-            <header>
-              <span>01</span>
-              <h3>Planning intelligence</h3>
-            </header>
+          <details class="feature-group" open>
+            <summary>
+              <header>
+                <span>01</span>
+                <h3>Planning intelligence</h3>
+              </header>
+              <small>10 capabilities</small>
+            </summary>
             <ul>
               <li>AI sprint planning</li>
               <li>Natural-language actions</li>
@@ -805,12 +847,15 @@
               <li>Dependency intelligence</li>
               <li>Acceptance-quality intelligence</li>
             </ul>
-          </article>
-          <article class="feature-group">
-            <header>
-              <span>02</span>
-              <h3>Delivery intelligence</h3>
-            </header>
+          </details>
+          <details class="feature-group" open>
+            <summary>
+              <header>
+                <span>02</span>
+                <h3>Delivery intelligence</h3>
+              </header>
+              <small>10 capabilities</small>
+            </summary>
             <ul>
               <li>Organizational decision memory</li>
               <li>Workload sustainability</li>
@@ -823,12 +868,15 @@
               <li>Dependencies and risk</li>
               <li>Burndown and forecast</li>
             </ul>
-          </article>
-          <article class="feature-group">
-            <header>
-              <span>03</span>
-              <h3>People &amp; operations</h3>
-            </header>
+          </details>
+          <details class="feature-group" open>
+            <summary>
+              <header>
+                <span>03</span>
+                <h3>People &amp; operations</h3>
+              </header>
+              <small>10 capabilities</small>
+            </summary>
             <ul>
               <li>Standups and journals</li>
               <li>1-on-1s and goals</li>
@@ -841,7 +889,7 @@
               <li>Events and calendars</li>
               <li>GitHub, Slack and Sentry</li>
             </ul>
-          </article>
+          </details>
         </div>
       </section>
       <section class="desktop-cta reveal">

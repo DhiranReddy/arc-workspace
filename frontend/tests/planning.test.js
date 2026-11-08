@@ -277,6 +277,8 @@ test('an unplanned story leads directly into an editable AI split review', async
 });
 
 test('what-if disruption changes the projection without applying the plan', async () => {
+  document.querySelector('[data-view="overview"]')?.click();
+  await settle();
   document.querySelector('[data-view="plan"]')?.click();
   await settle();
   const before = planRequests().length;
@@ -292,6 +294,8 @@ test('what-if disruption changes the projection without applying the plan', asyn
 });
 
 test('planner review history shows decision counts without claiming accuracy', async () => {
+  document.querySelector('[data-view="overview"]')?.click();
+  await settle();
   document.querySelector('[data-view="plan"]')?.click();
   await settle();
 
@@ -299,9 +303,9 @@ test('planner review history shows decision counts without claiming accuracy', a
   expect(scorecard.textContent).toContain('4accepted unchanged');
   expect(scorecard.textContent).toContain('2owner changes');
   expect(scorecard.textContent).toContain('not an AI accuracy score');
-  expect(scorecard.textContent).toContain('50% review stability');
-  expect(scorecard.textContent).toContain('needs stronger evidence');
-  expect(scorecard.textContent).toContain('100% review stability');
+  expect(scorecard.textContent).toContain('2 of 20 reviewed suggestions in this band');
+  expect(scorecard.textContent).toContain('1 of 20 reviewed suggestions in this band');
+  expect(scorecard.textContent).not.toContain('% review stability');
   expect(scorecard.textContent).toContain('not an AI accuracy score or employee score');
   expect(scorecard.textContent).toContain('4 of 5 reviewed suggestions completed');
   expect(scorecard.textContent).toContain('2 resized later');

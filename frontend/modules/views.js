@@ -1,5 +1,6 @@
 import {
   BACKLOG_PAGE,
+  PEOPLE_PAGE,
   activeSprint,
   allStories,
   historyFor,
@@ -68,7 +69,7 @@ const projectMark = (size = 20) =>
 
 const entryWorkspace = () =>
   window.__TAURI__
-    ? `<div class="entry-workspace"><span>${icon('layers', 16)}<span>${html(location.host)}</span></span><button type="button" class="entry-link" data-change-workspace>Change</button></div>`
+    ? `<div class="entry-workspace"><span>${icon('layers', 16)}<span>Arc desktop</span></span><button type="button" class="entry-link" data-change-account>Use another email</button></div>`
     : '';
 
 export const invitationTemplate = () =>
@@ -382,7 +383,7 @@ const bell = () => {
  */
 const syncBanner = () =>
   state.syncError
-    ? `<div class="workspace-alert" role="status"><span>${icon('sync', 18)}</span><div><b>Workspace refresh needs attention</b><p>${html(state.syncError)}</p>${state.lastSyncedAt ? `<small>Last refreshed at ${html(new Date(state.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</small>` : ''}</div><button type="button" class="button" id="sync-retry">Retry</button></div>`
+    ? `<div class="workspace-alert" role="alert" aria-live="assertive"><span>${icon('sync', 18)}</span><div><b>Workspace refresh needs attention</b><p>${html(state.syncError)}</p>${state.lastSyncedAt ? `<small>Last refreshed at ${html(new Date(state.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</small>` : ''}</div><button type="button" class="button" id="sync-retry">Retry</button></div>`
     : '';
 const reviewRecovery = () => {
   const records = state.reviewDrafts.filter(
@@ -1828,31 +1829,45 @@ const accessEditor = (member) => {
     ${project.organization_id ? `<label class="check"><input type="checkbox" data-org-admin="${html(member.id)}" ${state.access?.org_admin_ids?.includes(member.id) ? 'checked' : ''} ${member.id === project.owner_id ? 'disabled' : ''} />Organization admin · access and holiday policies</label>` : ''}</details>`;
 };
 
+const peopleFeedStatus = (key) => {
+  const feed = state.peopleFeeds[key];
+  if (feed.error)
+    return `<p class="muted-note" role="alert">${html(feed.error)}${feed.loaded ? ' Showing the last loaded page.' : ''} <button type="button" class="button small" data-people-page="${key}" data-page="${feed.page}">Retry</button></p>`;
+  return feed.loading || !feed.loaded
+    ? '<p class="muted-note" role="status">Loading records…</p>'
+    : '';
+};
+
+const peoplePager = (key) => {
+  const feed = state.peopleFeeds[key];
+  if (!feed.total && !feed.page) return '';
+  return `<div class="people-inbox-actions"><button type="button" class="button small" data-people-page="${key}" data-page="${feed.page - 1}"${!feed.page || feed.loading ? ' disabled' : ''}>Previous</button><span class="muted-note">Page ${feed.page + 1} · ${feed.total} records</span><button type="button" class="button small" data-people-page="${key}" data-page="${feed.page + 1}"${(feed.page + 1) * PEOPLE_PAGE >= feed.total || feed.loading ? ' disabled' : ''}>Next</button></div>`;
+};
+
 const peopleInbox = () => {
   if (state.project?.access_policy !== 2) return '';
   const requests = state.leaveRequests.filter((request) => request.status === 'pending');
   const settled = state.leaveRequests
     .filter((request) => request.status !== 'pending')
-    .slice(-5)
-    .reverse()
     .map(
       (request) =>
         `<p class="muted-note">${html(state.members.find((member) => member.id === request.member_id)?.name || 'Teammate')} · ${html(request.start_date)} · ${html(request.status)} ${request.status === 'approved' && request.member_id === state.user?.id ? `<button class="link-quiet" data-cancel-leave="${html(request.id)}">Cancel approved leave</button>` : ''}</p>`,
     )
     .join('');
   return `<section class="card people-inbox"><div class="card-head"><div><h2>People &amp; follow-through</h2><p>Private requests and recognition, with clear ownership.</p></div></div>
-    <div class="people-inbox-grid"><div><h3>Leave requests</h3>${requests.length ? requests.map((request) => `<div class="people-inbox-row"><div><b>${html(state.members.find((member) => member.id === request.member_id)?.name || 'Teammate')}</b><p>${html(request.start_date)}–${html(request.end_date)}${request.half_day ? ' · Half day' : ''}</p><small>${html(request.reason)}</small></div><div class="people-inbox-actions">${request.member_id === state.user?.id ? `<span class="tag">Awaiting manager</span><button class="button small" data-cancel-leave="${html(request.id)}">Cancel request</button>` : `<button class="button dark small" data-leave-decision="approve" data-request="${html(request.id)}">Approve</button><button class="button small" data-leave-decision="decline" data-request="${html(request.id)}">Decline</button>`}</div></div>`).join('') : '<p class="muted-note">No pending requests.</p>'}</div>
-    <div><h3>Recognition</h3>${
+    <div class="people-inbox-grid"><div><h3>Leave requests</h3>${peopleFeedStatus('leaveRequests')}${requests.length ? requests.map((request) => `<div class="people-inbox-row"><div><b>${html(state.members.find((member) => member.id === request.member_id)?.name || 'Teammate')}</b><p>${html(request.start_date)}–${html(request.end_date)}${request.half_day ? ' · Half day' : ''}</p><small>${html(request.reason)}</small></div><div class="people-inbox-actions">${request.member_id === state.user?.id ? `<span class="tag">Awaiting manager</span><button class="button small" data-cancel-leave="${html(request.id)}">Cancel request</button>` : `<button class="button dark small" data-leave-decision="approve" data-request="${html(request.id)}">Approve</button><button class="button small" data-leave-decision="decline" data-request="${html(request.id)}">Decline</button>`}</div></div>`).join('') : state.peopleFeeds.leaveRequests.loaded && !state.peopleFeeds.leaveRequests.error ? '<p class="muted-note">No pending requests on this page.</p>' : ''}${peoplePager('leaveRequests')}</div>
+    <div><h3>Recognition</h3>${peopleFeedStatus('recognitions')}${
       state.recognitions.length
         ? state.recognitions
-            .slice(0, 8)
             .map(
               (item) =>
                 `<div class="people-inbox-row"><div><b>${html(state.members.find((member) => member.id === item.member_id)?.name || 'Teammate')} · ${html(item.kind)}</b><p>${html(item.message)}</p><small>From ${html(state.members.find((member) => member.id === item.author_id)?.name || 'A team lead')} · ${item.shared ? 'Shared with the team' : 'Private to sender and recipient'}</small></div>${!item.shared && item.member_id === state.user?.id ? `<button class="button small" data-share-recognition="${html(item.id)}">Share with team</button>` : ''}</div>`,
             )
             .join('')
-        : '<p class="muted-note">Meaningful appreciation appears here. Recipients choose whether to share it.</p>'
-    }</div></div>${settled}${
+        : state.peopleFeeds.recognitions.loaded && !state.peopleFeeds.recognitions.error
+          ? '<p class="muted-note">Meaningful appreciation appears here. Recipients choose whether to share it.</p>'
+          : ''
+    }${peoplePager('recognitions')}</div></div>${settled}${
       isOrgAdmin() && state.access?.organization_owner_id === state.user?.id
         ? `<details class="team-edit" id="organization-transfer"><summary>Organization ownership</summary><label>Hand the organization to<select id="organization-transfer-to">${state.members
             .filter((member) => member.id !== state.user.id)
@@ -2195,8 +2210,10 @@ export const settings = () => {
   // last written summary says.
   const ai = state.ai;
   const writer = state.narrative?.generated_by;
-  const model = ai ? (ai.configured ? ai.model : '') : writer && writer !== 'rules' ? writer : '';
-  const usesModel = Boolean(model) && (ai ? ai.use_model : true);
+  const usesModel = ai
+    ? Boolean(ai.configured && ai.use_model)
+    : Boolean(writer && writer !== 'rules');
+  const modelConfigured = Boolean(ai?.configured);
   const cards = `<div class="stat-cards titled all">${[
     statCard({
       title: 'Workspace Security',
@@ -2206,16 +2223,14 @@ export const settings = () => {
       hero: true,
     }),
     statCard({
-      title: 'AI Model Engine',
-      value: state.aiError ? 'Unavailable' : usesModel ? html(model) : 'Rules',
-      chip: usesModel ? 'Connected' : '',
+      title: 'AI mode',
+      value: usesModel ? 'AI mode' : 'Rules mode',
+      chip: '',
       note: state.aiError
-        ? 'Could not verify model settings'
+        ? 'Mode could not be verified'
         : usesModel
-          ? 'Writes summaries and plans'
-          : model
-            ? 'Turned off for this project'
-            : 'No model configured',
+          ? 'AI features are enabled for this project'
+          : 'AI is off; workspace rules are active',
       small: true,
     }),
     statCard({
@@ -2319,35 +2334,25 @@ export const settings = () => {
       <form id="title-form" class="memory-ask-form"><input id="title-text" maxlength="60" value="${html(self.title)}" placeholder="Engineering Lead" aria-label="Your title" /><button class="button" type="submit" ${state.profileRequest ? 'disabled' : ''}>Save</button></form>
     </section>`
     : '';
-  const choice = (on, title, about, chosen) =>
-    `<button type="button" class="choice${chosen ? ' chosen' : ''}"${lead && !chosen ? ` data-use-model="${on}"` : ''}${lead ? '' : ' disabled'} aria-pressed="${chosen}"><i class="radio"></i><span><b>${title}</b><span>${about}</span></span></button>`;
+  const choice = (on, title, about, chosen) => {
+    const unavailable = on && !modelConfigured;
+    return `<button type="button" class="choice${chosen ? ' chosen' : ''}"${lead && !chosen && !unavailable ? ` data-use-model="${on}"` : ''}${lead && !unavailable ? '' : ' disabled'} aria-pressed="${chosen}"><i class="radio"></i><span><b>${title}</b><span>${about}</span></span></button>`;
+  };
   const side = `${profile}<section class="card">
-      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('smart_toy', 20)}</i><h2>AI model engine</h2></div>${usesModel ? '<span class="tag mint">Connected</span>' : '<span class="tag">Rules only</span>'}</div>
-      ${
-        model
-          ? choice(
-              true,
-              html(model),
-              'Writes the summaries, reviews, estimates and plans, from your data.',
-              usesModel,
-            )
-          : `<div class="choice"><i class="radio"></i><span><b>A language model</b><span>Set a model on the server to have summaries, reviews and plans written.</span></span></div>`
-      }
-      ${choice(false, 'Heuristics and rules only', 'Everything counted from the board and the journal, with no model calls.', !usesModel)}
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('smart_toy', 20)}</i><h2>AI mode</h2></div>${usesModel ? '<span class="tag mint">AI mode</span>' : '<span class="tag">Rules mode</span>'}</div>
+      ${choice(true, 'AI mode', 'AI-assisted summaries, reviews, estimates and plans.', usesModel)}
+      ${choice(false, 'Rules mode', 'Use workspace facts and deterministic rules.', !usesModel)}
       <div class="inset-row"><i class="tile plain">${icon('cached', 20)}</i><div><b>Narration &amp; review cache</b><small>An unchanged sprint or review is never written twice</small></div><span class="tag mint">On</span></div>
-      <div class="inset-row ai-health"><i class="tile plain">${icon('monitoring', 20)}</i><div><b>Model call health</b><small>${
-        ai?.health?.calls
-          ? `${ai.health.successes} answered · ${ai.health.fallbacks} fell back to rules · ${ai.health.average_latency_ms}ms average`
-          : 'No model calls recorded since this server started'
-      }</small><small>Aggregate operational counts only; prompts and responses are not stored here.</small></div><span class="tag">${html(ai?.health?.scope || 'since server start')}</span></div>
     </section>
     <section class="card" id="settings-security">
       <div class="card-head"><div class="card-title"><i class="tile soft">${icon('shield', 20)}</i><h2>Two-step sign-in</h2></div>${state.user?.two_factor ? '<span class="tag mint">Enforced</span>' : '<span class="tag">Off</span>'}</div>
       <p class="muted-note">${state.user?.two_factor ? 'Signing in asks for a code from your authenticator app. Recovery codes sign you in if the phone is lost.' : 'Turn it on and signing in also asks for a code from an app on your phone.'}</p>
       <div class="inset-row"><div><b>Email, digests and your data</b><small>Notifications, the summary email, export</small></div><button class="button small" type="button" id="open-account">Open</button></div>
     </section>
-    <section class="card">
-      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('devices', 20)}</i><h2>Active sessions</h2></div></div>
+    <section class="card" id="settings-sessions">
+      <div class="card-head"><div class="card-title"><i class="tile soft">${icon('devices', 20)}</i><h2>Active sessions</h2></div><button type="button" class="button small" id="sessions-retry"${state.sessionsLoading ? ' disabled' : ''}>${state.sessionsError ? 'Retry sessions' : 'Refresh sessions'}</button></div>
+      ${state.sessionsError ? `<p class="muted-note" role="alert">${html(state.sessionsError)}${state.sessions ? ' Showing the last loaded list; it may be out of date.' : ' Your signed-in devices could not be checked.'}</p>` : ''}
+      ${state.sessionsLoading ? '<p class="muted-note" role="status">Loading active sessions…</p>' : ''}
       ${
         state.sessions
           ? state.sessions
@@ -2356,8 +2361,11 @@ export const settings = () => {
                   `<div class="inset-row"><i class="tile plain">${icon(/iPhone|Android/.test(session.device) ? 'phone_iphone' : 'laptop_mac', 20)}</i><div><b>${html(session.device)}</b><small>Signed in ${html(new Date(session.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))}${session.current ? ' · Current session' : ''}</small></div>${session.current ? '<span class="tag mint">Now</span>' : `<button type="button" class="link-danger" data-end-session="${session.id}">Revoke</button>`}</div>`,
               )
               .join('')
-          : '<div class="skeleton line"></div>'
+          : state.sessionsError
+            ? ''
+            : '<div class="skeleton line" aria-hidden="true"></div>'
       }
+      ${state.sessions?.length === 0 && !state.sessionsError && !state.sessionsLoading ? '<p class="muted-note">No active device records were returned. You can still sign out everywhere from your account menu.</p>' : ''}
       <button class="button wide" type="button" id="end-other-sessions"${state.sessions?.some((session) => !session.current) ? '' : ' disabled'}>${icon('power_settings_new', 18)}Sign out all other devices</button>
     </section>
     <section class="card danger-card">
@@ -3510,6 +3518,7 @@ export const plan = () => {
       ].filter(Boolean)
     : [];
   const reviewedItems = plannerReviews.flatMap((review) => review.items || []);
+  const minimumConfidenceSample = 20;
   const confidenceBands = ['high', 'medium', 'low']
     .map((confidence) => {
       const items = reviewedItems.filter(
@@ -3528,10 +3537,10 @@ export const plan = () => {
     ? `<div class="confidence-calibration"><div><h3>Confidence calibration</h3><p>Does the planner's confidence match what leads keep after review?</p></div><div class="confidence-bands">${confidenceBands
         .map(
           (band) =>
-            `<p><span class="plan-confidence ${band.confidence}">${band.confidence}</span><b>${band.stability}% review stability</b><small>${band.unchanged} of ${band.count} kept unchanged · ${band.stability >= 75 ? 'evidence is holding' : 'needs stronger evidence'}</small></p>`,
+            `<p><span class="plan-confidence ${band.confidence}">${band.confidence}</span>${band.count >= minimumConfidenceSample ? `<b>${band.stability}% review stability</b><small>${band.unchanged} of ${band.count} kept unchanged · descriptive review history, not an accuracy estimate</small>` : `<b>Collecting evidence</b><small>${band.count} of ${minimumConfidenceSample} reviewed suggestions in this band · no calibration estimate yet</small>`}</p>`,
         )
         .join('')}</div></div>`
-    : `<div class="confidence-calibration"><div><h3>Confidence calibration</h3><p>New plan reviews will show whether high, medium and low confidence recommendations survive human review.</p></div></div>`;
+    : `<div class="confidence-calibration"><div><h3>Confidence calibration</h3><p>New plan reviews will build the evidence base. A band needs ${minimumConfidenceSample} reviewed suggestions before a stability percentage appears.</p></div></div>`;
   const planningScorecard = plannerReviews.length
     ? `<section class="card planning-scorecard">
         <div class="card-head"><div><h2>Planner review history</h2><p>How leads edited AI proposals before assigning them.</p></div><span class="tag">${plannerReviews.length} ${plannerReviews.length === 1 ? 'review' : 'reviews'}</span></div>
@@ -5146,7 +5155,8 @@ const knowledge = (tabs) => {
           : `<p class="muted-note">Nothing in those notes looked worth keeping.</p><div class="brief-actions"><button class="button" id="discard-proposals">Try other notes</button></div>`
         : `<textarea id="memory-notes-text" rows="5" maxlength="8000" aria-label="Notes to pull memory from" placeholder="Paste meeting minutes, Slack threads or retro notes…"></textarea>
           <button class="button dark wide" id="extract-memory"${state.memoryExtracting ? ' disabled' : ''}>${spark(14)}${state.memoryExtracting ? 'Reading…' : 'Propose memories'}</button>
-          <p class="notes-foot"><span>Markdown, meeting transcripts, Slack</span><b><i class="dot mint"></i>Kept to this project</b></p>`
+          <p class="notes-foot"><span>Markdown, meeting transcripts, Slack</span><b><i class="dot mint"></i>Kept to this project</b></p>
+          <p class="muted-note memory-sharing-note">Saved memory is visible to everyone in this project. Its category and “about” label are not privacy controls. When AI mode is on, relevant project memory can be sent to the configured AI provider. Keep private HR or personal notes out of team memory.</p>`
     }
   </section>`;
 

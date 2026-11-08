@@ -1,4 +1,5 @@
 import {
+  PEOPLE_PAGE,
   activeSprint,
   clearSession,
   colors,
@@ -121,6 +122,14 @@ export const syncProjectFromApi = async () => {
     return !moved;
   };
   const failures = [];
+  const peoplePages = Object.fromEntries(
+    Object.entries(state.peopleFeeds).map(([key, feed]) => [key, feed.page]),
+  );
+  if (state.project.access_policy === 2)
+    for (const feed of Object.values(state.peopleFeeds)) {
+      feed.loading = true;
+      feed.error = '';
+    }
   const request = async (path, paged = false) => {
     try {
       const {
@@ -223,15 +232,52 @@ export const syncProjectFromApi = async () => {
       get('/triage'),
       get('/one-on-ones'),
       state.project?.access_policy === 2 ? get('/access') : null,
-      state.project?.access_policy === 2 ? get('/leave-requests') : null,
-      state.project?.access_policy === 2 ? get('/recognitions') : null,
+      state.project?.access_policy === 2
+        ? page(
+            `/leave-requests?limit=${PEOPLE_PAGE}&offset=${peoplePages.leaveRequests * PEOPLE_PAGE}`,
+          )
+        : null,
+      state.project?.access_policy === 2
+        ? page(
+            `/recognitions?limit=${PEOPLE_PAGE}&offset=${peoplePages.recognitions * PEOPLE_PAGE}`,
+          )
+        : null,
       isLead() ? get('/completion-gaps') : null,
     ]);
     if (!stillHere()) return;
     if (lostAccess()) return;
     if (access !== undefined) state.access = access;
-    if (leaveRequests !== undefined) state.leaveRequests = leaveRequests || [];
-    if (recognitions !== undefined) state.recognitions = recognitions || [];
+    for (const [key, result] of Object.entries({ leaveRequests, recognitions })) {
+      const feed = state.peopleFeeds[key];
+      if (feed.page !== peoplePages[key]) continue;
+      feed.loading = false;
+      if (result === undefined) {
+        const endpoint = key === 'leaveRequests' ? '/leave-requests' : '/recognitions';
+        const denied = failures.some(
+          ({ path, status }) => path.startsWith(endpoint) && [403, 404].includes(status),
+        );
+        if (denied) {
+          state[key] = [];
+          feed.total = 0;
+          feed.loaded = false;
+        }
+        feed.error = denied
+          ? 'These records are no longer available to you. Refresh to check your access.'
+          : 'Could not refresh this page. Retry to check the latest records.';
+      } else {
+        state[key] = result?.rows || [];
+        feed.total = result?.total || 0;
+        feed.loaded = true;
+        feed.error = '';
+        const lastPage = Math.max(0, Math.ceil(feed.total / PEOPLE_PAGE) - 1);
+        if (feed.page > lastPage) {
+          feed.page = lastPage;
+          feed.loaded = false;
+          feed.loading = true;
+          wanted = true;
+        }
+      }
+    }
     if (completionGaps !== undefined) state.completionGaps = completionGaps || [];
     if (members) {
       state.members = members.map((member, index) => ({
@@ -340,6 +386,10 @@ export const syncProjectFromApi = async () => {
     announce();
   } catch {
     if (stillHere()) {
+      for (const feed of Object.values(state.peopleFeeds)) {
+        feed.loading = false;
+        feed.error = 'Could not refresh this page. Check your connection and retry.';
+      }
       state.syncError = 'Could not refresh this workspace. Check your connection and try again.';
       state.backlogError = 'Could not refresh backlog stories. Retry to check the latest list.';
       state.backlogLoading = false;

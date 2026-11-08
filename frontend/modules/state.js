@@ -7,6 +7,14 @@ import { cancelPastedImages } from './paste-upload.js';
 
 /** How many backlog stories the workspace reads at a time. */
 export const BACKLOG_PAGE = 100;
+export const PEOPLE_PAGE = 10;
+const emptyPeopleFeeds = () =>
+  Object.fromEntries(
+    ['leaveRequests', 'recognitions'].map((key) => [
+      key,
+      { page: 0, total: 0, loaded: false, loading: false, error: '' },
+    ]),
+  );
 
 /** The token in an emailed link, if this page is where that link landed. */
 const emailedToken = (path) =>
@@ -21,6 +29,7 @@ export const state = {
   access: null,
   leaveRequests: [],
   recognitions: [],
+  peopleFeeds: emptyPeopleFeeds(),
   // Organization data is session-only, never written to browser storage.
   organizations: null,
   organizationId: '',
@@ -224,6 +233,9 @@ export const state = {
   journalSaving: false,
   journalRecovery: null,
   sessionNotice: '',
+  sessions: undefined,
+  sessionsLoading: false,
+  sessionsError: '',
   // Entry email is session-only. Never use its domain as authorization.
   authEmail: '',
   review: null,
@@ -313,6 +325,7 @@ export const resetWorkspace = () => {
   state.askController?.abort();
   state.askController = null;
   state.workspaceEpoch += 1;
+  state.peopleFeeds = emptyPeopleFeeds();
   for (const key of [
     'members',
     'sprints',
@@ -483,6 +496,8 @@ export const clearSession = (notice = '') => {
   state.projectsLoading = false;
   state.projectsError = '';
   state.sessions = undefined;
+  state.sessionsLoading = false;
+  state.sessionsError = '';
   state.inbox = { unread: 0, items: [] };
   state.inboxOpen = false;
   state.inboxLoading = false;

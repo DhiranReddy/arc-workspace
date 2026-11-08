@@ -7,6 +7,15 @@ try {
 }
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const featureDisclosureQuery = matchMedia('(max-width: 700px)');
+const featureDisclosures = [...document.querySelectorAll('.feature-group')];
+const setFeatureDisclosureMode = () => {
+  featureDisclosures.forEach((group) => {
+    group.open = !featureDisclosureQuery.matches;
+  });
+};
+setFeatureDisclosureMode();
+featureDisclosureQuery.addEventListener('change', setFeatureDisclosureMode);
 const menuToggle = document.querySelector('.menu-toggle');
 const siteNav = document.querySelector('#site-nav');
 const closeMenu = (restoreFocus = false) => {
@@ -36,6 +45,12 @@ document.querySelectorAll('a[href^="#"]').forEach((link) =>
     const target = document.querySelector(link.hash);
     if (!target) return;
     event.preventDefault();
+    if (location.hash !== link.hash) history.pushState(null, '', link.hash);
+    if (!target.hasAttribute('tabindex')) {
+      target.setAttribute('tabindex', '-1');
+      target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+    }
+    target.focus({ preventScroll: true });
     target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
   }),
 );
@@ -53,19 +68,36 @@ const observer = new IntersectionObserver(
 document.querySelectorAll('.reveal').forEach((element) => observer.observe(element));
 
 const reasons = [
-  'Asha has the strongest verified payments history and protected focus time.',
+  'Asha has the strongest recorded payments history and protected focus time.',
   'Mateo combines analytics skill with related frontend delivery and available capacity.',
   'Nia has the strongest event-systems evidence; planned leave is already deducted.',
 ];
 const stories = [...document.querySelectorAll('.demo-story')];
 let active = 0;
-if (!reduced && stories.length)
-  setInterval(() => {
-    stories[active].classList.remove('active');
-    active = (active + 1) % stories.length;
-    stories[active].classList.add('active');
-    document.querySelector('#demo-reason').textContent = reasons[active];
-  }, 3000);
+const storyRotationToggle = document.querySelector('.demo-rotation-toggle');
+let storyRotationTimer = null;
+const setStoryRotation = (playing) => {
+  clearInterval(storyRotationTimer);
+  storyRotationTimer = null;
+  if (playing && stories.length > 1) {
+    storyRotationTimer = setInterval(() => {
+      stories[active].classList.remove('active');
+      active = (active + 1) % stories.length;
+      stories[active].classList.add('active');
+      document.querySelector('#demo-reason').textContent = reasons[active];
+    }, 3000);
+  }
+  storyRotationToggle?.setAttribute('aria-pressed', String(Boolean(storyRotationTimer)));
+  if (storyRotationToggle) {
+    storyRotationToggle.textContent = storyRotationTimer ? 'Pause rotation' : 'Play rotation';
+    storyRotationToggle.setAttribute(
+      'aria-label',
+      storyRotationTimer ? 'Pause rotation of stories' : 'Play rotation of stories',
+    );
+  }
+};
+setStoryRotation(!reduced);
+storyRotationToggle?.addEventListener('click', () => setStoryRotation(!storyRotationTimer));
 
 const film = document.querySelector('.film-player');
 const filmButtons = [...document.querySelectorAll('[data-film-step]')];
@@ -89,6 +121,27 @@ const filmScenes = [
 ];
 let filmStep = 0;
 let filmPaused = reduced;
+const enableTabKeys = (buttons) => {
+  buttons.forEach((button) => {
+    button.tabIndex = button.getAttribute('aria-selected') === 'true' ? 0 : -1;
+    button.addEventListener('keydown', (event) => {
+      const visible = buttons.filter((item) => !item.hidden);
+      const index = visible.indexOf(button);
+      let next = index;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
+        next = (index + 1) % visible.length;
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+        next = (index - 1 + visible.length) % visible.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = visible.length - 1;
+      else return;
+      event.preventDefault();
+      visible[next].focus();
+      visible[next].click();
+    });
+  });
+};
+enableTabKeys(filmButtons);
 if (filmToggle && reduced) {
   filmToggle.textContent = 'Play walkthrough';
   filmToggle.setAttribute('aria-pressed', 'true');
@@ -100,6 +153,7 @@ const showFilmStep = (step) => {
     const selected = index === filmStep;
     button.classList.toggle('active', selected);
     button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
   });
   document.querySelector('#film-kicker').textContent = filmScenes[filmStep][0];
   document.querySelector('#film-heading').textContent = filmScenes[filmStep][1];
@@ -118,7 +172,7 @@ filmToggle?.addEventListener('click', () => {
   filmToggle.textContent = filmPaused ? 'Play walkthrough' : 'Pause walkthrough';
   filmToggle.setAttribute('aria-pressed', String(filmPaused));
 });
-if (film && !reduced)
+if (film)
   setInterval(() => {
     if (!filmPaused) showFilmStep((filmStep + 1) % filmScenes.length);
   }, 4800);
@@ -134,7 +188,7 @@ const showcases = {
       'Assign checkout recovery to Asha',
       'Payments · 4 related stories · 68% load',
       'BACKUP OWNER',
-      'Grace · 81% match',
+      'Grace · good skill match',
       '✓ Capacity remains healthy',
     ],
   ],
@@ -452,12 +506,15 @@ const showcases = {
   ],
 };
 const showcaseButtons = [...document.querySelectorAll('[data-showcase]')];
+showcaseButtons.forEach((button) => button.setAttribute('aria-controls', 'showcase-panel'));
+enableTabKeys(showcaseButtons);
 showcaseButtons.forEach((button) =>
   button.addEventListener('click', () => {
     showcaseButtons.forEach((item) => {
       const selected = item === button;
       item.classList.toggle('active', selected);
       item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
     });
     const data = showcases[button.dataset.showcase];
     document.querySelector('#showcase-kicker').textContent = data[0];

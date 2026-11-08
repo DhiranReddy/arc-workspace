@@ -13,6 +13,7 @@ const sent = (method) =>
     .filter(([, init]) => init?.method === method)
     .map(([path, init]) => [String(path), init.body ? JSON.parse(init.body) : null]);
 
+let configuredModelEnabled = true;
 const mockApi = () =>
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
     const url = String(path);
@@ -21,7 +22,7 @@ const mockApi = () =>
       body = {
         model: 'claude-opus-5',
         configured: true,
-        use_model: true,
+        use_model: configuredModelEnabled,
         used: 4,
         limit: 30,
         window_seconds: 60,
@@ -51,13 +52,18 @@ const mockApi = () =>
           current: false,
         },
       ];
-    else if (url.endsWith('/projects/p1') && init?.method === 'PATCH')
-      body = { id: 'p1', name: 'Atlas', key: 'ATL', owner_id: 'u1', ...JSON.parse(init.body) };
-    else if (/summary|narrative|standup|history|sprints$/.test(url)) body = null;
+    else if (url.endsWith('/projects/p1') && init?.method === 'PATCH') {
+      const patch = JSON.parse(init.body);
+      configuredModelEnabled = patch.use_model;
+      body = { id: 'p1', name: 'Atlas', key: 'ATL', owner_id: 'u1', ...patch };
+    } else if (/summary|narrative|standup|history|sprints$/.test(url)) body = null;
     return { ok: true, status: init?.method === 'DELETE' ? 204 : 200, json: async () => body };
   });
 
-beforeEach(mockApi);
+beforeEach(() => {
+  configuredModelEnabled = true;
+  mockApi();
+});
 
 beforeAll(async () => {
   localStorage.clear();
@@ -73,20 +79,23 @@ beforeAll(async () => {
   await settle();
 });
 
-test('the budget and the model are what the server says', () => {
+test('settings show the AI mode without exposing the configured model name', () => {
   const cards = document.querySelector('.stat-cards').textContent.replace(/\s+/g, ' ');
-  expect(cards).toContain('claude-opus-5');
+  expect(cards).toContain('AI mode');
+  expect(cards).not.toContain('claude-opus-5');
   expect(cards).toContain('4 used');
-  const health = document.querySelector('.ai-health').textContent.replace(/\s+/g, ' ');
-  expect(health).toContain('4 answered');
-  expect(health).toContain('1 fell back to rules');
-  expect(health).toContain('prompts and responses are not stored');
+  const settings = document.querySelector('#workspace-content').textContent.replace(/\s+/g, ' ');
+  expect(settings).toContain('AI mode');
+  expect(settings).toContain('Rules mode');
+  expect(settings).not.toContain('claude-opus-5');
+  expect(settings).not.toContain('Model call health');
 });
 
 test('a lead turns the model off for the project', async () => {
   document.querySelector('[data-use-model="false"]').click();
   await settle();
   expect(sent('PATCH')).toEqual([['/projects/p1', { use_model: false }]]);
+  expect(document.querySelector('.stat-cards').textContent).toContain('Rules mode');
 });
 
 test('one device is signed out, then all the others', async () => {

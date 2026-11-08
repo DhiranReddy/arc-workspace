@@ -1,3 +1,6 @@
+import { apiRequest } from './modules/api.js';
+import { SYNC_TIMEOUT_MS } from './modules/request.js';
+
 const platform = /Mac/i.test(navigator.platform)
   ? 'mac'
   : /Win/i.test(navigator.platform)
@@ -11,26 +14,59 @@ if (platform) {
       : 'Arc for Windows is recommended for this computer.';
 }
 
-const markUnavailable = (name) => {
+const cards = ['macos', 'windows'];
+const status = document.querySelector('#download-availability');
+const message = document.querySelector('#download-availability-message');
+const retry = document.querySelector('#retry-download-availability');
+const disable = (name, label, note) => {
   const link = document.querySelector(`[data-download="${name}"]`);
-  const note = document.querySelector(`[data-download-note="${name}"]`);
+  const noteElement = document.querySelector(`[data-download-note="${name}"]`);
   if (!link) return;
   link.setAttribute('aria-disabled', 'true');
-  link.textContent = 'Coming soon';
-  link.addEventListener('click', (event) => event.preventDefault());
-  if (note) note.textContent = 'Signed installer has not been published yet';
+  link.textContent = label;
+  link.onclick = (event) => event.preventDefault();
+  if (noteElement) noteElement.textContent = note;
 };
 
-fetch('/downloads/availability', { headers: { Accept: 'application/json' } })
-  .then((response) => {
-    if (!response.ok) throw new Error('availability unavailable');
-    return response.json();
-  })
-  .then((availability) => {
-    if (!availability.macos) markUnavailable('macos');
-    if (!availability.windows) markUnavailable('windows');
-  })
-  .catch(() => {
-    // Keep server-rendered download links usable if this optional enhancement
-    // cannot load; the redirect endpoints still fail closed when unconfigured.
-  });
+const checkAvailability = async () => {
+  if (retry) {
+    retry.disabled = true;
+    retry.textContent = 'Checking…';
+  }
+  if (status) status.hidden = false;
+  if (message) message.textContent = 'Checking published installers…';
+  try {
+    const availability = await apiRequest('/downloads/availability', {
+      timeoutMs: SYNC_TIMEOUT_MS,
+      headers: { Accept: 'application/json' },
+    });
+    for (const name of cards) {
+      const available = Boolean(availability[name]);
+      const link = document.querySelector(`[data-download="${name}"]`);
+      if (!link) continue;
+      if (available) {
+        link.removeAttribute('aria-disabled');
+        link.onclick = null;
+        link.textContent =
+          name === 'macos' ? 'Download for macOS (.dmg)' : 'Download for Windows (.exe)';
+      } else {
+        disable(name, 'Coming soon', 'Signed installer has not been published yet');
+      }
+    }
+    if (status) status.hidden = true;
+    if (retry) retry.hidden = true;
+  } catch {
+    if (message)
+      message.textContent =
+        'Installer availability could not be checked. The download links will report if a file is not published.';
+    if (retry) retry.hidden = false;
+  } finally {
+    if (retry) {
+      retry.disabled = false;
+      retry.textContent = 'Retry';
+    }
+  }
+};
+
+retry?.addEventListener('click', checkAvailability);
+checkAvailability();

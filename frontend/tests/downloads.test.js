@@ -3,9 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 const render = () => {
   document.body.innerHTML = `
     <span id="platform-note"></span>
-    <a href="/downloads/macos" data-download="macos">Download for macOS</a>
+    <a href="/downloads/macos" data-download="macos">Download for macOS (.dmg)</a>
     <p data-download-note="macos"></p>
-    <a href="/downloads/windows" data-download="windows">Download for Windows</a>
+    <a href="/downloads/windows" data-download="windows">Download for Windows (.exe)</a>
     <p data-download-note="windows"></p>`;
 };
 
@@ -37,7 +37,7 @@ test('download availability uses the shared bounded API request', async () => {
   expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   expect(document.querySelector('[data-download="macos"]').textContent).toBe('Coming soon');
   expect(document.querySelector('[data-download="windows"]').textContent).toBe(
-    'Download for Windows',
+    'Download for Windows (.exe)',
   );
 });
 

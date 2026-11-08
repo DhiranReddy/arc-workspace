@@ -78,6 +78,18 @@ test('an initial read displays a loading state, not an empty state', () => {
   expect(view).not.toContain('Nothing yet. Mentions, replies');
 });
 
+test('workspace refresh failures are announced as urgent and preserve the last-refresh clue', () => {
+  state.syncError = 'Could not refresh this workspace. Check your connection and try again.';
+  state.lastSyncedAt = Date.parse('2026-11-08T10:30:00Z');
+
+  const view = appTemplate();
+  expect(view).toContain('role="alert" aria-live="assertive"');
+  expect(view).toContain('Workspace refresh needs attention');
+  expect(view).toContain('Could not refresh this workspace');
+  expect(view).toContain('Last refreshed at');
+  expect(view).toContain('id="sync-retry"');
+});
+
 test('opening the panel joins an existing background read without flashing empty', async () => {
   let finish;
   const fetchMock = vi

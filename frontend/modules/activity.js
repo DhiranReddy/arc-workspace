@@ -96,7 +96,7 @@ export const activityPanel = (personal = false) => {
       ];
   return `<section class="card activity-card"><div class="card-head"><div><h2>${personal ? 'Your activity' : 'Organization activity'}</h2><p>${personal ? 'Your changes and account activity, across devices.' : 'Shared workspace changes. Private journals, reviews and focus activity are excluded.'}</p></div></div>${
     !history?.durable
-      ? '<p class="muted-note">Database change history requires the PostgreSQL server. Earlier selected actions remain in operational history.</p>'
+      ? '<p class="muted-note">Database change history is unavailable in this storage mode. Earlier selected actions remain in operational history.</p>'
       : `<details class="activity-history" id="database-activity"><summary>Explore change history</summary><label class="activity-filter">Activity type<select id="activity-filter"><option value="">All activity</option>${options.map((key) => `<option value="${key}"${state.activityFilter === key ? ' selected' : ''}>${labels[key]}</option>`).join('')}</select></label><div class="activity-list">${
           refreshing
             ? state.workspaceError

@@ -2647,7 +2647,7 @@ const bind = () => {
     document.querySelector('#auth-email').value = email;
     document.querySelector('#auth-email').focus();
   });
-  document.querySelector('[data-change-workspace]')?.addEventListener('click', () => {
+  document.querySelector('[data-change-account]')?.addEventListener('click', () => {
     if (!window.__TAURI__) return;
     const localOrigin = /Windows/i.test(navigator.userAgent)
       ? 'http://tauri.localhost/'
@@ -3793,6 +3793,21 @@ const bind = () => {
   document.querySelectorAll('[data-appreciate]').forEach((button) => {
     button.onclick = () => modal('appreciation', { member: button.dataset.appreciate });
   });
+  document.querySelectorAll('[data-people-page]').forEach((button) => {
+    button.onclick = () => {
+      const key = button.dataset.peoplePage;
+      const feed = state.peopleFeeds[key];
+      const page = Number(button.dataset.page);
+      if (!feed || feed.loading || !Number.isInteger(page) || page < 0) return;
+      feed.page = page;
+      feed.loaded = false;
+      feed.loading = true;
+      feed.error = '';
+      state[key] = [];
+      syncProjectFromApi();
+      render();
+    };
+  });
   document
     .querySelectorAll('[data-leave-decision], [data-cancel-leave], [data-share-recognition]')
     .forEach((button) => {
@@ -4458,6 +4473,7 @@ const bind = () => {
     event.preventDefault();
     const question = document.querySelector('#memory-question').value.trim();
     if (!question || state.memoryPending) return;
+    const here = workspaceContext();
     // The last three exchanges travel with the question, so a follow-up like
     // "and who else?" is read in the light of what came before.
     const history = state.memoryThread.slice(-3).flatMap((turn) => [
@@ -4479,8 +4495,10 @@ const bind = () => {
         { method: 'POST', body: JSON.stringify({ question, history }) },
         state.token,
       );
+      if (!here()) return;
       state.memoryThread = [...state.memoryThread, { question, ...reply }];
     } catch (error) {
+      if (!here()) return;
       notify(error.message || 'Could not ask the team memory.');
     }
     state.memoryPending = '';
@@ -4489,17 +4507,22 @@ const bind = () => {
     document.querySelector('#memory-question')?.focus();
   });
   document.querySelector('#extract-memory')?.addEventListener('click', async () => {
+    if (state.memoryExtracting) return;
     const text = document.querySelector('#memory-notes-text').value.trim();
     if (!text) return notify('Paste some notes first.');
+    const here = workspaceContext();
     state.memoryExtracting = true;
     render();
     try {
-      state.memoryProposals = await apiRequest(
+      const proposals = await apiRequest(
         `${memoryPath()}/extract`,
         { method: 'POST', body: JSON.stringify({ text }) },
         state.token,
       );
+      if (!here()) return;
+      state.memoryProposals = proposals;
     } catch (error) {
+      if (!here()) return;
       notify(error.message || 'Could not read those notes.');
     }
     state.memoryExtracting = false;
@@ -6128,21 +6151,36 @@ const bind = () => {
         if (here()) repaintLater();
       });
   }
-  if (state.view === 'settings' && state.sessions === undefined) {
+  const loadSessions = () => {
+    if (state.sessionsLoading) return;
     const token = state.token;
     const sameAccount = () => state.token === token;
-    state.sessions = null;
+    state.sessionsLoading = true;
+    state.sessionsError = '';
+    if (state.sessions === undefined) state.sessions = null;
     apiRequest('/auth/me/sessions', {}, state.token)
       .then((sessions) => {
+        if (!Array.isArray(sessions)) throw new Error('Could not read the active session list.');
         if (sameAccount()) state.sessions = sessions;
       })
-      .catch(() => {
-        if (sameAccount()) state.sessions = [];
+      .catch((error) => {
+        if (!sameAccount()) return;
+        if (error.status === 401) {
+          clearSession('Your session has expired. Sign in to continue.');
+          return;
+        }
+        state.sessionsError = error.message || 'Could not load active sessions.';
       })
       .finally(() => {
-        if (sameAccount()) repaintLater();
+        if (sameAccount()) state.sessionsLoading = false;
+        repaintLater();
       });
-  }
+  };
+  if (state.view === 'settings' && state.sessions === undefined) loadSessions();
+  document.querySelector('#sessions-retry')?.addEventListener('click', () => {
+    loadSessions();
+    render();
+  });
   const endSessions = async (ids) => {
     if (!ids.length) return;
     const token = state.token;

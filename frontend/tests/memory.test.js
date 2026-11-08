@@ -132,3 +132,44 @@ test('filtering by kind narrows the list, and forgetting sends the delete', asyn
   expect(sent('DELETE', '/memories/m2')).toHaveLength(1);
   expect(rows()).toEqual([]);
 });
+
+test.each(['answer', 'extraction'])(
+  'a late memory %s cannot enter a different workspace',
+  async (operation) => {
+    const { state, resetWorkspace } = await import('../modules/state.js');
+    const original = globalThis.fetch.getMockImplementation();
+    let release;
+    globalThis.fetch.mockImplementation((path, init) => {
+      if (String(path).endsWith(operation === 'answer' ? '/memory/ask' : '/memories/extract')) {
+        return new Promise((resolve) => {
+          release = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              json: async () =>
+                operation === 'answer'
+                  ? { answer: 'OLD WORKSPACE SECRET', generated_by: 'rules', sources: [] }
+                  : [{ summary: 'OLD WORKSPACE SECRET', kind: 'fact' }],
+            });
+        });
+      }
+      return original(path, init);
+    });
+    if (operation === 'answer') {
+      await ask('What is private to this workspace?');
+    } else {
+      document.querySelector('#memory-notes-text').value = 'Private old workspace notes';
+      document.querySelector('#extract-memory').click();
+      await settle();
+    }
+    expect(release).toBeTypeOf('function');
+    resetWorkspace();
+    state.project = { id: 'other', name: 'Other', key: 'OTH' };
+    release();
+    await settle();
+    expect(state.memoryThread).toEqual([]);
+    expect(state.memoryProposals).toBeNull();
+    expect(state.memoryPending).toBe('');
+    expect(state.memoryExtracting).toBe(false);
+  },
+);

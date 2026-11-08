@@ -106,6 +106,69 @@ test('a failed board refresh keeps loaded stories and offers a working retry', a
   await expect(page.locator('.issue-card')).toHaveCount(before);
 });
 
+test('refresh failure and offline state stay visible while navigating every data view', async ({
+  page,
+  request,
+}) => {
+  const who = await person(request);
+  const project = await withDemo(request, who);
+  await open(page, who, project, 'work');
+  const story = page.locator('.issue-card').first();
+  await expect(story).toBeVisible();
+  const storyId = await story.getAttribute('data-issue');
+  await page.route('**/sprints/*/issues', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Unavailable' } }),
+  );
+  await page.evaluate(async () => {
+    const { syncProjectFromApi } = await import('/static/modules/sync.js');
+    await syncProjectFromApi();
+  });
+  const alert = page.locator('.workspace-alert[role="alert"]');
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText('Workspace refresh needs attention');
+  await expect(page.locator(`[data-issue="${storyId}"]`)).toBeVisible();
+
+  const views = [
+    ['overview'],
+    ['work'],
+    ['standup'],
+    ['backlog'],
+    ['plan'],
+    ['memory'],
+    ['reviews', '[data-memory-tab="reviews"]'],
+    ['knowledge', '[data-memory-tab="knowledge"]'],
+    ['analytics'],
+    ['sprints'],
+    ['calendar'],
+    ['team'],
+    ['settings'],
+  ];
+  for (const [view, selector] of views) {
+    await page
+      .locator(selector || `.sidebar [data-view="${view}"]`)
+      .first()
+      .click();
+    await expect(page.locator('.workspace-alert[role="alert"]')).toBeVisible();
+  }
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    window.dispatchEvent(new Event('offline'));
+  });
+  await expect(page.locator('body')).toHaveClass(/offline/);
+  await expect(page.locator('.offline-banner')).toContainText('You’re offline');
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    window.dispatchEvent(new Event('online'));
+  });
+  await page.unroute('**/sprints/*/issues');
+  await page.locator('#sync-retry').click();
+  await expect(page.locator('.workspace-alert')).toHaveCount(0);
+  await page.locator('.sidebar [data-view="work"]').click();
+  await expect(page.locator(`[data-issue="${storyId}"]`)).toBeVisible();
+});
+
 test('a teammate edit cannot silently replace a draft and a conflict preserves the draft', async ({
   page,
   request,

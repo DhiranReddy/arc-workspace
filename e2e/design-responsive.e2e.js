@@ -175,3 +175,83 @@ test('all workspace designs reflow without page overflow', async ({ page, reques
     )
     .toBe(true);
 });
+
+test('populated and empty workspace views stay usable at breakpoint edges and 200% effective zoom', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const who = await person(request);
+  const headers = { Authorization: `Bearer ${who.access_token}` };
+  const created = await request.post('/projects', {
+    headers,
+    data: {
+      name: `International delivery workspace ${'Northstar '.repeat(7)}`.trim(),
+      key: `Z${Date.now().toString(36).slice(-6)}`,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const project = await created.json();
+  const story = await request.post(`/projects/${project.id}/issues`, {
+    headers,
+    data: {
+      title: `Review accessible rollback and recovery behavior ${'for international checkout '.repeat(2)}`,
+    },
+  });
+  expect(story.status()).toBe(201);
+  await open(page, who, project);
+
+  const routes = [
+    ['overview'],
+    ['work'],
+    ['backlog'],
+    ['analytics'],
+    ['sprints'],
+    ['team'],
+    ['calendar'],
+    ['standup'],
+    ['memory', 'journal'],
+    ['memory', 'reviews'],
+    ['memory', 'knowledge'],
+    ['settings'],
+    ['plan'],
+  ];
+  const check = async (width, height, selected = routes) => {
+    await page.setViewportSize({ width, height });
+    for (const [view, tab] of selected) {
+      await openView(page, width, view, tab);
+      await expect(page.locator('.page-head h1')).toBeVisible();
+      const overflow = await page.evaluate(() => ({
+        page: document.documentElement.scrollWidth > innerWidth,
+        content: [...document.querySelectorAll('.content')].some(
+          (element) => element.scrollWidth > element.clientWidth,
+        ),
+      }));
+      expect(overflow, `${view} at ${width}×${height}`).toEqual({ page: false, content: false });
+    }
+  };
+
+  // Long project and story names at the populated workspace's smallest views.
+  for (const width of [1440, 390, 320]) await check(width, 844);
+
+  const emptyCreated = await request.post('/projects', {
+    headers,
+    data: { name: 'Empty workspace', key: `E${Date.now().toString(36).slice(-6)}` },
+  });
+  expect(emptyCreated.status()).toBe(201);
+  const emptyProject = await emptyCreated.json();
+  await open(page, who, emptyProject);
+
+  // A 1440×900 desktop at 200% zoom exposes a 720×450 CSS layout viewport.
+  await check(720, 450);
+  for (const width of [1181, 1180, 901, 900, 861, 860, 701, 700, 481, 480])
+    await check(width, 640, [
+      ['overview'],
+      ['work'],
+      ['backlog'],
+      ['company'],
+      ['operations'],
+      ['plan'],
+    ]);
+  for (const width of [1440, 390, 320]) await check(width, 844);
+});

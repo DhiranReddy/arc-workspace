@@ -137,6 +137,12 @@ test('the public story leads into a separate product sign-up', async ({ page }) 
   await expect(page.locator('#showcase-heading')).toHaveText(
     'Compare recovery paths before changing the sprint.',
   );
+  await expect(page.locator('#film-panel > header')).toContainText('SAMPLE DATA');
+  await expect(page.locator('.walkthrough header')).toContainText('sample data');
+  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  await showcaseTablist.getByRole('tab', { name: 'AI planning', exact: true }).click();
+  await expect(page.locator('.walkthrough .secondary h4')).toHaveText('Grace · good skill match');
+  await expect(page.locator('.walkthrough')).not.toContainText('81% match');
   await accessible(page);
   await page.getByRole('link', { name: 'Start free' }).click();
   await expect(page).toHaveURL(/\/login\?mode=signup/);
@@ -224,6 +230,77 @@ test('the public story leads into a separate product sign-up', async ({ page }) 
   }
 });
 
+test('landing anchors preserve keyboard focus and a linkable destination on tablet and desktop', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    if (width <= 1140) await page.getByRole('button', { name: 'Open navigation' }).click();
+    const link = page.getByRole('navigation').getByRole('link', { name: 'AI intelligence' });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#ai$/);
+    await expect(page.locator('#ai')).toBeFocused();
+    if (width <= 1140)
+      await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    const bounds = await page.locator('#ai').boundingBox();
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.y).toBeLessThan(200);
+  }
+});
+
+test('landing sections and every showcase fit short mobile, tablet and desktop viewports', async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const viewport of [
+    { width: 320, height: 480 },
+    { width: 768, height: 500 },
+    { width: 1440, height: 600 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await page.evaluate(() => document.fonts.ready);
+    const sections = await page.locator('#main > section').evaluateAll((items) =>
+      items.map((item) => ({
+        top: item.getBoundingClientRect().top,
+        bottom: item.getBoundingClientRect().bottom,
+      })),
+    );
+    for (let i = 1; i < sections.length; i++)
+      expect(sections[i].top).toBeGreaterThanOrEqual(sections[i - 1].bottom - 1);
+    for (const group of await page.locator('[data-showcase-group]').all()) {
+      await group.click();
+      for (const tab of await page.locator('[data-showcase]:visible').all()) {
+        await tab.click();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+        expect(
+          await page
+            .locator('.walkthrough')
+            .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+        ).toBe(true);
+      }
+    }
+    for (const [name, selector] of [
+      ['ai', '#ai'],
+      ['features', '.feature-index'],
+    ]) {
+      await page.locator(selector).screenshot({
+        path: info.outputPath(`${name}-${viewport.width}.png`),
+        // Tall element captures otherwise paint the sticky header mid-section.
+        style: '.site-header, .skip-link { opacity: 0 !important; }',
+      });
+    }
+  }
+});
+
 test('unpublished desktop installers are shown honestly', async ({ page }) => {
   await page.goto('/download');
 
@@ -297,30 +374,27 @@ for (const colorScheme of ['light', 'dark']) {
   });
 }
 
-test('native connection failures offer retry and keep the typed address', async ({ page }) => {
+test('native connection failures offer retry without asking people to set a server', async ({
+  page,
+}) => {
   await mountDesktop(page, { saved: 'https://arc.example.com/', connectError: true });
   await page.goto('/__desktop/index.html');
   await expect(page.getByRole('heading', { name: 'We couldn’t connect.' })).toBeVisible();
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'We couldn’t connect.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Use another email or workspace', exact: true }).click();
-  await page.locator('#advanced > summary').click();
-  await expect(page.getByLabel('Workspace address')).toHaveValue('https://arc.example.com/');
-  await page.getByLabel('Workspace address').fill('new.example.com');
-  await page.getByRole('button', { name: 'Connect workspace', exact: true }).click();
-  await expect(page.locator('#error')).toHaveText('Could not reach this workspace.');
-  await expect(page.getByLabel('Workspace address')).toHaveValue('new.example.com');
-  await expect(page.getByRole('button', { name: 'Connect workspace', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Use another email', exact: true }).click();
+  await expect(page.getByLabel('Email address')).toBeVisible();
+  await expect(page.getByLabel('Workspace address')).toHaveCount(0);
+  await expect(page.getByText('arc.example.com')).toHaveCount(0);
 });
 
-test('changing workspace during a pending check ignores the stale response', async ({ page }) => {
+test('changing email during a pending check ignores the stale response', async ({ page }) => {
   await mountDesktop(page, { saved: 'https://arc.example.com/', pending: true });
   await page.goto('/__desktop/index.html');
-  await page.getByRole('button', { name: 'Choose another workspace' }).click();
-  await page.locator('#advanced > summary').click();
-  await page.getByLabel('Workspace address').fill('new.example.com');
+  await page.getByRole('button', { name: 'Use another email' }).click();
+  await page.getByLabel('Email address').fill('new@company.com');
   await page.evaluate(() => window.finishConnection(true));
-  await expect(page.getByLabel('Workspace address')).toHaveValue('new.example.com');
+  await expect(page.getByLabel('Email address')).toHaveValue('new@company.com');
   await expect(page).toHaveURL(/__desktop/);
 });
 
@@ -358,8 +432,8 @@ test('company email discovery fails clearly without guessing a server or losing 
   await page.getByLabel('Email address').fill('ada@company.com');
   await expect(page.locator('#email-hint')).toContainText('Work email · company.com');
   await page.getByRole('button', { name: 'Continue with email' }).click();
-  await expect(page.locator('#email-error')).toContainText('No workspace found yet');
-  await expect(page.getByLabel('Workspace address')).toBeVisible();
+  await expect(page.locator('#email-error')).toContainText('Ask your Arc administrator');
+  await expect(page.getByLabel('Workspace address')).toHaveCount(0);
   await expect(page.getByLabel('Email address')).toHaveValue('ada@company.com');
   expect(
     await page.evaluate(() => window.nativeCalls.filter((c) => c.command === 'connect')),

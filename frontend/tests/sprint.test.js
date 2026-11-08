@@ -91,3 +91,11 @@ test('sprint dates use the project day across midnight boundaries', () => {
   expect(projectDay()).toBe('2026-09-06');
   expect(sprintStatus('2026-09-07', '2026-09-18')).toBe('Planned');
 });
+
+test('project day follows the DST transition in its IANA timezone', () => {
+  state.project = { timezone: 'America/Los_Angeles' };
+  expect(projectDay(new Date('2026-03-08T09:59:59Z'))).toBe('2026-03-08');
+  expect(projectDay(new Date('2026-03-08T10:00:00Z'))).toBe('2026-03-08');
+  expect(projectDay(new Date('2026-11-01T08:30:00Z'))).toBe('2026-11-01');
+  expect(projectDay(new Date('2026-11-01T09:30:00Z'))).toBe('2026-11-01');
+});

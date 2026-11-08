@@ -542,19 +542,6 @@
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.entry-advanced {
-  margin-top: 24px;
-  color: var(--entry-muted);
-  font-size: 11px;
-  line-height: 1.7;
-}
-.entry-advanced summary {
-  cursor: pointer;
-}
-.entry-advanced .entry-fields {
-  margin-top: 16px;
-  gap: 12px;
-}
 .entry-progress {
   width: 32px;
   height: 32px;
