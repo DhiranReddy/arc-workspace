@@ -189,9 +189,15 @@ def signup(
 @router.post("/login", response_model=AuthResponse | TwoFactorChallenge)
 def login(payload: LoginRequest, request: Request) -> AuthResponse | TwoFactorChallenge:
     email = payload.email.lower().strip()
-    # Keyed on the account as well as the address, so one attacker on a shared
-    # network cannot lock everyone else out of their own account.
-    ratelimit.check(ratelimit.client_key(request, "login", email), limit=10, window_seconds=900)
+    ratelimit.authentication_attempt(
+        request,
+        "login",
+        email,
+        limit=10,
+        identity_limit=30,
+        ip_limit=200,
+        window_seconds=900,
+    )
     user = store.find_user_by_email(email)
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
@@ -221,7 +227,15 @@ def forgot_password(
     this into a way to enumerate a customer list.
     """
     email = payload.email.lower().strip()
-    ratelimit.check(ratelimit.client_key(request, "forgot", email), limit=5, window_seconds=3600)
+    ratelimit.authentication_attempt(
+        request,
+        "forgot",
+        email,
+        limit=5,
+        identity_limit=15,
+        ip_limit=100,
+        window_seconds=3600,
+    )
     user = store.find_user_by_email(email)
     if user:
         token = create_reset_token(user)
@@ -263,8 +277,14 @@ def verify_second_step(payload: TwoFactorAnswer, request: Request) -> AuthRespon
     if not user or not user.get("totp_secret"):
         raise HTTPException(status_code=401, detail="That sign-in expired. Start again.")
     # Per account: six digits must not be guessable a few thousand times over.
-    ratelimit.check(
-        ratelimit.client_key(request, "2fa-verify", user["id"]), limit=5, window_seconds=600
+    ratelimit.authentication_attempt(
+        request,
+        "2fa-verify",
+        user["id"],
+        limit=5,
+        identity_limit=15,
+        ip_limit=100,
+        window_seconds=600,
     )
     if not _second_step(user, payload.code):
         raise HTTPException(status_code=401, detail="That code is not right. Try the current one.")
@@ -297,8 +317,14 @@ def enable_two_factor(
     """Turn it on with a code proving the app has the secret. The recovery
     codes come back this once, and are kept only as hashes."""
     user = _fresh_user(user, token)
-    ratelimit.check(
-        ratelimit.client_key(request, "2fa-manage", user["id"]), limit=5, window_seconds=600
+    ratelimit.authentication_attempt(
+        request,
+        "2fa-manage",
+        user["id"],
+        limit=5,
+        identity_limit=15,
+        ip_limit=100,
+        window_seconds=600,
     )
     pending = user.get("totp_pending")
     if not verify_password(payload.password, user["password_hash"]):
@@ -328,8 +354,14 @@ def disable_two_factor(
 ) -> UserPublic:
     """Turn it off: the password and a current code, both."""
     user = _fresh_user(user, token)
-    ratelimit.check(
-        ratelimit.client_key(request, "2fa-manage", user["id"]), limit=5, window_seconds=600
+    ratelimit.authentication_attempt(
+        request,
+        "2fa-manage",
+        user["id"],
+        limit=5,
+        identity_limit=15,
+        ip_limit=100,
+        window_seconds=600,
     )
     if not user.get("totp_secret"):
         return public_user(user)
@@ -365,8 +397,14 @@ def resend_verification(
     background_tasks: BackgroundTasks,
     user: dict[str, str] = Depends(current_user),
 ) -> dict[str, str]:
-    ratelimit.check(
-        ratelimit.client_key(request, "resend", user["email"]), limit=3, window_seconds=3600
+    ratelimit.authentication_attempt(
+        request,
+        "resend",
+        user["email"],
+        limit=3,
+        identity_limit=10,
+        ip_limit=100,
+        window_seconds=3600,
     )
     if user.get("email_verified", "1") == "1":
         return {"status": "That address is already confirmed."}

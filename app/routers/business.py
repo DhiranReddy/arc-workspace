@@ -598,10 +598,8 @@ async def upload_receipt(
                 return record
         check_version(record, expected_version)
         quota = policy(org).receipt_quota_mb * 1024 * 1024
-        current_size = sum(
-            len(base64.b64decode(row.data))
-            for row in store.workspace_records("expense_receipts", organization_id=org.id)
-            if row.id != record.receipt_id
+        current_size = store.sum_workspace_payload_bytes(
+            "expense_receipts", organization_id=org.id, exclude_id=record.receipt_id
         )
         if current_size + len(data) > quota:
             raise HTTPException(
@@ -616,6 +614,7 @@ async def upload_receipt(
                 content_type=kind,
                 digest=digest,
                 data=base64.b64encode(data).decode(),
+                size_bytes=len(data),
                 scan_status=scan_status,
             ),
         )

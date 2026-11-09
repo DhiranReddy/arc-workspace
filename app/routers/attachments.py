@@ -1,6 +1,7 @@
 """Private images pasted into a story or a comment."""
 
 import base64
+import hashlib
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -33,6 +34,7 @@ async def upload_image(
     kind = await run_in_threadpool(validate_image, data)
     actor = UUID(user["id"])
     encoded = base64.b64encode(data).decode()
+    digest = hashlib.sha256(data).hexdigest()
 
     def apply() -> Attachment:
         # Membership can change while a slow request body is arriving.
@@ -40,13 +42,12 @@ async def upload_image(
         if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
             raise HTTPException(status_code=401, detail="Invalid or expired token")
         require_project_member(project_id, fresh)
-        existing = store.get_project_attachments(project_id)
         # Exact upload retries must not consume quota or create orphan copies.
         # Keep reuse scoped to the uploader, after rechecking current access.
-        for item in existing:
-            if item.uploaded_by == actor and item.content_type == kind and item.data == encoded:
-                return item
-        used = sum(item.size_bytes or len(base64.b64decode(item.data)) for item in existing)
+        existing = store.find_attachment_retry(project_id, actor, kind, digest, encoded)
+        if existing:
+            return existing
+        used = store.sum_project_attachment_bytes(project_id)
         if used + len(data) > MAX_PROJECT_BYTES:
             raise HTTPException(
                 status_code=413,
@@ -59,6 +60,7 @@ async def upload_image(
                 content_type=kind,
                 data=encoded,
                 size_bytes=len(data),
+                digest=digest,
             )
         )
 

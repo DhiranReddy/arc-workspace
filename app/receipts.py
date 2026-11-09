@@ -7,6 +7,8 @@ from fastapi import HTTPException
 
 from .config import settings
 
+MAX_RESPONSE_BYTES = 1024
+
 
 def scan_receipt(data):
     if not settings.receipt_scan_host:
@@ -23,14 +25,14 @@ def scan_receipt(data):
                 connection.sendall(struct.pack("!I", len(chunk)) + chunk)
             connection.sendall(b"\0\0\0\0")
             response = bytearray()
-            while b"\0" not in response and len(response) <= 1024:
-                chunk = connection.recv(1024)
+            while b"\0" not in response and len(response) < MAX_RESPONSE_BYTES:
+                chunk = connection.recv(MAX_RESPONSE_BYTES - len(response))
                 if not chunk:
                     break
                 response.extend(chunk)
     except OSError as error:
         raise HTTPException(503, "Receipt scanner unavailable; no receipt was saved") from error
-    if b"\0" not in response:
+    if b"\0" not in response or len(response) > MAX_RESPONSE_BYTES:
         raise HTTPException(503, "Receipt scan response was incomplete; no receipt was saved")
     result = bytes(response).split(b"\0", 1)[0]
     if result == b"stream: OK":

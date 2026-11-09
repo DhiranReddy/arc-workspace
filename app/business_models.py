@@ -154,4 +154,5 @@ class ExpenseReceipt(BaseModel):
     content_type: str
     digest: str
     data: str
+    size_bytes: int = Field(default=0, ge=0)
     scan_status: Literal["clean", "not_scanned"] = "not_scanned"

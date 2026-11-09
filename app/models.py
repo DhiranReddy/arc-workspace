@@ -187,6 +187,9 @@ class Attachment(BaseModel):
     # Kept separately so quota checks never need to decode every stored image.
     # Zero identifies records written before this field existed.
     size_bytes: int = Field(default=0, ge=0)
+    # Content digest enables a small indexed retry lookup without transferring
+    # every stored image into the application process.
+    digest: str = ""
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 

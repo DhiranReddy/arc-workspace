@@ -14,6 +14,7 @@ from .workspace import identity
 from .workspace_models import ActionDelivery
 
 logger = logging.getLogger(__name__)
+MAX_ACTION_REMINDERS_PER_TICK = 100
 
 
 def quiet(prefs, now):
@@ -32,7 +33,16 @@ def run_action_reminders(now):
     if not emailer.delivers():
         return []
     sent = []
-    for prefs in store.workspace_records("work_preferences"):
+    preferences, total = store.workspace_records_page(
+        "work_preferences", 0, MAX_ACTION_REMINDERS_PER_TICK
+    )
+    if total > MAX_ACTION_REMINDERS_PER_TICK:
+        pages = (total + MAX_ACTION_REMINDERS_PER_TICK - 1) // MAX_ACTION_REMINDERS_PER_TICK
+        page = int(now.timestamp() // 60) % pages
+        preferences, _ = store.workspace_records_page(
+            "work_preferences", page * MAX_ACTION_REMINDERS_PER_TICK, MAX_ACTION_REMINDERS_PER_TICK
+        )
+    for prefs in preferences:
         actor = prefs.user_id
         local = now.astimezone(ZoneInfo(prefs.timezone))
         user = store.get_user(actor)

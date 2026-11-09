@@ -15,6 +15,7 @@ from .workspace_models import OutboxDelivery
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 5
+MAX_OUTBOX_PER_TICK = 100
 
 
 def assignment_id(event_id: UUID, member_id: UUID) -> UUID:
@@ -65,7 +66,7 @@ def drain_outbox(now: datetime | None = None) -> list[str]:
     if not emailer.delivers():
         return []
     sent = []
-    for candidate in store.workspace_records("outbox_deliveries"):
+    for candidate in store.due_outbox_page(now, MAX_OUTBOX_PER_TICK):
         delivery_id = candidate.id
 
         def acquire():

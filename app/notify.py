@@ -213,10 +213,20 @@ def tell_assigned(
             )
 
 
+MAX_SCHEDULED_PROJECTS_PER_TICK = 100
+
+
 def run_due(now: datetime) -> list[str]:
-    """Send whatever is due for every project at `now`. Returns what was sent."""
+    """Process a fair, bounded project slice and return what was sent."""
     sent = []
-    for project in store.all_projects():
+    projects, total = store.all_projects_page(0, MAX_SCHEDULED_PROJECTS_PER_TICK)
+    if total > MAX_SCHEDULED_PROJECTS_PER_TICK:
+        pages = (total + MAX_SCHEDULED_PROJECTS_PER_TICK - 1) // MAX_SCHEDULED_PROJECTS_PER_TICK
+        page = int(now.timestamp() // 60) % pages
+        projects, _ = store.all_projects_page(
+            page * MAX_SCHEDULED_PROJECTS_PER_TICK, MAX_SCHEDULED_PROJECTS_PER_TICK
+        )
+    for project in projects:
         local = now.astimezone(ZoneInfo(project.timezone))
         if local.weekday() >= 5:
             continue
@@ -232,7 +242,7 @@ def run_due(now: datetime) -> list[str]:
 
         if project.journal_reminder_time and clock >= project.journal_reminder_time:
             sent.extend(_remind(project, today))
-    sent.extend(_digests(now))
+    sent.extend(_digests(now, projects))
     from .action_delivery import run_action_reminders
     from .delivery import drain_outbox
 
@@ -265,14 +275,14 @@ def _remind(project: Project, today) -> list[str]:
 DIGEST_AT = "08:00"
 
 
-def _digests(now: datetime) -> list[str]:
+def _digests(now: datetime, projects: list[Project] | None = None) -> list[str]:
     """Each person's summary of what changed, on the mornings they asked for.
 
     Only the list: no model is asked, so a digest to everyone costs nothing but
     the mail. Nothing is sent when nothing changed and nothing is theirs.
     """
     sent, seen = [], set()
-    for project in store.all_projects():
+    for project in projects if projects is not None else store.all_projects():
         for member_id in project.member_ids:
             if member_id in seen:
                 continue

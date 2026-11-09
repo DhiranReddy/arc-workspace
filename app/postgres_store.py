@@ -222,6 +222,52 @@ class PostgresStore(MongoStore):
             # after accepting domain writes under incomplete runtime grants.
             connection.execute("SELECT id FROM public.arc_audit_log LIMIT 1")
 
+    def get_backlog_page(
+        self,
+        project_id,
+        offset,
+        limit,
+        *,
+        epic_id=None,
+        without_epic=False,
+        label=None,
+    ):
+        # The PostgreSQL JSONB bridge has no aggregation adapter yet. Preserve
+        # the exact rank semantics there; MongoDB performs this page in-query.
+        return MemoryStore.get_backlog_page(
+            self,
+            project_id,
+            offset,
+            limit,
+            epic_id=epic_id,
+            without_epic=without_epic,
+            label=label,
+        )
+
+    def get_project_issues_page(
+        self,
+        project_id,
+        project_key,
+        offset,
+        limit,
+        *,
+        assignee_id=None,
+        completed_since=None,
+        query_text=None,
+    ):
+        # Keep the same ranked semantics until the JSONB adapter has an
+        # indexed text-search/aggregation plan for these fields.
+        return MemoryStore.get_project_issues_page(
+            self,
+            project_id,
+            project_key,
+            offset,
+            limit,
+            assignee_id=assignee_id,
+            completed_since=completed_since,
+            query_text=query_text,
+        )
+
     @contextmanager
     def connection(self, write=False):
         try:

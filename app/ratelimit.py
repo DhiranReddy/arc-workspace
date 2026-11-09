@@ -126,6 +126,26 @@ def client_key(request: Request, *parts: str) -> str:
     return "|".join((f"ip:{host}", family, *parts[1:]))
 
 
+def authentication_attempt(
+    request: Request,
+    family: str,
+    identity: str,
+    *,
+    limit: int,
+    identity_limit: int,
+    ip_limit: int,
+    window_seconds: int,
+) -> None:
+    """Apply pair, account-wide and address-wide limits for auth attempts.
+
+    The account bucket blocks distributed guessing; the larger address bucket
+    limits churn while allowing multiple people behind an office NAT.
+    """
+    check(client_key(request, family), ip_limit, window_seconds)
+    check(f"{family}-identity|{identity.lower().strip()}", identity_limit, window_seconds)
+    check(client_key(request, family, identity.lower().strip()), limit, window_seconds)
+
+
 # One allowance for everything that can call the model, per person, so one
 # person holding a key down cannot spend the team's budget.
 AI_LIMIT = 30

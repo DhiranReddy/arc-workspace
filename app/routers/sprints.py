@@ -196,7 +196,7 @@ def list_project_issues(
     assignee_id: UUID | None = None,
     completed_since: date | None = None,
     q: str | None = Query(default=None, max_length=200),
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Issue]:
@@ -213,39 +213,17 @@ def list_project_issues(
     quote), then its title, then its description, best first.
     """
     project = require_project_member(project_id, user)
-    issues = store.get_project_issues(project)
-    if q and q.strip():
-        issues = _search(issues, project.key, q.strip().lower())
-    if assignee_id:
-        issues = [issue for issue in issues if issue.assignee_id == assignee_id]
-    if completed_since:
-        issues = [
-            issue
-            for issue in issues
-            if issue.completed_on and issue.completed_on >= completed_since
-        ]
-    if response is not None:
-        response.headers["X-Total-Count"] = str(len(issues))
-    end = offset + limit if limit else None
-    return issues[offset:end]
-
-
-def _search(issues: list[Issue], key: str, needle: str) -> list[Issue]:
-    # ponytail: a substring scan of every story in the project. A text index
-    # when a project holds enough stories for the scan to show.
-    def rank(issue: Issue) -> int | None:
-        if issue.number and needle in (f"{key.lower()}-{issue.number}", str(issue.number)):
-            return 0
-        if needle in issue.title.lower():
-            return 1
-        if needle in issue.description.lower():
-            return 2
-        return None
-
-    ranked = [(rank(issue), issue) for issue in issues]
-    found = [(order, issue) for order, issue in ranked if order is not None]
-    # Best match first; among equals, the newest story.
-    return [issue for _, issue in sorted(found, key=lambda pair: (pair[0], -pair[1].number))]
+    issues, total = store.get_project_issues_page(
+        project.id,
+        project.key,
+        offset,
+        limit,
+        assignee_id=assignee_id,
+        completed_since=completed_since,
+        query_text=q,
+    )
+    response.headers["X-Total-Count"] = str(total)
+    return issues
 
 
 @router.get("/projects/{project_id}/history", response_model=ProjectHistory)
@@ -330,7 +308,7 @@ def get_project_history(
 def list_project_backlog(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=1000),
+    limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     epic_id: UUID | None = None,
     without_epic: bool = False,
@@ -346,16 +324,16 @@ def list_project_backlog(
     the rest.
     """
     require_project_member(project_id, user)
-    backlog = sorted(store.get_backlog(project_id), key=lambda issue: issue.order)
-    if epic_id is not None:
-        backlog = [issue for issue in backlog if issue.epic_id == epic_id]
-    elif without_epic:
-        backlog = [issue for issue in backlog if issue.epic_id is None]
-    if label is not None:
-        wanted = label.strip().lower()
-        backlog = [issue for issue in backlog if wanted in issue.labels]
-    response.headers["X-Total-Count"] = str(len(backlog))
-    return backlog[offset : offset + limit] if limit else backlog[offset:]
+    backlog, total = store.get_backlog_page(
+        project_id,
+        offset,
+        limit,
+        epic_id=epic_id,
+        without_epic=without_epic,
+        label=label.strip().lower() if label else None,
+    )
+    response.headers["X-Total-Count"] = str(total)
+    return backlog
 
 
 @router.get("/projects/{project_id}/holidays", response_model=list[Holiday])

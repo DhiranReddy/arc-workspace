@@ -1,3 +1,4 @@
+import re
 from contextvars import ContextVar
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
@@ -115,6 +116,24 @@ class MemoryStore:
             if all(getattr(item, key) == value for key, value in query.items())
         ]
 
+    def workspace_records_page(self, collection: str, offset: int, limit: int, **query):
+        if collection not in WORKSPACE_COLLECTIONS:
+            raise ValueError("Unknown workspace collection")
+        rows = self.workspace_records(collection, **query)
+        rows.sort(key=lambda row: str(row.id))
+        return rows[offset : offset + limit], len(rows)
+
+    def sum_workspace_payload_bytes(self, collection: str, *, exclude_id=None, **query) -> int:
+        """Count payload bytes without materializing payload-bearing records."""
+        rows = self.workspace_records(collection, **query)
+        total = 0
+        for row in rows:
+            if exclude_id is not None and row.id == exclude_id:
+                continue
+            size = getattr(row, "size_bytes", 0)
+            total += size or (len(row.data) // 4 * 3 - (len(row.data) - len(row.data.rstrip("="))))
+        return total
+
     def save_workspace_record(self, collection: str, record):
         model = WORKSPACE_COLLECTIONS[collection]
         return self._put(collection, model.model_validate(record))
@@ -181,6 +200,7 @@ class MemoryStore:
             key=lambda request: (request.created_at, request.id),
             reverse=True,
         )
+
         return rows[offset : offset + limit], len(rows)
 
     def save_recognition(self, recognition: Recognition) -> Recognition:
@@ -300,6 +320,54 @@ class MemoryStore:
             if issue.project_id == project.id and not issue.split_into
         ]
 
+    def get_project_issues_page(
+        self,
+        project_id: UUID,
+        project_key: str,
+        offset: int,
+        limit: int,
+        *,
+        assignee_id: UUID | None = None,
+        completed_since: date | None = None,
+        query_text: str | None = None,
+    ) -> tuple[list[Issue], int]:
+        issues = [
+            item
+            for item in self.get_project_issues_by_id(project_id)
+            if not item.split_into
+            and (assignee_id is None or item.assignee_id == assignee_id)
+            and (
+                completed_since is None
+                or (item.completed_on is not None and item.completed_on >= completed_since)
+            )
+        ]
+        if query_text and query_text.strip():
+            needle = query_text.strip().lower()
+
+            def rank(issue: Issue) -> int | None:
+                if issue.number and needle in (
+                    f"{project_key.lower()}-{issue.number}",
+                    str(issue.number),
+                ):
+                    return 0
+                if needle in issue.title.lower():
+                    return 1
+                if needle in issue.description.lower():
+                    return 2
+                return None
+
+            ranked = [(rank(issue), issue) for issue in issues]
+            issues = [
+                issue
+                for score, issue in sorted(
+                    (pair for pair in ranked if pair[0] is not None),
+                    key=lambda pair: (pair[0], -pair[1].number, str(pair[1].id)),
+                )
+            ]
+        else:
+            issues.sort(key=lambda issue: (issue.number, str(issue.id)))
+        return issues[offset : offset + limit], len(issues)
+
     def get_backlog(self, project_id: UUID) -> list[Issue]:
         """Stories collected but not yet scheduled into a sprint."""
         return [
@@ -307,6 +375,26 @@ class MemoryStore:
             for issue in self.issues.values()
             if issue.project_id == project_id and issue.sprint_id is None and not issue.split_into
         ]
+
+    def get_backlog_page(
+        self,
+        project_id: UUID,
+        offset: int,
+        limit: int,
+        *,
+        epic_id: UUID | None = None,
+        without_epic: bool = False,
+        label: str | None = None,
+    ) -> tuple[list[Issue], int]:
+        rows = [
+            issue
+            for issue in self.get_backlog(project_id)
+            if (epic_id is None or issue.epic_id == epic_id)
+            and (not without_epic or issue.epic_id is None)
+            and (label is None or label.lower() in issue.labels)
+        ]
+        rows.sort(key=lambda issue: (issue.order, issue.id))
+        return rows[offset : offset + limit], len(rows)
 
     def get_project_work_logs(self, project: Project) -> list[WorkLog]:
         sprint_ids = {
@@ -491,6 +579,22 @@ class MemoryStore:
     def all_projects(self) -> list[Project]:
         return list(self.projects.values())
 
+    def all_projects_page(self, offset: int, limit: int) -> tuple[list[Project], int]:
+        rows = sorted(self.projects.values(), key=lambda project: str(project.id))
+        return rows[offset : offset + limit], len(rows)
+
+    def due_outbox_page(self, now: datetime, limit: int) -> list:
+        rows = [
+            row
+            for row in self.outbox_deliveries.values()
+            if row.sent_at is None
+            and row.failed_at is None
+            and row.attempts < 5
+            and row.next_attempt <= now
+            and (row.lease_until is None or row.lease_until <= now)
+        ]
+        return sorted(rows, key=lambda row: (row.next_attempt, row.id))[:limit]
+
     def get_integrations(self, project_id: UUID) -> Integrations:
         return self.integrations.get(project_id) or Integrations(id=project_id)
 
@@ -598,6 +702,28 @@ class MemoryStore:
 
     def get_project_attachments(self, project_id: UUID) -> list[Attachment]:
         return [item for item in self.attachments.values() if item.project_id == project_id]
+
+    def find_attachment_retry(
+        self, project_id: UUID, uploaded_by: UUID, content_type: str, digest: str, data: str
+    ):
+        return next(
+            (
+                item
+                for item in self.get_project_attachments(project_id)
+                if item.uploaded_by == uploaded_by
+                and item.content_type == content_type
+                and item.data == data
+                and (item.digest == digest or not item.digest)
+            ),
+            None,
+        )
+
+    def sum_project_attachment_bytes(self, project_id: UUID) -> int:
+        return sum(
+            item.size_bytes
+            or (len(item.data) // 4 * 3 - (len(item.data) - len(item.data.rstrip("="))))
+            for item in self.get_project_attachments(project_id)
+        )
 
     def get_epic(self, epic_id: UUID) -> Epic | None:
         return self.epics.get(epic_id)
@@ -764,6 +890,7 @@ class MongoStore(MemoryStore):
         "timers": ["project_id", "issue_id"],
         "timer_settlements": ["project_id", "actor_id"],
         "operations": ["project_id", "actor_id"],
+        "outbox_deliveries": ["sent_at", "failed_at", "next_attempt", "lease_until"],
     }
 
     # Constraints the data depends on, not just lookups. Declared apart from the
@@ -946,6 +1073,42 @@ class MongoStore(MemoryStore):
         # One project key per owner, enforced by the database rather than only
         # by the check in the router, which two concurrent requests can both pass.
         self.database["projects"].create_index([("owner_id", 1), ("key", 1)], unique=True)
+        self.database["attachments"].create_index(
+            [("project_id", 1), ("uploaded_by", 1), ("content_type", 1), ("digest", 1)]
+        )
+        # New metadata-only quota sums can be satisfied from this index without
+        # reading the base64 field. Legacy rows still use the conservative fallback.
+        self.database["attachments"].create_index([("project_id", 1), ("size_bytes", 1)])
+        self.database["expense_receipts"].create_index([("organization_id", 1), ("size_bytes", 1)])
+        self.database["outbox_deliveries"].create_index(
+            [
+                ("sent_at", 1),
+                ("failed_at", 1),
+                ("next_attempt", 1),
+                ("lease_until", 1),
+                ("id", 1),
+            ]
+        )
+        self.database["projects"].create_index([("id", 1)])
+        self.database["issues"].create_index(
+            [
+                ("project_id", 1),
+                ("sprint_id", 1),
+                ("split_into", 1),
+                ("rank", 1),
+                ("number", 1),
+                ("id", 1),
+            ]
+        )
+        self.database["issues"].create_index(
+            [
+                ("project_id", 1),
+                ("split_into", 1),
+                ("assignee_id", 1),
+                ("completed_on", 1),
+                ("number", 1),
+            ]
+        )
         self.database["audit_log"].create_indexes(
             [
                 IndexModel([("actor_id", 1), ("at", -1), ("id", -1)]),
@@ -1048,6 +1211,56 @@ class MongoStore(MemoryStore):
                 for key, value in query.items()
             },
         )
+
+    def workspace_records_page(self, collection: str, offset: int, limit: int, **query):
+        normalized = {
+            key: str(value)
+            if isinstance(value, UUID)
+            else value.isoformat()
+            if isinstance(value, (date, datetime))
+            else value
+            for key, value in query.items()
+        }
+        collection_obj = self.database[collection]
+        total = collection_obj.count_documents(normalized, **self._session_options())
+        rows = (
+            collection_obj.find(normalized, **self._session_options())
+            .sort("id", 1)
+            .skip(offset)
+            .limit(limit)
+        )
+        model = WORKSPACE_COLLECTIONS[collection]
+        return (
+            [
+                model.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in rows
+            ],
+            total,
+        )
+
+    def sum_workspace_payload_bytes(self, collection: str, *, exclude_id=None, **query) -> int:
+        match = {
+            key: str(value) if isinstance(value, UUID) else value for key, value in query.items()
+        }
+        if exclude_id is not None:
+            match["id"] = {"$ne": str(exclude_id)}
+        size_expression = {
+            "$cond": [
+                {"$gt": [{"$ifNull": ["$size_bytes", 0]}, 0]},
+                "$size_bytes",
+                {"$multiply": [{"$strLenBytes": {"$ifNull": ["$data", ""]}}, 0.75]},
+            ]
+        }
+        pipeline = [
+            {"$match": match},
+            {"$group": {"_id": None, "total": {"$sum": size_expression}}},
+        ]
+        result = next(
+            iter(self.database[collection].aggregate(pipeline, **self._session_options())), None
+        )
+        # Legacy base64 lengths can estimate the decoded length with at most
+        # two bytes of overcount; round up to keep quota enforcement safe.
+        return int(result["total"] + 0.999999) if result else 0
 
     def _many(self, collection_name: str, model, **query) -> list:
         found = self.database[collection_name].find(query, **self._session_options())
@@ -1226,6 +1439,41 @@ class MongoStore(MemoryStore):
     def all_projects(self) -> list[Project]:
         return self._many("projects", Project)
 
+    def all_projects_page(self, offset: int, limit: int) -> tuple[list[Project], int]:
+        collection = self.database["projects"]
+        total = collection.count_documents({})
+        rows = collection.find({}).sort("id", 1).skip(offset).limit(limit)
+        return (
+            [
+                Project.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in rows
+            ],
+            total,
+        )
+
+    def due_outbox_page(self, now: datetime, limit: int) -> list:
+        from .workspace_models import OutboxDelivery
+
+        query = {
+            "sent_at": None,
+            "failed_at": None,
+            "attempts": {"$lt": 5},
+            "next_attempt": {"$lte": now.isoformat()},
+            "$or": [{"lease_until": None}, {"lease_until": {"$lte": now.isoformat()}}],
+        }
+        rows = (
+            self.database["outbox_deliveries"]
+            .find(query, **self._session_options())
+            .sort([("next_attempt", 1), ("id", 1)])
+            .limit(limit)
+        )
+        return [
+            OutboxDelivery.model_validate(
+                {key: value for key, value in row.items() if key != "_id"}
+            )
+            for row in rows
+        ]
+
     def get_integrations(self, project_id: UUID) -> Integrations:
         return self._one("integrations", Integrations, id=str(project_id)) or Integrations(
             id=project_id
@@ -1251,6 +1499,34 @@ class MongoStore(MemoryStore):
 
     def get_project_attachments(self, project_id: UUID) -> list[Attachment]:
         return self._many("attachments", Attachment, project_id=str(project_id))
+
+    def find_attachment_retry(
+        self, project_id: UUID, uploaded_by: UUID, content_type: str, digest: str, data: str
+    ):
+        found = self._one(
+            "attachments",
+            Attachment,
+            project_id=str(project_id),
+            uploaded_by=str(uploaded_by),
+            content_type=content_type,
+            digest=digest,
+            data=data,
+        )
+        if found:
+            return found
+        # Legacy records have no digest. Exact equality is evaluated by Mongo;
+        # only the single matching document, if any, crosses the DB boundary.
+        return self._one(
+            "attachments",
+            Attachment,
+            project_id=str(project_id),
+            uploaded_by=str(uploaded_by),
+            content_type=content_type,
+            data=data,
+        )
+
+    def sum_project_attachment_bytes(self, project_id: UUID) -> int:
+        return self.sum_workspace_payload_bytes("attachments", project_id=project_id)
 
     def get_timer(self, user_id: UUID) -> Timer | None:
         return self._one("timers", Timer, id=str(user_id))
@@ -1381,6 +1657,80 @@ class MongoStore(MemoryStore):
             if not issue.split_into
         ]
 
+    def get_project_issues_page(
+        self,
+        project_id: UUID,
+        project_key: str,
+        offset: int,
+        limit: int,
+        *,
+        assignee_id: UUID | None = None,
+        completed_since: date | None = None,
+        query_text: str | None = None,
+    ) -> tuple[list[Issue], int]:
+        query = {"project_id": str(project_id), "split_into": []}
+        if assignee_id is not None:
+            query["assignee_id"] = str(assignee_id)
+        if completed_since is not None:
+            query["completed_on"] = {"$gte": completed_since.isoformat()}
+        pipeline = [{"$match": query}]
+        if query_text and query_text.strip():
+            needle = query_text.strip().lower()
+            escaped = re.escape(needle)
+            number = None
+            prefix = f"{project_key.lower()}-"
+            number_text = needle[len(prefix) :] if needle.startswith(prefix) else needle
+            if number_text.isdigit():
+                number = int(number_text)
+            matches = [
+                {"title": {"$regex": escaped, "$options": "i"}},
+                {"description": {"$regex": escaped, "$options": "i"}},
+            ]
+            if number is not None:
+                matches.append({"number": number})
+            query["$or"] = matches
+            title_match = {
+                "$regexMatch": {
+                    "input": {"$toLower": {"$ifNull": ["$title", ""]}},
+                    "regex": escaped,
+                }
+            }
+            if number is not None:
+                rank = {
+                    "$cond": [
+                        {"$eq": ["$number", number]},
+                        0,
+                        {"$cond": [title_match, 1, 2]},
+                    ]
+                }
+            else:
+                rank = {"$cond": [title_match, 1, 2]}
+            pipeline = [
+                {"$match": query},
+                {"$set": {"_arc_search_rank": rank}},
+                {"$sort": {"_arc_search_rank": 1, "number": -1, "id": 1}},
+                {"$skip": offset},
+                {"$limit": limit},
+            ]
+        else:
+            pipeline.extend(
+                [
+                    {"$sort": {"number": 1, "id": 1}},
+                    {"$skip": offset},
+                    {"$limit": limit},
+                ]
+            )
+        collection = self.database["issues"]
+        total = collection.count_documents(query, **self._session_options())
+        rows = collection.aggregate(pipeline, **self._session_options())
+        return (
+            [
+                Issue.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in rows
+            ],
+            total,
+        )
+
     def get_project_issues_by_id(self, project_id: UUID) -> list[Issue]:
         return self._many("issues", Issue, project_id=str(project_id))
 
@@ -1412,6 +1762,45 @@ class MongoStore(MemoryStore):
             for issue in self._many("issues", Issue, project_id=str(project_id), sprint_id=None)
             if not issue.split_into
         ]
+
+    def get_backlog_page(
+        self,
+        project_id: UUID,
+        offset: int,
+        limit: int,
+        *,
+        epic_id: UUID | None = None,
+        without_epic: bool = False,
+        label: str | None = None,
+    ) -> tuple[list[Issue], int]:
+        query = {
+            "project_id": str(project_id),
+            "sprint_id": None,
+            "split_into": [],
+        }
+        if epic_id is not None:
+            query["epic_id"] = str(epic_id)
+        elif without_epic:
+            query["epic_id"] = None
+        if label is not None:
+            query["labels"] = label.lower()
+        collection = self.database["issues"]
+        total = collection.count_documents(query, **self._session_options())
+        pipeline = [
+            {"$match": query},
+            {"$set": {"_arc_order": {"$ifNull": ["$rank", "$number"]}}},
+            {"$sort": {"_arc_order": 1, "id": 1}},
+            {"$skip": offset},
+            {"$limit": limit},
+        ]
+        found = collection.aggregate(pipeline, **self._session_options())
+        return (
+            [
+                Issue.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in found
+            ],
+            total,
+        )
 
     def get_project_work_logs(self, project: Project) -> list[WorkLog]:
         return self._many("work_logs", WorkLog, sprint_id={"$in": self._sprint_ids(project)})
