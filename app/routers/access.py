@@ -31,7 +31,7 @@ def fresh_actor(user: dict[str, str]) -> dict[str, str]:
 def access(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ):
@@ -42,7 +42,7 @@ def access(
     ]
     response.headers["X-Direct-Reports-Total-Count"] = str(len(direct_reports))
     direct_reports = (
-        direct_reports if limit is None else direct_reports[offset : offset + limit]
+        direct_reports[offset : offset + limit]
     )
     return {
         "project_id": project.id,

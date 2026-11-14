@@ -78,7 +78,7 @@ def _fresh_member(project_id: UUID, user: dict[str, str]) -> tuple[dict[str, str
 def list_memories(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Memory]:
@@ -87,7 +87,7 @@ def list_memories(
         store.get_project_memories(project_id), key=lambda memory: memory.created_at, reverse=True
     )
     response.headers["X-Total-Count"] = str(len(memories))
-    return memories[offset : offset + limit] if limit else memories[offset:]
+    return memories[offset : offset + limit]
 
 
 @router.post("/projects/{project_id}/memories", response_model=list[Memory], status_code=201)
@@ -317,7 +317,7 @@ def my_work(
     project_id: UUID,
     response: Response,
     since: date | None = None,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[WorkEntry]:
@@ -334,7 +334,7 @@ def my_work(
     )
     entries = sorted(entries, key=lambda entry: (entry.day, entry.created_at), reverse=True)
     response.headers["X-Total-Count"] = str(len(entries))
-    return entries[offset : offset + limit] if limit else entries[offset:]
+    return entries[offset : offset + limit]
 
 
 @router.delete("/projects/{project_id}/work-entries/{entry_id}", status_code=204)
@@ -409,7 +409,7 @@ def list_goals(
     project_id: UUID,
     member_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Goal]:
@@ -420,7 +420,7 @@ def list_goals(
         key=lambda goal: (parse_period(goal.period)[0], goal.created_at),
     )
     response.headers["X-Total-Count"] = str(len(goals))
-    return goals[offset : offset + limit] if limit else goals[offset:]
+    return goals[offset : offset + limit]
 
 
 @router.post(
@@ -468,7 +468,7 @@ def list_saved_reviews(
     project_id: UUID,
     member_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[SavedReview]:
@@ -483,7 +483,7 @@ def list_saved_reviews(
         )
     ]
     response.headers["X-Total-Count"] = str(len(reviews))
-    return reviews[offset : offset + limit] if limit else reviews[offset:]
+    return reviews[offset : offset + limit]
 
 
 @router.post(

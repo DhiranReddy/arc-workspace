@@ -174,7 +174,7 @@ def queue(org, actor):
 def hub(
     org_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user=Depends(current_user),
 ):
@@ -209,7 +209,7 @@ def hub(
 
     def page(rows, key):
         response.headers[f"X-{key.replace('_', '-')}-Total-Count"] = str(len(rows))
-        return rows if limit is None else rows[offset : offset + limit]
+        return rows[offset : offset + limit]
 
     return dict(
         organization_id=org.id,
@@ -425,7 +425,7 @@ def invite(org_id: UUID, payload: CompanyInvitationCreate, user=Depends(current_
 @router.get("/company-invitations")
 def my_invitations(
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user=Depends(current_user),
 ):
@@ -440,7 +440,7 @@ def my_invitations(
         and (org := store.get_organization(row.organization_id))
     ]
     response.headers["X-Total-Count"] = str(len(invitations))
-    return invitations if limit is None else invitations[offset : offset + limit]
+    return invitations[offset : offset + limit]
 
 
 @router.post("/company-invitations/{record_id}/accept")

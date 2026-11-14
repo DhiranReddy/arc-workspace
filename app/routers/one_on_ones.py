@@ -24,7 +24,7 @@ RUNNING = timedelta(hours=2)
 def list_one_on_ones(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[OneOnOne]:
@@ -44,7 +44,7 @@ def list_one_on_ones(
         key=lambda meeting: meeting.at,
     )
     response.headers["X-Total-Count"] = str(len(meetings))
-    return meetings[offset : offset + limit] if limit else meetings[offset:]
+    return meetings[offset : offset + limit]
 
 
 @router.post(

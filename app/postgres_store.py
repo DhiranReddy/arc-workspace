@@ -22,6 +22,29 @@ from .store import MemoryStore, MongoStore
 
 _transaction = ContextVar("arc_postgres_transaction", default=None)
 LOCK = 7174381501
+MIGRATION_LOCK = LOCK + 1
+SQL_DIRECTORY = Path(__file__).parent / "sql"
+
+
+def migration_files() -> list[tuple[int, Path]]:
+    """Return the complete, contiguous migration chain in application order."""
+    migrations = []
+    for path in sorted(SQL_DIRECTORY.glob("[0-9][0-9][0-9]_*.sql")):
+        migrations.append((int(path.name[:3]), path))
+    versions = [version for version, _ in migrations]
+    expected = list(range(1, len(migrations) + 1))
+    if not migrations or versions != expected:
+        raise RuntimeError(f"Arc SQL migrations must be contiguous from 001; found {versions}")
+    return migrations
+
+
+def migrate_schema(connection) -> int:
+    """Apply migrations atomically while serializing concurrent starters."""
+    migrations = migration_files()
+    connection.execute("SELECT pg_advisory_xact_lock(%s)", [MIGRATION_LOCK])
+    for _version, path in migrations:
+        connection.execute(path.read_text())
+    return migrations[-1][0]
 
 
 def predicate(query):
@@ -178,40 +201,17 @@ class PostgresStore(MongoStore):
         self.database = Database(self)
         with self.connection(write=True) as connection:
             if migrate:
-                connection.execute((Path(__file__).parent / "sql" / "001_records.sql").read_text())
-                connection.execute((Path(__file__).parent / "sql" / "002_audit.sql").read_text())
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "003_organization_calendar.sql").read_text()
-                )
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "004_company_operations.sql").read_text()
-                )
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "005_company_hub.sql").read_text()
-                )
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "006_time_entry_policy.sql").read_text()
-                )
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "007_leave_request_policy.sql").read_text()
-                )
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "008_activity_pagination.sql").read_text()
-                )
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "009_work_log_pagination.sql").read_text()
-                )
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "010_recognition_pagination.sql").read_text()
-                )
-                connection.execute(
-                    (Path(__file__).parent / "sql" / "011_leave_request_pagination.sql").read_text()
-                )
+                required_version = migrate_schema(connection)
             else:
+                required_version = migration_files()[-1][0]
                 if not connection.execute(
-                    "SELECT 1 FROM arc_schema_versions WHERE version = 11"
+                    "SELECT 1 FROM arc_schema_versions WHERE version = %s",
+                    [required_version],
                 ).fetchone():
-                    raise RuntimeError("Arc schema is missing; run owner migrations first")
+                    raise RuntimeError(
+                        f"Arc schema version {required_version} is missing; "
+                        "run owner migrations first"
+                    )
             if not connection.execute(
                 "SELECT 1 FROM pg_catalog.pg_trigger "
                 "WHERE tgrelid = 'public.arc_records'::regclass "

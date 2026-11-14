@@ -409,7 +409,7 @@ def read_actions(payload: ReceiptInput, user=Depends(current_user)):
 @router.get("/auth/me/workspace")
 def my_workspace(
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user=Depends(current_user),
 ):
@@ -423,7 +423,7 @@ def my_workspace(
         store.workspace_records("focus_blocks", user_id=actor), key=lambda b: b.starts_at
     )
     response.headers["X-Focus-Total-Count"] = str(len(focus))
-    focus = focus if limit is None else focus[offset : offset + limit]
+    focus = focus[offset : offset + limit]
     return {
         "preferences": prefs,
         "appearance": next(iter(store.workspace_records("ui_preferences", user_id=actor)), None),
@@ -610,7 +610,7 @@ def export_impact(month: str, user=Depends(current_user)):
 def pulse(
     org_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user=Depends(current_user),
 ):
@@ -682,7 +682,7 @@ def pulse(
             }
         )
     response.headers["X-Project-Total-Count"] = str(len(rows))
-    rows = rows if limit is None else rows[offset : offset + limit]
+    rows = rows[offset : offset + limit]
     return {"projects": rows, "privacy": "Delivery signals only. No journals or feedback."}
 
 

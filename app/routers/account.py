@@ -59,7 +59,7 @@ def _live(session: Session, user: dict[str, str]) -> bool:
 def list_sessions(
     response: Response,
     token: str = Depends(oauth2_scheme),
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[SessionView]:
@@ -80,7 +80,7 @@ def list_sessions(
         if _live(session, user)
     ]
     response.headers["X-Total-Count"] = str(len(sessions))
-    return sessions[offset : offset + limit] if limit else sessions[offset:]
+    return sessions[offset : offset + limit]
 
 
 @router.delete("/sessions/{session_id}", status_code=204)

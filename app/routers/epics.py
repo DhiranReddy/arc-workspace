@@ -42,7 +42,7 @@ def _project_epic(project_id: UUID, epic_id: UUID, user: dict[str, str]) -> Epic
 def list_epics(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[EpicProgress]:
@@ -50,7 +50,7 @@ def list_epics(
     they were in, and when it is likely to be finished."""
     epics = epic_progress(require_project_member(project_id, user))
     response.headers["X-Total-Count"] = str(len(epics))
-    return epics[offset : offset + limit] if limit else epics[offset:]
+    return epics[offset : offset + limit]
 
 
 def epic_progress(project: Project) -> list[EpicProgress]:

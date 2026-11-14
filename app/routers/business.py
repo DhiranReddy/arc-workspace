@@ -181,7 +181,7 @@ def operations(
     org_id: UUID,
     week: date,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user=Depends(current_user),
 ):
@@ -240,7 +240,7 @@ def operations(
 
     def page(rows, key):
         totals[key] = len(rows)
-        return rows if limit is None else rows[offset : offset + limit]
+        return rows[offset : offset + limit]
 
     def dto(record):
         kind = "expense" if isinstance(record, Expense) else "sheet"

@@ -46,7 +46,7 @@ def organization_events(organization_id, actor, admin=False):
 @router.get("/organizations")
 def organizations(
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ):
@@ -64,7 +64,7 @@ def organizations(
         for org in store.get_user_organizations(actor)
     ]
     response.headers["X-Total-Count"] = str(len(rows))
-    return rows[offset : offset + limit] if limit else rows[offset:]
+    return rows[offset : offset + limit]
 
 
 @router.get("/organizations/{organization_id}/ai-usage")
@@ -100,7 +100,7 @@ def organization_ai_usage(
 def organization_feed(
     organization_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ):
@@ -113,7 +113,7 @@ def organization_feed(
     response.headers["X-Events-Total-Count"] = str(len(events))
     response.headers["X-Time-Off-Total-Count"] = str(len(time_off))
     def page(rows):
-        return rows[offset : offset + limit] if limit else rows[offset:]
+        return rows[offset : offset + limit]
     return {
         "organization_id": org.id,
         "name": org.name,
@@ -127,7 +127,7 @@ def organization_feed(
 def organization_dashboard(
     organization_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ):
@@ -194,7 +194,7 @@ def organization_dashboard(
         response.headers[f"X-{key.replace('_', '-')}-Total-Count"] = str(len(rows))
 
     def page(rows):
-        return rows if limit is None else rows[offset : offset + limit]
+        return rows[offset : offset + limit]
 
     return {
         "organization_id": org.id,

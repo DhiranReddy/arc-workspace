@@ -39,7 +39,7 @@ def time_off_for(org, actor, admin=False):
 def list_time_off(
     org_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user=Depends(current_user),
 ):
@@ -47,7 +47,7 @@ def list_time_off(
     actor = UUID(user["id"])
     rows = time_off_for(org, actor, actor in org.admin_ids)
     response.headers["X-Total-Count"] = str(len(rows))
-    return rows[offset : offset + limit] if limit else rows[offset:]
+    return rows[offset : offset + limit]
 
 
 @router.post("/organizations/{org_id}/time-off", status_code=201)

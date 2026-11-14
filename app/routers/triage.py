@@ -118,7 +118,7 @@ def take_in(
 def waiting_for_triage(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[TriageItem]:
@@ -127,7 +127,7 @@ def waiting_for_triage(
     waiting = [item for item in store.get_project_triage(project_id) if item.status == "new"]
     waiting = sorted(waiting, key=lambda item: item.created_at, reverse=True)
     response.headers["X-Total-Count"] = str(len(waiting))
-    return waiting[offset : offset + limit] if limit else waiting[offset:]
+    return waiting[offset : offset + limit]
 
 
 @router.post("/projects/{project_id}/triage/{item_id}/accept", response_model=Issue)

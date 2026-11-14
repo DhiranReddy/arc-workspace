@@ -342,7 +342,7 @@ def list_project_backlog(
 def list_project_holidays(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Holiday]:
@@ -362,7 +362,7 @@ def list_project_holidays(
         for holiday in store.get_project_holidays(project)
     ]
     response.headers["X-Total-Count"] = str(len(holidays))
-    return holidays[offset : offset + limit] if limit else holidays[offset:]
+    return holidays[offset : offset + limit]
 
 
 @router.delete("/projects/{project_id}/holidays/{holiday_id}", status_code=204)
@@ -440,7 +440,7 @@ def get_project_sprint_summary(
 def completion_gaps(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[dict]:
@@ -468,7 +468,7 @@ def completion_gaps(
         )
     rows = sorted(rows, key=lambda row: (row["end_date"], row["number"]), reverse=True)
     response.headers["X-Total-Count"] = str(len(rows))
-    return rows[offset : offset + limit] if limit else rows[offset:]
+    return rows[offset : offset + limit]
 
 
 @router.post("/projects/{project_id}/completion-gaps/{issue_id}", response_model=Issue)
@@ -641,7 +641,7 @@ def list_project_sprint_issues(
     project_id: UUID,
     sprint_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[IssueWithComments]:
@@ -650,7 +650,7 @@ def list_project_sprint_issues(
     project, _ = require_project_sprint(project_id, sprint_id, user)
     issues = store.get_sprint_issues(sprint_id)
     response.headers["X-Total-Count"] = str(len(issues))
-    issues = issues[offset : offset + limit] if limit else issues[offset:]
+    issues = issues[offset : offset + limit]
     said = Counter(comment.issue_id for comment in store.get_comments_on([i.id for i in issues]))
     risks = _risks(project, issues)
     return [
