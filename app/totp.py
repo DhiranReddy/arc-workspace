@@ -42,8 +42,10 @@ def accepted_step(secret: str, code: str, last_step: int, now: float | None = No
 def setup_link(secret: str, email: str, issuer: str) -> str:
     from urllib.parse import quote
 
-    label = quote(f"{issuer}:{email}")
-    return f"otpauth://totp/{label}?secret={secret}&issuer={quote(issuer)}"
+    # A slash in an account label must be percent-encoded, not interpreted as
+    # a new URI path segment by a password manager or authenticator.
+    label = quote(f"{issuer}:{email}", safe="")
+    return f"otpauth://totp/{label}?secret={secret}&issuer={quote(issuer, safe='')}"
 
 
 def recovery_codes(count: int = 8) -> list[str]:

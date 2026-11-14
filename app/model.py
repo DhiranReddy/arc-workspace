@@ -73,21 +73,99 @@ class _StreamControl:
                 logger.warning("Model stream cleanup failed (%s)", type(error).__name__)
 
 
-# Whether the project this work is for lets the model write. A project can
-# choose rules only; set wherever the project is read, so every call after it
-# in the same request -- or the same background job -- honours the choice.
-_allowed: ContextVar[bool] = ContextVar("model_allowed", default=True)
+# Whether the project this work is for lets the model write. This starts
+# fail-closed: a route or background job must bind a project policy before it
+# can call a provider. That prevents a newly added asynchronous path from
+# silently bypassing a project's Rules-mode choice.
+_allowed: ContextVar[bool] = ContextVar("model_allowed", default=False)
 _project: ContextVar[str | None] = ContextVar("model_project", default=None)
+_scope: ContextVar[tuple[str, str] | None] = ContextVar("model_scope", default=None)
 _health_lock = threading.Lock()
 _MAX_HEALTH_PROJECTS = 1000
 _health: OrderedDict[str, dict] = OrderedDict()
 _cache_lock = threading.Lock()
 _cache_generation = 0
+_scope_slots_lock = threading.Lock()
+_scope_active: dict[str, int] = {}
 
 
-def allow(allowed: bool, project_id: UUID | str | None = None) -> None:
+def allow(
+    allowed: bool,
+    project_id: UUID | str | None = None,
+    organization_id: UUID | str | None = None,
+) -> None:
     _allowed.set(allowed)
     _project.set(str(project_id) if project_id else None)
+    if organization_id:
+        _scope.set(("organization", str(organization_id)))
+    elif project_id:
+        # Personal/standalone projects still receive a durable budget; they
+        # simply cannot be charged to an organization that does not exist.
+        _scope.set(("project", str(project_id)))
+    else:
+        _scope.set(None)
+
+
+def _acquire_scope_slot(scope: tuple[str, str] | None) -> None:
+    """Bound concurrent provider work per durable usage scope.
+
+    The selected release topology permits one app process. The in-memory
+    active counter therefore covers every request in the supported runtime,
+    while request/token totals are persisted by the store across restarts.
+    """
+    if scope is None:
+        return
+    key = f"{scope[0]}:{scope[1]}"
+    with _scope_slots_lock:
+        active = _scope_active.get(key, 0)
+        if active >= settings.ai_scope_max_concurrent_calls:
+            from fastapi import HTTPException
+
+            raise HTTPException(
+                status_code=429,
+                detail="This workspace has reached its concurrent AI request limit.",
+                headers={"Retry-After": "1"},
+            )
+        _scope_active[key] = active + 1
+
+
+def _release_scope_slot(scope: tuple[str, str] | None) -> None:
+    if scope is None:
+        return
+    key = f"{scope[0]}:{scope[1]}"
+    with _scope_slots_lock:
+        active = _scope_active.get(key, 0)
+        if active <= 1:
+            _scope_active.pop(key, None)
+        else:
+            _scope_active[key] = active - 1
+
+
+def _reserve_scope_usage(scope: tuple[str, str] | None, input_chars: int, max_tokens: int) -> bool:
+    """Reserve persisted usage before an external provider sees the prompt."""
+    if scope is None:
+        # Direct unit calls without a bound project deliberately retain the
+        # historical no-provider-accounting behavior. Routes and jobs bind a
+        # project through ``allow`` before invoking a model function.
+        return False
+    from .store import store
+
+    store.reserve_ai_usage(UUID(scope[1]), scope[0], input_chars, max_tokens)
+    return True
+
+
+def _settle_scope_usage(scope: tuple[str, str] | None, success: bool, elapsed: float) -> None:
+    if scope is None:
+        return
+    from .store import store
+
+    store.settle_ai_usage(UUID(scope[1]), scope[0], success, elapsed)
+
+
+def reset_scope_limits() -> None:
+    """Clear only transient per-process concurrency state (used by tests)."""
+    with _scope_slots_lock:
+        _scope_active.clear()
 
 
 def _record(project_id: str | None, success: bool, elapsed: float) -> None:
@@ -179,7 +257,9 @@ def name() -> str:
 
 def configured() -> bool:
     """Whether this server has a model at all, whatever a project chose."""
-    return settings.model_provider == "local" or bool(settings.anthropic_api_key)
+    return settings.ai_enabled and (
+        settings.model_provider == "local" or bool(settings.anthropic_api_key)
+    )
 
 
 def available() -> bool:
@@ -217,12 +297,30 @@ def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | No
         _record(project_id, False, time.monotonic() - started)
         return None
     max_tokens = _output_budget(max_tokens)
-    if settings.model_provider == "local":
-        answer = _ask_local(system, prompt, max_tokens)
-    else:
-        answer = _ask_anthropic(system, prompt, max_tokens, **options)
-    _record(project_id, bool(answer), time.monotonic() - started)
-    return answer
+    scope = _scope.get()
+    provider_configured = configured()
+    if not provider_configured:
+        _record(project_id, False, time.monotonic() - started)
+        return None
+    if provider_configured:
+        _acquire_scope_slot(scope)
+    reserved = False
+    answer = None
+    try:
+        if provider_configured:
+            reserved = _reserve_scope_usage(scope, len(system) + len(prompt), max_tokens)
+        if settings.model_provider == "local":
+            answer = _ask_local(system, prompt, max_tokens)
+        else:
+            answer = _ask_anthropic(system, prompt, max_tokens, **options)
+        return answer
+    finally:
+        elapsed = time.monotonic() - started
+        _record(project_id, bool(answer), elapsed)
+        if reserved:
+            _settle_scope_usage(scope, bool(answer), elapsed)
+        if provider_configured:
+            _release_scope_slot(scope)
 
 
 def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str | None:
@@ -355,13 +453,31 @@ def stream(
         _record(project_id, False, time.monotonic() - started)
         return
     max_tokens = _output_budget(max_tokens)
+    scope = _scope.get()
+    provider_configured = configured()
+    if not provider_configured:
+        _record(project_id, False, time.monotonic() - started)
+        return
+    if provider_configured:
+        _acquire_scope_slot(scope)
+    reserved = False
+    try:
+        if provider_configured:
+            reserved = _reserve_scope_usage(scope, len(system) + len(prompt), max_tokens)
+    except Exception:
+        if provider_configured:
+            _release_scope_slot(scope)
+        raise
     if not _stream_slots.acquire(blocking=False):
+        if provider_configured:
+            _release_scope_slot(scope)
+        if reserved:
+            _settle_scope_usage(scope, False, time.monotonic() - started)
         _record(project_id, False, time.monotonic() - started)
         return
     control = _StreamControl(started + settings.model_timeout_seconds, cancelled)
     produce = _stream_local if settings.model_provider == "local" else _stream_anthropic
     pieces: queue.Queue = queue.Queue(maxsize=_STREAM_QUEUE_SIZE)
-    wrote = False
     completed = False
 
     def put(kind, piece=None):
@@ -409,6 +525,12 @@ def stream(
             finally:
                 _active_stream.reset(token)
                 _stream_slots.release()
+                elapsed = time.monotonic() - started
+                _record(project_id, success, elapsed)
+                if reserved:
+                    _settle_scope_usage(scope, success, elapsed)
+                if provider_configured:
+                    _release_scope_slot(scope)
 
     worker = threading.Thread(
         target=copy_context().run, args=(work,), daemon=True, name="arc-model-stream"
@@ -417,6 +539,10 @@ def stream(
         worker.start()
     except Exception:
         _stream_slots.release()
+        if provider_configured:
+            _release_scope_slot(scope)
+        if reserved:
+            _settle_scope_usage(scope, False, time.monotonic() - started)
         raise
     try:
         while not control.stopped():
@@ -431,13 +557,11 @@ def stream(
             if kind in {"done", "failed"}:
                 completed = kind == "done"
                 break
-            wrote = True
             yield piece
     finally:
         control.cancel()
         if outcome is not None:
             outcome["complete"] = completed
-        _record(project_id, wrote and completed, time.monotonic() - started)
 
 
 def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str]:

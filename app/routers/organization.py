@@ -67,6 +67,35 @@ def organizations(
     return rows[offset : offset + limit] if limit else rows[offset:]
 
 
+@router.get("/organizations/{organization_id}/ai-usage")
+def organization_ai_usage(
+    organization_id: UUID,
+    response: Response,
+    limit: int = Query(default=31, ge=1, le=366),
+    user: dict[str, str] = Depends(current_user),
+):
+    """Organization-admin operational totals, never model content or identity."""
+    org = organization_for(organization_id, user, admin=True)
+    rows = sorted(
+        store.workspace_records("ai_usage", scope_id=org.id, scope_type="organization"),
+        key=lambda row: row.day,
+        reverse=True,
+    )
+    response.headers["X-Total-Count"] = str(len(rows))
+    return [
+        {
+            "day": row.day,
+            "requests": row.requests,
+            "reserved_tokens": row.reserved_tokens,
+            "input_chars": row.input_chars,
+            "successes": row.successes,
+            "fallbacks": row.fallbacks,
+            "total_latency_ms": row.total_latency_ms,
+        }
+        for row in rows[:limit]
+    ]
+
+
 @router.get("/organizations/{organization_id}/feed")
 def organization_feed(
     organization_id: UUID,

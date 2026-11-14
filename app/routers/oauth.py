@@ -15,6 +15,7 @@ import secrets
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from time import monotonic
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -93,8 +94,11 @@ def _call(url: str, data: dict | None = None, token: str = "") -> dict | list:
         headers["Authorization"] = f"Bearer {token}"
     body = urllib.parse.urlencode(data).encode() if data is not None else None
     request = urllib.request.Request(url, body, headers)
-    with open_without_redirects(request, timeout=10, allowed_hosts=OUTBOUND_HOSTS) as reply:
-        return json.loads(read_limited(reply, maximum_bytes=2_000_000))
+    deadline_at = monotonic() + 10
+    with open_without_redirects(
+        request, timeout=10, allowed_hosts=OUTBOUND_HOSTS, deadline_at=deadline_at
+    ) as reply:
+        return json.loads(read_limited(reply, maximum_bytes=2_000_000, deadline_at=deadline_at))
 
 
 def _who(name: str, access_token: str) -> tuple[str, str]:
@@ -118,7 +122,10 @@ def _who(name: str, access_token: str) -> tuple[str, str]:
 def sign_in_providers() -> dict:
     """Which providers the sign-in page may offer -- those set up on this server
     -- and where the desktop app is downloaded, if anywhere."""
-    return {"providers": configured(), "desktop_download_url": settings.desktop_download_url}
+    return {
+        "providers": configured(),
+        "desktop_download_url": settings.desktop_download_url if settings.desktop_enabled else "",
+    }
 
 
 @router.get("/oauth/{name}/start")

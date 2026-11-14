@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .. import ratelimit
 from ..calculations import build_member_summary
+from ..config import settings
 from ..delivery import drain_outbox, queue_assignments
 from ..dependencies import (
     current_user,
@@ -137,14 +138,15 @@ def create_project_sprint(
 def list_project_sprints(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Sprint]:
     require_project_member(project_id, user)
-    sprints = store.get_project_sprints(project_id)
-    response.headers["X-Total-Count"] = str(len(sprints))
-    return sprints[offset : offset + limit] if limit else sprints[offset:]
+    sprints, total = store.get_project_sprints_page(project_id, offset, limit)
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Has-More"] = str(offset + len(sprints) < total).lower()
+    return sprints
 
 
 @router.post("/projects/{project_id}/holidays", response_model=Holiday, status_code=201)
@@ -751,6 +753,8 @@ def create_project_issue(
         if not fresh or fresh.get("token_version", "1") != user.get("token_version", "1"):
             raise HTTPException(status_code=401, detail="Invalid or expired token")
         project = require_project_member(project_id, fresh)
+        if store.project_issue_count(project.id) >= settings.max_stories_per_project:
+            raise HTTPException(status_code=422, detail="This project has reached its story limit")
         if issue.sprint_id:
             project, sprint = require_open_project_sprint(project_id, issue.sprint_id, fresh)
             sprint_name = sprint.name
@@ -941,19 +945,35 @@ def list_issue_comments(
     project_id: UUID,
     issue_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    after_created_at: str | None = Query(default=None, min_length=20, max_length=40),
+    after_id: UUID | None = None,
     user: dict[str, str] = Depends(current_user),
 ) -> list[CommentView]:
-    """The discussion on a story, oldest first.
+    """A bounded chronological discussion page with cursor-based continuation.
 
     Read when the story is opened rather than with the workspace: every
     story's comments on every re-read is the cost the workspace just shed.
     """
     _project_issue(project_id, issue_id, user)
-    comments = store.get_issue_comments(issue_id)
-    response.headers["X-Total-Count"] = str(len(comments))
-    comments = comments[offset : offset + limit] if limit else comments[offset:]
+    if (after_id is None) != (after_created_at is None):
+        raise HTTPException(422, detail="Both comment cursor fields are required")
+    if after_id is not None and after_created_at is not None:
+        try:
+            cursor_at = datetime.fromisoformat(after_created_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(422, detail="Invalid comment cursor") from exc
+        if cursor_at.tzinfo is None:
+            raise HTTPException(422, detail="Comment cursor must include a timezone")
+        comments, total, has_more = store.get_issue_comments_after_page(
+            issue_id, after_created_at, after_id, limit
+        )
+        response.headers["X-Has-More"] = str(has_more).lower()
+    else:
+        comments, total = store.get_issue_comments_page(issue_id, offset, limit)
+        response.headers["X-Has-More"] = str(offset + len(comments) < total).lower()
+    response.headers["X-Total-Count"] = str(total)
     return [_shown(comment) for comment in comments]
 
 

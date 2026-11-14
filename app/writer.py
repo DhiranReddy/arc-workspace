@@ -413,7 +413,9 @@ def digest(
 ) -> Digest:
     """What others did since you last looked -- not what you did yourself.
     `summarise=False` keeps it to the list, with no model asked."""
-    model.allow(project.use_model, project.id)  # also sent on a schedule, outside a request
+    model.allow(
+        project.use_model, project.id, project.organization_id
+    )  # also sent on a schedule, outside a request
     me = user["id"]
     happened = [
         item
@@ -829,7 +831,9 @@ Reply with JSON only:
 
 
 def triage_draft(project: Project, source: str, title: str, body: str) -> StoryDraft:
-    model.allow(project.use_model, project.id)  # drafted in the background, outside a request
+    model.allow(
+        project.use_model, project.id, project.organization_id
+    )  # drafted in the background, outside a request
     """A story drafted from an outside report. Without a model, the report as it came."""
     fallback = StoryDraft(
         title=title[:200],

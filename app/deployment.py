@@ -188,18 +188,27 @@ def deployment_report(config: Settings) -> DeploymentReport:
         blockers.append("APP_VERSION must identify the deployed release or commit")
     if config.log_format != "json":
         blockers.append("set LOG_FORMAT=json for production log collection")
-    if not _https_url(config.desktop_download_url):
-        blockers.append("DESKTOP_DOWNLOAD_URL must be an HTTPS release URL")
-    if not _https_artifact_url(config.desktop_macos_url, ".dmg"):
-        blockers.append("DESKTOP_MACOS_URL must be an HTTPS .dmg installer URL")
-    if not _https_artifact_url(config.desktop_windows_url, ".exe"):
-        blockers.append("DESKTOP_WINDOWS_URL must be an HTTPS .exe installer URL")
+    if config.desktop_enabled:
+        if not _https_url(config.desktop_download_url):
+            blockers.append("DESKTOP_DOWNLOAD_URL must be an HTTPS release URL")
+        if not _https_artifact_url(config.desktop_macos_url, ".dmg"):
+            blockers.append("DESKTOP_MACOS_URL must be an HTTPS .dmg installer URL")
+        if not _https_artifact_url(config.desktop_windows_url, ".exe"):
+            blockers.append("DESKTOP_WINDOWS_URL must be an HTTPS .exe installer URL")
     if not _sentry_dsn(config.sentry_dsn):
         blockers.append("configure a complete HTTPS SENTRY_DSN for production error reporting")
-    if config.model_provider == "anthropic" and not config.anthropic_api_key:
+    if config.ai_enabled and config.model_provider == "anthropic" and not config.anthropic_api_key:
         blockers.append(
             "configure ANTHROPIC_API_KEY or deliberately select the local model provider"
         )
+    if config.ai_enabled and config.model_provider == "anthropic":
+        if config.ai_provider_data_retention_days is None:
+            blockers.append(
+                "record approved AI_PROVIDER_DATA_RETENTION_DAYS "
+                "for the hosted provider account"
+            )
+        if "@" not in config.ai_data_owner or any(char.isspace() for char in config.ai_data_owner):
+            blockers.append("AI_DATA_OWNER must be a monitored owner email for hosted AI data use")
 
     google = _credential_pair(
         "Google", config.google_client_id, config.google_client_secret, blockers
@@ -221,10 +230,11 @@ def deployment_report(config: Settings) -> DeploymentReport:
             Fernet(config.calendar_encryption_key.encode())
         except (ValueError, TypeError):
             blockers.append("CALENDAR_ENCRYPTION_KEY must be a valid, stable Fernet key")
-    if not config.receipt_scan_required:
-        blockers.append("RECEIPT_SCAN_REQUIRED must be true for production uploads")
-    elif not config.receipt_scan_host:
-        blockers.append("RECEIPT_SCAN_HOST is required when receipt scanning is enforced")
+    if config.receipt_uploads_enabled:
+        if not config.receipt_scan_required:
+            blockers.append("RECEIPT_SCAN_REQUIRED must be true when receipt uploads are enabled")
+        elif not config.receipt_scan_host:
+            blockers.append("RECEIPT_SCAN_HOST is required when receipt scanning is enforced")
 
     return DeploymentReport(tuple(blockers), tuple(warnings))
 

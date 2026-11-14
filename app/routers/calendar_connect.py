@@ -8,6 +8,7 @@ import secrets
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -85,8 +86,13 @@ def call(url, *, form=None, body=None, token=None):
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers)
     try:
-        with open_without_redirects(request, timeout=15, allowed_hosts=OUTBOUND_HOSTS) as result:
-            return json.loads(read_limited(result, maximum_bytes=2_000_000))
+        deadline_at = monotonic() + 15
+        with open_without_redirects(
+            request, timeout=15, allowed_hosts=OUTBOUND_HOSTS, deadline_at=deadline_at
+        ) as result:
+            return json.loads(
+                read_limited(result, maximum_bytes=2_000_000, deadline_at=deadline_at)
+            )
     except Exception as error:
         # Never log a URL, provider body or token; these can contain secrets.
         raise HTTPException(
@@ -202,6 +208,7 @@ def callback(provider: str, request: Request, state: str = "", code: str = "", e
         provider=provider,
         encrypted_refresh=cipher().encrypt(tokens["refresh_token"].encode()).decode(),
     )
+
     def save_connection():
         live_actor(user, data["token"])
         store.save_workspace_record("calendar_connections", connection)

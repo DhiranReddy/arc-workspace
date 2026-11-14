@@ -3,7 +3,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from threading import RLock
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import HTTPException
 from pymongo import IndexModel, MongoClient, ReturnDocument, timeout
@@ -138,6 +138,70 @@ class MemoryStore:
         model = WORKSPACE_COLLECTIONS[collection]
         return self._put(collection, model.model_validate(record))
 
+    def reserve_ai_usage(
+        self, scope_id: UUID, scope_type: str, input_chars: int, max_output_tokens: int
+    ):
+        """Atomically reserve a bounded AI allowance for a scope's UTC day.
+
+        Reservations use the caller's maximum output request, not provider
+        pricing telemetry, so an absent/malformed provider usage report can
+        never let a scope exceed its configured ceiling.
+        """
+        from .workspace_models import AiUsage
+
+        day = datetime.now(UTC).date().isoformat()
+        record_id = uuid5(NAMESPACE_URL, f"arc:ai-usage:{scope_type}:{scope_id}:{day}")
+        reserved_tokens = max(1, (input_chars + 3) // 4) + max_output_tokens
+
+        def apply():
+            rows = self.workspace_records("ai_usage", id=record_id)
+            row = rows[0] if rows else AiUsage(
+                id=record_id, scope_id=scope_id, scope_type=scope_type, day=day
+            )
+            if row.requests + 1 > settings.ai_scope_daily_requests:
+                raise HTTPException(
+                    status_code=429,
+                    detail="This workspace has reached its daily AI request allowance.",
+                    headers={"Retry-After": "3600"},
+                )
+            if row.reserved_tokens + reserved_tokens > settings.ai_scope_daily_reserved_tokens:
+                raise HTTPException(
+                    status_code=429,
+                    detail="This workspace has reached its daily AI token allowance.",
+                    headers={"Retry-After": "3600"},
+                )
+            row.requests += 1
+            row.reserved_tokens += reserved_tokens
+            row.input_chars += input_chars
+            row.updated_at = datetime.now(UTC)
+            return self.save_workspace_record("ai_usage", row)
+
+        return self.atomic(apply)
+
+    def settle_ai_usage(
+        self, scope_id: UUID, scope_type: str, success: bool, elapsed: float
+    ) -> None:
+        """Persist outcome-only metrics; prompts and answers are never retained."""
+        from .workspace_models import AiUsage
+
+        day = datetime.now(UTC).date().isoformat()
+        record_id = uuid5(NAMESPACE_URL, f"arc:ai-usage:{scope_type}:{scope_id}:{day}")
+
+        def apply():
+            rows = self.workspace_records("ai_usage", id=record_id)
+            if not rows:
+                return
+            row: AiUsage = rows[0]
+            if success:
+                row.successes += 1
+            else:
+                row.fallbacks += 1
+            row.total_latency_ms += max(0, round(elapsed * 1000))
+            row.updated_at = datetime.now(UTC)
+            self.save_workspace_record("ai_usage", row)
+
+        self.atomic(apply)
+
     def recent_audit_events(self, organization_id: UUID, limit=100):
         return sorted(
             self.workspace_records("audit_events", organization_id=organization_id),
@@ -235,6 +299,9 @@ class MemoryStore:
                 issue.number = self.next_issue_number(issue.project_id)
             return self._put("issues", issue)
 
+    def project_issue_count(self, project_id: UUID) -> int:
+        return sum(issue.project_id == project_id for issue in self.issues.values())
+
     def next_issue_number(self, project_id: UUID) -> int:
         """The project's next story number, handed out once.
 
@@ -245,6 +312,10 @@ class MemoryStore:
         counter = self.counters.get(project_id) or self._highest_issue_number(project_id)
         self.counters[project_id] = counter + 1
         return counter + 1
+
+    def delete_project_counter(self, project_id: UUID) -> None:
+        """Discard the per-project story-number allocator with its project."""
+        self.counters.pop(project_id, None)
 
     def _highest_issue_number(self, project_id: UUID) -> int:
         """Where the counter starts for a project that predates it."""
@@ -449,6 +520,9 @@ class MemoryStore:
     def get_organization_projects(self, organization_id: UUID) -> list[Project]:
         return [p for p in self.projects.values() if p.organization_id == organization_id]
 
+    def organization_project_count(self, organization_id: UUID) -> int:
+        return sum(project.organization_id == organization_id for project in self.projects.values())
+
     def save_organization_announcement(self, item: OrganizationAnnouncement):
         return self._put("organization_announcements", item)
 
@@ -486,12 +560,31 @@ class MemoryStore:
     def get_project_sprints(self, project_id: UUID) -> list[Sprint]:
         return [sprint for sprint in self.sprints.values() if sprint.project_id == project_id]
 
+    def get_project_sprints_page(
+        self, project_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Sprint], int]:
+        rows = sorted(
+            self.get_project_sprints(project_id),
+            key=lambda sprint: (sprint.start_date, str(sprint.id)),
+            reverse=True,
+        )
+        return rows[offset : offset + limit], len(rows)
+
     def get_project_invitations(self, project_id: UUID) -> list[Invitation]:
         return [
             invitation
             for invitation in self.invitations.values()
             if invitation.project_id == project_id
         ]
+
+    def get_project_invitations_page(
+        self, project_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Invitation], int]:
+        rows = sorted(
+            self.get_project_invitations(project_id),
+            key=lambda invitation: str(invitation.id),
+        )
+        return rows[offset : offset + limit], len(rows)
 
     def find_project_by_key(self, owner_id: UUID, key: str) -> Project | None:
         return next(
@@ -510,10 +603,25 @@ class MemoryStore:
             if project.owner_id == user_id or user_id in project.member_ids
         ]
 
+    def get_user_projects_page(
+        self, user_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Project], int]:
+        rows = sorted(
+            self.get_user_projects(user_id),
+            key=lambda project: (project.name, str(project.id)),
+        )
+        return rows[offset : offset + limit], len(rows)
+
     def get_project_members(self, project: Project) -> list[Member]:
         return [
             self.members[member_id] for member_id in project.member_ids if member_id in self.members
         ]
+
+    def get_project_members_page(
+        self, project: Project, offset: int, limit: int
+    ) -> tuple[list[Member], int]:
+        ids = project.member_ids[offset : offset + limit]
+        return [self.members[item] for item in ids if item in self.members], len(project.member_ids)
 
     def add_invitation(self, invitation: Invitation) -> Invitation:
         return self._put("invitations", invitation)
@@ -742,7 +850,25 @@ class MemoryStore:
 
     def get_issue_comments(self, issue_id: UUID) -> list[Comment]:
         found = [comment for comment in self.comments.values() if comment.issue_id == issue_id]
-        return sorted(found, key=lambda comment: comment.created_at)
+        return sorted(found, key=lambda comment: (comment.created_at, comment.id))
+
+    def get_issue_comments_page(
+        self, issue_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Comment], int]:
+        found = self.get_issue_comments(issue_id)
+        return found[offset : offset + limit], len(found)
+
+    def get_issue_comments_after_page(
+        self, issue_id: UUID, after_created_at: str, after_id: UUID, limit: int
+    ) -> tuple[list[Comment], int, bool]:
+        found = self.get_issue_comments(issue_id)
+        total = len(found)
+        cursor_at = datetime.fromisoformat(after_created_at.replace("Z", "+00:00"))
+        following = [
+            comment for comment in found if (comment.created_at, comment.id) > (cursor_at, after_id)
+        ]
+        page = following[:limit]
+        return page, total, len(following) > len(page)
 
     def get_project_comments(self, project_id: UUID) -> list[Comment]:
         return [comment for comment in self.comments.values() if comment.project_id == project_id]
@@ -864,7 +990,12 @@ class MongoStore(MemoryStore):
     # of these, or Mongo falls back to a collection scan and we are back where
     # we started.
     indexes = {
-        **{name: ["user_id"] for name in WORKSPACE_COLLECTIONS if name != "audit_events"},
+        **{
+            name: ["user_id"]
+            for name in WORKSPACE_COLLECTIONS
+            if name not in {"audit_events", "ai_usage"}
+        },
+        "ai_usage": ["scope_id", "day"],
         "audit_events": ["organization_id", "at"],
         "organizations": ["member_ids", "admin_ids"],
         "organization_announcements": ["organization_id", "created_at"],
@@ -1090,6 +1221,11 @@ class MongoStore(MemoryStore):
             ]
         )
         self.database["projects"].create_index([("id", 1)])
+        self.database["projects"].create_index([("member_ids", 1), ("name", 1), ("id", 1)])
+        self.database["projects"].create_index([("owner_id", 1), ("name", 1), ("id", 1)])
+        self.database["sprints"].create_index([("project_id", 1), ("start_date", -1), ("id", -1)])
+        self.database["invitations"].create_index([("project_id", 1), ("id", 1)])
+        self.database["comments"].create_index([("issue_id", 1), ("created_at", 1), ("id", 1)])
         self.database["issues"].create_index(
             [
                 ("project_id", 1),
@@ -1303,6 +1439,9 @@ class MongoStore(MemoryStore):
     def get_organization_projects(self, organization_id: UUID) -> list[Project]:
         return self._many("projects", Project, organization_id=str(organization_id))
 
+    def organization_project_count(self, organization_id: UUID) -> int:
+        return self.database["projects"].count_documents({"organization_id": str(organization_id)})
+
     def get_organization_announcement(self, item_id: UUID):
         return self._one("organization_announcements", OrganizationAnnouncement, id=str(item_id))
 
@@ -1351,7 +1490,7 @@ class MongoStore(MemoryStore):
         total = collection.count_documents(query, **self._session_options())
         rows = (
             collection.find(query, **self._session_options())
-            .sort([("created_at", -1), ("id", -1)])
+            .sort([("created_at", 1), ("id", 1)])
             .skip(offset)
             .limit(limit)
         )
@@ -1386,7 +1525,7 @@ class MongoStore(MemoryStore):
         total = collection.count_documents(query, **self._session_options())
         rows = (
             collection.find(query, **self._session_options())
-            .sort([("created_at", -1), ("id", -1)])
+            .sort([("created_at", 1), ("id", 1)])
             .skip(offset)
             .limit(limit)
         )
@@ -1427,7 +1566,57 @@ class MongoStore(MemoryStore):
 
     def get_issue_comments(self, issue_id: UUID) -> list[Comment]:
         found = self._many("comments", Comment, issue_id=str(issue_id))
-        return sorted(found, key=lambda comment: comment.created_at)
+        return sorted(found, key=lambda comment: (comment.created_at, comment.id))
+
+    def get_issue_comments_page(
+        self, issue_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Comment], int]:
+        query = {"issue_id": str(issue_id)}
+        collection = self.database["comments"]
+        total = collection.count_documents(query)
+        rows = (
+            collection.find(query, **self._session_options())
+            .sort([("created_at", -1), ("id", -1)])
+            .skip(offset)
+            .limit(limit)
+        )
+        page = [
+            Comment.model_validate({key: value for key, value in row.items() if key != "_id"})
+            for row in rows
+        ]
+        return (
+            page,
+            total,
+        )
+
+    def get_issue_comments_after_page(
+        self, issue_id: UUID, after_created_at: str, after_id: UUID, limit: int
+    ) -> tuple[list[Comment], int, bool]:
+        base = {"issue_id": str(issue_id)}
+        collection = self.database["comments"]
+        total = collection.count_documents(base)
+        query = {
+            **base,
+            "$or": [
+                {"created_at": {"$gt": after_created_at}},
+                {"created_at": after_created_at, "id": {"$gt": str(after_id)}},
+            ],
+        }
+        rows = list(
+            collection.find(query, **self._session_options())
+            .sort([("created_at", 1), ("id", 1)])
+            .limit(limit + 1)
+        )
+        has_more = len(rows) > limit
+        page = rows[:limit]
+        return (
+            [
+                Comment.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in page
+            ],
+            total,
+            has_more,
+        )
 
     def get_project_comments(self, project_id: UUID) -> list[Comment]:
         return self._many("comments", Comment, project_id=str(project_id))
@@ -1637,8 +1826,42 @@ class MongoStore(MemoryStore):
     def get_project_sprints(self, project_id: UUID) -> list[Sprint]:
         return self._many("sprints", Sprint, project_id=str(project_id))
 
+    def get_project_sprints_page(
+        self, project_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Sprint], int]:
+        collection = self.database["sprints"]
+        query = {"project_id": str(project_id)}
+        total = collection.count_documents(query)
+        rows = (
+            collection.find(query).sort([("start_date", -1), ("id", -1)]).skip(offset).limit(limit)
+        )
+        return (
+            [
+                Sprint.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in rows
+            ],
+            total,
+        )
+
     def get_project_invitations(self, project_id: UUID) -> list[Invitation]:
         return self._many("invitations", Invitation, project_id=str(project_id))
+
+    def get_project_invitations_page(
+        self, project_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Invitation], int]:
+        collection = self.database["invitations"]
+        query = {"project_id": str(project_id)}
+        total = collection.count_documents(query)
+        rows = collection.find(query).sort("id", 1).skip(offset).limit(limit)
+        return (
+            [
+                Invitation.model_validate(
+                    {key: value for key, value in row.items() if key != "_id"}
+                )
+                for row in rows
+            ],
+            total,
+        )
 
     def _sprint_ids(self, project: Project) -> list[str]:
         return [
@@ -1656,6 +1879,9 @@ class MongoStore(MemoryStore):
             for issue in self._many("issues", Issue, project_id=str(project.id))
             if not issue.split_into
         ]
+
+    def project_issue_count(self, project_id: UUID) -> int:
+        return self.database["issues"].count_documents({"project_id": str(project_id)})
 
     def get_project_issues_page(
         self,
@@ -1755,6 +1981,9 @@ class MongoStore(MemoryStore):
                 )
                 return highest + 1
         return number
+
+    def delete_project_counter(self, project_id: UUID) -> None:
+        self.database["counters"].delete_one({"_id": str(project_id)}, **self._session_options())
 
     def get_backlog(self, project_id: UUID) -> list[Issue]:
         return [
@@ -1860,11 +2089,42 @@ class MongoStore(MemoryStore):
         # Preserved in the project's own order, which is how the lead sees them.
         return [found[member_id] for member_id in project.member_ids if member_id in found]
 
+    def get_project_members_page(
+        self, project: Project, offset: int, limit: int
+    ) -> tuple[list[Member], int]:
+        member_ids = [str(item) for item in project.member_ids[offset : offset + limit]]
+        rows = self.database["members"].find({"id": {"$in": member_ids}})
+        found = {
+            UUID(row["id"]): Member.model_validate(
+                {key: value for key, value in row.items() if key != "_id"}
+            )
+            for row in rows
+        }
+        page = [
+            found[item] for item in project.member_ids[offset : offset + limit] if item in found
+        ]
+        return page, len(project.member_ids)
+
     def get_user_projects(self, user_id: UUID) -> list[Project]:
         return self._many(
             "projects",
             Project,
             **{"$or": [{"owner_id": str(user_id)}, {"member_ids": str(user_id)}]},
+        )
+
+    def get_user_projects_page(
+        self, user_id: UUID, offset: int, limit: int
+    ) -> tuple[list[Project], int]:
+        collection = self.database["projects"]
+        query = {"$or": [{"owner_id": str(user_id)}, {"member_ids": str(user_id)}]}
+        total = collection.count_documents(query)
+        rows = collection.find(query).sort([("name", 1), ("id", 1)]).skip(offset).limit(limit)
+        return (
+            [
+                Project.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in rows
+            ],
+            total,
         )
 
     def find_project_by_key(self, owner_id: UUID, key: str) -> Project | None:

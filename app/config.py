@@ -19,9 +19,12 @@ class Settings(BaseSettings):
     mongodb_database: str = "ai_auto_scrum"
     mongodb_server_selection_timeout_ms: int = Field(default=5000, ge=1000, le=60000)
     auth_secret: str = Field(min_length=32)
-    # Which model answers: "anthropic" (needs a key) or "local" (a Hugging Face
-    # model through MLX, for trying the product out without one). Neither is
-    # required: everything falls back to its rule-based path.
+    # Hosted/local AI is an explicit deployable capability. Turning it off
+    # makes every project Rules mode even if its saved preference was AI mode,
+    # so a web pilot cannot accidentally send data to a provider.
+    ai_enabled: bool = True
+    # Which model answers when AI is enabled: "anthropic" (needs a key) or
+    # "local" (a Hugging Face model through MLX). Rules mode needs neither.
     model_provider: Literal["anthropic", "local"] = "anthropic"
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5"
@@ -32,6 +35,21 @@ class Settings(BaseSettings):
     model_max_input_chars: int = Field(default=120_000, ge=1_000, le=500_000)
     model_max_output_tokens: int = Field(default=4_000, ge=1, le=8_000)
     model_max_concurrent_streams: int = Field(default=4, ge=1, le=32)
+    # Every hosted request reserves its maximum input/output allowance against
+    # its organization (or a standalone project's) UTC-day budget. The ceiling
+    # is deliberately an upper bound rather than a provider-price estimate so
+    # it remains safe when a provider changes prices or usage reporting.
+    ai_scope_daily_requests: int = Field(default=250, ge=1, le=100_000)
+    ai_scope_daily_reserved_tokens: int = Field(default=500_000, ge=1_000, le=100_000_000)
+    ai_scope_max_concurrent_calls: int = Field(default=8, ge=1, le=128)
+    max_projects_per_organization: int = Field(default=250, ge=1, le=10_000)
+    max_stories_per_project: int = Field(default=20_000, ge=1, le=1_000_000)
+    max_account_export_bytes: int = Field(default=25_000_000, ge=1_000_000, le=500_000_000)
+    # These are an explicit release record for hosted-provider data handling.
+    # They describe the approved provider/account setting; Arc never sends
+    # prompts to a provider when AI is disabled or a project selects Rules mode.
+    ai_provider_data_retention_days: int | None = Field(default=None, ge=0, le=3650)
+    ai_data_owner: str = ""
     local_model: str = "mlx-community/Qwen2.5-7B-Instruct-4bit"
     # A small model is slow, so this caps what any one call may generate.
     local_model_max_tokens: int = 1200
@@ -75,6 +93,11 @@ class Settings(BaseSettings):
     # instead of sending visitors to a broken release URL.
     desktop_macos_url: str = ""
     desktop_windows_url: str = ""
+    # Capabilities are enabled by default for local development so existing
+    # expense workflows remain usable. Production manifests opt in explicitly
+    # after the supporting service and signed artifacts are ready.
+    desktop_enabled: bool = False
+    receipt_uploads_enabled: bool = True
     # Where errors are reported: a Sentry DSN (pip install '.[observability]').
     # Empty: they are logged, and only logged.
     sentry_dsn: str = ""

@@ -55,8 +55,11 @@ def readiness():
         database_runtime_restricted=restricted,
         https_configured=settings.public_url.startswith("https://"),
         receipt_scanning_configured=bool(
-            settings.receipt_scan_host and settings.receipt_scan_required
+            settings.receipt_uploads_enabled
+            and settings.receipt_scan_host
+            and settings.receipt_scan_required
         ),
+        receipt_uploads_enabled=settings.receipt_uploads_enabled,
         company_sso_available=False,
         backup_and_restore_review=(
             "Operator must configure off-site destination, "

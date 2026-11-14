@@ -113,6 +113,22 @@ class ActionDelivery(BaseModel):
     lease_until: datetime | None = None
 
 
+class AiUsage(BaseModel):
+    """Durable, content-free AI allowance and operational metrics for one scope/day."""
+
+    id: UUID
+    scope_id: UUID
+    scope_type: Literal["organization", "project"]
+    day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    requests: int = Field(default=0, ge=0)
+    reserved_tokens: int = Field(default=0, ge=0)
+    input_chars: int = Field(default=0, ge=0)
+    successes: int = Field(default=0, ge=0)
+    fallbacks: int = Field(default=0, ge=0)
+    total_latency_ms: int = Field(default=0, ge=0)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 class OutboxDelivery(BaseModel):
     """A committed external side effect, leased so several workers may drain it."""
 
@@ -191,4 +207,5 @@ WORKSPACE_COLLECTIONS = {
     "audit_events": AuditEvent,
     "calendar_connections": CalendarConnection,
     "action_deliveries": ActionDelivery,
+    "ai_usage": AiUsage,
 }

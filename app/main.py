@@ -221,14 +221,14 @@ def sitemap(request: Request) -> Response:
 
 @app.get("/downloads/macos", include_in_schema=False)
 def download_macos():
-    if not settings.desktop_macos_url:
+    if not settings.desktop_enabled or not settings.desktop_macos_url:
         raise HTTPException(status_code=503, detail="The macOS installer is not published yet")
     return RedirectResponse(settings.desktop_macos_url, status_code=307)
 
 
 @app.get("/downloads/windows", include_in_schema=False)
 def download_windows():
-    if not settings.desktop_windows_url:
+    if not settings.desktop_enabled or not settings.desktop_windows_url:
         raise HTTPException(status_code=503, detail="The Windows installer is not published yet")
     return RedirectResponse(settings.desktop_windows_url, status_code=307)
 
@@ -236,8 +236,8 @@ def download_windows():
 @app.get("/downloads/availability", include_in_schema=False)
 def download_availability():
     return {
-        "macos": bool(settings.desktop_macos_url),
-        "windows": bool(settings.desktop_windows_url),
+        "macos": bool(settings.desktop_enabled and settings.desktop_macos_url),
+        "windows": bool(settings.desktop_enabled and settings.desktop_windows_url),
     }
 
 

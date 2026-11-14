@@ -31,12 +31,17 @@ from ..company import (
     public_name,
     review_business,
 )
+from ..config import settings
 from ..dependencies import current_user
 from ..store import store
 from ..workspace import identity
 from .access import organization_for
 
 router = APIRouter(tags=["company operations"])
+
+# CSV responses are rendered in memory today. Keep them bounded until exports
+# move to a streamed/background artifact pipeline.
+MAX_EXPORT_ROWS = 5_000
 
 
 def require_week(week):
@@ -54,6 +59,14 @@ def require_expenses(org):
         raise HTTPException(
             409,
             "Expense claims are disabled until an organization admin configures the policy",
+        )
+
+
+def require_receipt_uploads():
+    if not settings.receipt_uploads_enabled:
+        raise HTTPException(
+            409,
+            "Receipt uploads are not available in this Arc deployment",
         )
 
 
@@ -552,6 +565,7 @@ async def upload_receipt(
     def initial_scope():
         org = organization_for(org_id, user)
         require_expenses(org)
+        require_receipt_uploads()
         initial = record_for(org, "expense_claims", record_id, actor)
         if initial.user_id != actor:
             raise HTTPException(403, "Only the requester attaches receipts")
@@ -628,6 +642,7 @@ async def upload_receipt(
 
 @router.get("/organizations/{org_id}/expenses/{record_id}/receipt")
 def download_receipt(org_id: UUID, record_id: UUID, user=Depends(current_user)):
+    require_receipt_uploads()
     org = organization_for(org_id, user)
     record = record_for(org, "expense_claims", record_id, UUID(user["id"]))
     rows = store.workspace_records(
@@ -663,7 +678,11 @@ def export_week(org_id: UUID, week: date, user=Depends(current_user)):
         text = str(value)
         return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
 
-    for row in store.workspace_records("time_sheets", organization_id=org.id, week=week):
+    sheets = store.workspace_records("time_sheets", organization_id=org.id, week=week)
+    entry_count = sum(len(row.entries) for row in sheets)
+    if entry_count + len(org.member_ids) > MAX_EXPORT_ROWS:
+        raise HTTPException(422, "This export is too large; choose a smaller scope")
+    for row in sheets:
         person = store.get_member(row.user_id)
         for entry in row.entries:
             writer.writerow(
@@ -733,7 +752,10 @@ def export_expenses(org_id: UUID, user=Depends(current_user)):
         text = str(value)
         return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
 
-    for row in store.workspace_records("expense_claims", organization_id=org.id):
+    claims = store.workspace_records("expense_claims", organization_id=org.id)
+    if len(claims) > MAX_EXPORT_ROWS:
+        raise HTTPException(422, "This export is too large; choose a smaller scope")
+    for row in claims:
         if not visible(org, row, UUID(user["id"])):
             continue
         member = store.get_member(row.user_id)

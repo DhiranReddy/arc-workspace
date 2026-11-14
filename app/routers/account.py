@@ -1,5 +1,6 @@
 """A person's own data: everything held about them, and erasing it."""
 
+import json
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
@@ -7,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import ratelimit
 from ..auth import ACCESS_TOKEN_DAYS, decode_access_token, verify_password
+from ..config import settings
 from ..dependencies import current_user, oauth2_scheme, revoked_session
 from ..models import (
     AccountDeletion,
@@ -23,6 +25,11 @@ from .activity import activity_page
 from .time_off import time_off_for
 
 router = APIRouter(prefix="/auth/me", tags=["account"])
+
+# Account exports are intentionally complete rather than silently truncated.
+# Keep the current synchronous JSON implementation bounded until it becomes a
+# streamed/background artifact export.
+MAX_ACCOUNT_EXPORT_RECORDS = 10_000
 
 
 def _fresh_actor(user: dict[str, str], token: str) -> dict[str, str]:
@@ -144,7 +151,7 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
     """Everything stored about you, as JSON, in every project you are part of."""
     me = UUID(user["id"])
     projects = store.get_user_projects(me)
-    return {
+    exported = {
         "account": {key: value for key, value in user.items() if key not in PRIVATE},
         # Explicitly paged instead of silently truncating history or loading an
         # unbounded audit table. Follow next_cursor through /auth/me/activity.
@@ -245,6 +252,28 @@ def export_my_data(user: dict[str, str] = Depends(current_user)) -> dict:
             for project in projects
         ],
     }
+
+    def count_records(value) -> int:
+        if isinstance(value, list):
+            return len(value) + sum(count_records(item) for item in value)
+        if isinstance(value, dict):
+            return sum(count_records(item) for item in value.values())
+        return 0
+
+    if count_records(exported) > MAX_ACCOUNT_EXPORT_RECORDS:
+        raise HTTPException(
+            422,
+            "Your export is too large for an immediate download. "
+            "Contact support for an assisted export.",
+        )
+    encoded = json.dumps(exported, default=str, separators=(",", ":")).encode()
+    if len(encoded) > settings.max_account_export_bytes:
+        raise HTTPException(
+            422,
+            "Your export is too large for an immediate download. "
+            "Contact support for an assisted export.",
+        )
+    return exported
 
 
 @router.delete("", status_code=204)
@@ -370,6 +399,7 @@ def delete_my_account(
             store.delete_where("organization_announcements", organization_id=organization.id)
             store.delete_where("organization_events", organization_id=organization.id)
             store.delete_where("audit_events", organization_id=organization.id)
+            store.delete_where("ai_usage", scope_id=organization.id, scope_type="organization")
             store.delete_where("organizations", id=organization.id)
         else:
             for row in store.workspace_records(
@@ -499,6 +529,18 @@ def _delete_project(project: Project) -> None:
         "recognitions",
     ):
         store.delete_where(collection, project_id=project.id)
+    # Private recovery drafts and queued assignment email are project-scoped
+    # too. Leaving either behind after deleting the project would retain data
+    # nobody can reach or deliver stale work after the workspace is gone.
+    for collection in (
+        "journal_drafts",
+        "comment_drafts",
+        "review_drafts",
+        "outbox_deliveries",
+    ):
+        store.delete_where(collection, project_id=project.id)
+    store.delete_where("ai_usage", scope_id=project.id, scope_type="project")
     store.delete_where("operations", project_id=project.id)
     store.delete_where("integrations", id=project.id)
     store.delete_where("projects", id=project.id)
+    store.delete_project_counter(project.id)

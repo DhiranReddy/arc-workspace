@@ -64,6 +64,10 @@ def create_project(
         organization = store.save_organization(
             Organization(name=name, owner_id=user_id, member_ids=[user_id], admin_ids=[user_id])
         )
+    if store.organization_project_count(organization.id) >= settings.max_projects_per_organization:
+        raise HTTPException(
+            status_code=422, detail="This organization has reached its project limit"
+        )
     if not store.get_member(user_id):
         store.add_member(Member(id=user_id, name=user["name"], email=user["email"]))
     project = Project(
@@ -185,7 +189,6 @@ def ai_status(project_id: UUID, user: dict[str, str] = Depends(current_user)) ->
     what the settings page and the memory page report."""
     project = require_project_member(project_id, user)
     return {
-        "model": model.name() if model.configured() else "",
         "configured": model.configured(),
         "use_model": project.use_model,
         "used": ratelimit.ai_used(user["id"]),
@@ -230,26 +233,30 @@ def create_demo_project(user: dict[str, str] = Depends(current_user)) -> Project
 @router.get("/projects", response_model=list[Project])
 def list_projects(
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Project]:
-    projects = store.get_user_projects(UUID(user["id"]))
-    response.headers["X-Total-Count"] = str(len(projects))
-    return projects[offset : offset + limit] if limit else projects[offset:]
+    projects, total = store.get_user_projects_page(UUID(user["id"]), offset, limit)
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Has-More"] = str(offset + len(projects) < total).lower()
+    return projects
 
 
 @router.get("/projects/{project_id}/members", response_model=list[Member])
 def list_project_members(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Member]:
-    members = store.get_project_members(require_project_member(project_id, user))
-    response.headers["X-Total-Count"] = str(len(members))
-    return members[offset : offset + limit] if limit else members[offset:]
+    members, total = store.get_project_members_page(
+        require_project_member(project_id, user), offset, limit
+    )
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Has-More"] = str(offset + len(members) < total).lower()
+    return members
 
 
 @router.post("/projects/{project_id}/invitations", response_model=Invitation, status_code=201)
@@ -299,14 +306,15 @@ def invite_to_project(
 def list_project_invitations(
     project_id: UUID,
     response: Response,
-    limit: int | None = Query(default=None, ge=1, le=200),
+    limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: dict[str, str] = Depends(current_user),
 ) -> list[Invitation]:
     require_project_lead(project_id, user, "see invitations")
-    invitations = store.get_project_invitations(project_id)
-    response.headers["X-Total-Count"] = str(len(invitations))
-    return invitations[offset : offset + limit] if limit else invitations[offset:]
+    invitations, total = store.get_project_invitations_page(project_id, offset, limit)
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Has-More"] = str(offset + len(invitations) < total).lower()
+    return invitations
 
 
 @router.delete("/projects/{project_id}/invitations/{invitation_id}", status_code=204)
