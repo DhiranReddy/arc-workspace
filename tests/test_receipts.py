@@ -59,3 +59,26 @@ def test_required_scanner_missing_and_unavailable_do_not_save(monkeypatch):
     with pytest.raises(HTTPException) as caught:
         receipts.scan_receipt(b"test")
     assert caught.value.status_code == 503
+
+
+def test_oversized_scanner_response_fails_closed(monkeypatch):
+    monkeypatch.setattr(receipts.settings, "receipt_scan_host", "scanner.test")
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def sendall(self, frame):
+            pass
+
+        def recv(self, limit):
+            assert limit <= receipts.MAX_RESPONSE_BYTES
+            return b"x" * limit
+
+    monkeypatch.setattr(receipts.socket, "create_connection", lambda *args, **kwargs: Connection())
+    with pytest.raises(HTTPException) as caught:
+        receipts.scan_receipt(b"test")
+    assert caught.value.status_code == 503

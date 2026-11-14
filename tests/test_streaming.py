@@ -12,6 +12,12 @@ from app import model
 from app.streaming import GenerationResponse
 
 
+@pytest.fixture(autouse=True)
+def configured_stub_provider(monkeypatch):
+    """Transport tests stub the provider and therefore need no real API key."""
+    monkeypatch.setattr(model, "configured", lambda: True)
+
+
 def test_chunks_are_bounded_and_completion_is_explicit():
     outcome = {}
     with patch.object(model, "_stream_anthropic", return_value=iter(["x" * 10_000])):
@@ -78,13 +84,18 @@ def test_hosted_sdk_stream_is_closed_on_disconnect():
         yield "late text"
 
     answer.text_stream = text()
+
+    def consume():
+        # New background threads do not inherit ContextVars. Production jobs
+        # must bind their project policy before reaching the model boundary.
+        model.allow(True)
+        list(model.stream("system", "prompt", cancelled=cancelled))
+
     with (
         patch("anthropic.Anthropic", return_value=client),
         patch.object(model.settings, "anthropic_api_key", "test-key"),
     ):
-        consumer = threading.Thread(
-            target=lambda: list(model.stream("system", "prompt", cancelled=cancelled))
-        )
+        consumer = threading.Thread(target=consume)
         consumer.start()
         assert entered.wait(1)
         cancelled.set()
@@ -127,12 +138,13 @@ def test_external_cancellation_closes_registered_provider_resources():
             finished.set()
 
     outcome, received = {}, []
+
+    def consume():
+        model.allow(True)
+        received.extend(model.stream("system", "prompt", cancelled=cancelled, outcome=outcome))
+
     with patch.object(model, "_stream_anthropic", produce):
-        consumer = threading.Thread(
-            target=lambda: received.extend(
-                model.stream("system", "prompt", cancelled=cancelled, outcome=outcome)
-            )
-        )
+        consumer = threading.Thread(target=consume)
         consumer.start()
         assert started.wait(1)
         cancelled.set()
@@ -141,6 +153,44 @@ def test_external_cancellation_closes_registered_provider_resources():
         assert finished.wait(1)
     assert received == []
     assert outcome == {"complete": False}
+
+
+def test_repeated_stream_cancellation_returns_workers_and_admission_slots_to_baseline():
+    slots = threading.BoundedSemaphore(1)
+    baseline = sum(thread.name == "arc-model-stream" for thread in threading.enumerate())
+    with (
+        patch.object(model, "_stream_slots", slots),
+        patch.object(model, "_stream_anthropic") as provider,
+    ):
+        for _ in range(8):
+            cancelled, started, released, finished = (threading.Event() for _ in range(4))
+
+            def produce(*_):
+                model._active_stream.get().register(released.set)
+                started.set()
+                try:
+                    assert released.wait(1)
+                    yield "late text"
+                finally:
+                    finished.set()
+
+            provider.side_effect = produce
+
+            def consume():
+                model.allow(True)
+                list(model.stream("system", "prompt", cancelled=cancelled))
+
+            consumer = threading.Thread(target=consume)
+            consumer.start()
+            assert started.wait(1)
+            cancelled.set()
+            consumer.join(1)
+            assert not consumer.is_alive()
+            assert finished.wait(1)
+            assert slots.acquire(timeout=1)
+            slots.release()
+
+    assert sum(thread.name == "arc-model-stream" for thread in threading.enumerate()) == baseline
 
 
 def test_timed_out_worker_keeps_its_slot_until_it_actually_exits():

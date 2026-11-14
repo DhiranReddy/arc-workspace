@@ -10,7 +10,26 @@ import pytest
 from pymongo.errors import DuplicateKeyError
 
 from app.models import Issue, Organization, OrganizationAnnouncement, OrganizationEvent, Project
-from app.postgres_store import PostgresStore
+from app.postgres_store import MIGRATION_LOCK, PostgresStore, migrate_schema, migration_files
+
+
+def test_migration_chain_is_contiguous_and_applied_under_a_database_lock():
+    class RecordingConnection:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, statement, parameters=None):
+            self.calls.append((statement, parameters))
+
+    migrations = migration_files()
+    assert [version for version, _ in migrations] == list(range(1, 12))
+
+    connection = RecordingConnection()
+    assert migrate_schema(connection) == 11
+    assert connection.calls[0] == ("SELECT pg_advisory_xact_lock(%s)", [MIGRATION_LOCK])
+    assert [statement for statement, _ in connection.calls[1:]] == [
+        path.read_text() for _, path in migrations
+    ]
 
 
 @pytest.fixture

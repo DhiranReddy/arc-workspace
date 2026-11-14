@@ -126,6 +126,31 @@ def test_directory_is_admin_only_org_scoped_and_independent_of_project_membershi
     )
 
 
+def test_ai_usage_is_organization_admin_only_and_content_free(organization):
+    client, org, _project, _other, _ids, headers = organization
+    store.reserve_ai_usage(org.id, "organization", input_chars=20, max_output_tokens=30)
+    store.settle_ai_usage(org.id, "organization", success=True, elapsed=0.25)
+
+    denied = client.get(f"/organizations/{org.id}/ai-usage", headers=headers["member"])
+    assert denied.status_code == 403
+
+    response = client.get(f"/organizations/{org.id}/ai-usage", headers=headers["admin"])
+    assert response.status_code == 200
+    assert response.headers["X-Total-Count"] == "1"
+    assert response.json() == [
+        {
+            "day": response.json()[0]["day"],
+            "requests": 1,
+            "reserved_tokens": 35,
+            "input_chars": 20,
+            "successes": 1,
+            "fallbacks": 0,
+            "total_latency_ms": 250,
+        }
+    ]
+    assert "prompt" not in response.text and "answer" not in response.text
+
+
 def test_organization_dashboard_supports_bounded_pages_and_collection_totals(organization):
     client, org, _, _, _, headers = organization
     announcement = client.post(

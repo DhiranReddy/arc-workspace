@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import time
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -23,10 +24,13 @@ from pymongo.errors import PyMongoError
 
 from app.audit_context import context as audit_context
 from app.auth import create_access_token
+from app.business_models import ExpenseReceipt
 from app.config import settings
 from app.main import app
 from app.models import (
+    Attachment,
     HolidayCreate,
+    Issue,
     LeaveRequest,
     Organization,
     Project,
@@ -39,8 +43,72 @@ from app.models import (
 )
 from app.store import MongoStore
 from app.store import store as memory_store
+from app.workspace_models import OutboxDelivery
 from tests.test_plan_review import setup_plan
 from tests.test_sprint_lifecycle import PASSWORD, make_issue
+
+
+def test_bounded_capacity_queries_match_durable_store_contract(batch_store):
+    owner = uuid4()
+    project = batch_store.save_project(Project(name="Capacity", key="CAP", owner_id=owner))
+    batch_store.add_issue(Issue(project_id=project.id, title="First backlog story"))
+    batch_store.add_issue(Issue(project_id=project.id, title="Second backlog story"))
+    matches, match_total = batch_store.get_project_issues_page(
+        project.id, project.key, 0, 1, query_text="story"
+    )
+    assert match_total == 2 and matches[0].title == "Second backlog story"
+    page, total = batch_store.get_backlog_page(project.id, 1, 1)
+    assert total == 2 and len(page) == 1 and page[0].title == "Second backlog story"
+    if isinstance(batch_store, MongoStore):
+        issue_indexes = {row["name"] for row in batch_store.database["issues"].list_indexes()}
+        assert "project_id_1_sprint_id_1_split_into_1_rank_1_number_1_id_1" in issue_indexes
+
+    attachment = Attachment(
+        project_id=project.id,
+        uploaded_by=owner,
+        content_type="image/png",
+        data=b64encode(b"img").decode(),
+        size_bytes=3,
+        digest="digest",
+    )
+    batch_store.add_attachment(attachment)
+    assert batch_store.sum_project_attachment_bytes(project.id) == 3
+
+    organization_id = uuid4()
+    receipt = ExpenseReceipt(
+        organization_id=organization_id,
+        user_id=owner,
+        record_id=uuid4(),
+        content_type="application/pdf",
+        digest="receipt",
+        data=b64encode(b"pdf").decode(),
+        size_bytes=3,
+    )
+    batch_store.save_workspace_record("expense_receipts", receipt)
+    assert (
+        batch_store.sum_workspace_payload_bytes("expense_receipts", organization_id=organization_id)
+        == 3
+    )
+
+    delivery = OutboxDelivery(
+        id=uuid4(),
+        user_id=owner,
+        project_id=project.id,
+        kind="assignment",
+        actor_id=owner,
+        sprint="Sprint",
+        issue_ids=[],
+        next_attempt=datetime.now(UTC),
+    )
+    batch_store.save_workspace_record("outbox_deliveries", delivery)
+    assert batch_store.due_outbox_page(datetime.now(UTC) + timedelta(seconds=1), 10) == [delivery]
+
+
+class _MongoTestUrl(str):
+    """Keep credentials out of pytest fixture-value tracebacks."""
+
+    def __repr__(self) -> str:
+        return "'mongodb://<redacted test connection>'"
 
 
 @pytest.fixture(scope="session")
@@ -52,7 +120,7 @@ def temporary_mongo(tmp_path_factory):
             client.admin.command("ping")
             if not client.admin.command("hello").get("isWritablePrimary"):
                 pytest.fail("ARC_TEST_MONGO_URL must point to a writable replica-set primary")
-            yield external_url
+            yield _MongoTestUrl(external_url)
         finally:
             client.close()
         return
@@ -105,7 +173,7 @@ def temporary_mongo(tmp_path_factory):
             if time.monotonic() > deadline:
                 pytest.fail("Temporary replica set did not elect its primary")
             time.sleep(0.1)
-        yield url
+        yield _MongoTestUrl(url)
     finally:
         client.close()
         process.terminate()
@@ -132,7 +200,9 @@ def batch_store(request, monkeypatch):
 @pytest.fixture(scope="session")
 def isolated_mongo_store(temporary_mongo):
     # Atlas limits database names to 38 bytes (9-byte prefix + 29 hex chars).
-    database_name = f"arc_test_{uuid4().hex[:29]}"
+    database_name = os.environ.get("ARC_TEST_MONGO_DATABASE") or f"arc_test_{uuid4().hex[:29]}"
+    if not database_name.startswith("arc_test_") and database_name != "arc_test":
+        pytest.fail("ARC_TEST_MONGO_DATABASE must name a disposable arc_test database")
     previous_url, previous_name = settings.mongodb_url, settings.mongodb_database
     settings.mongodb_url = temporary_mongo
     settings.mongodb_database = database_name
@@ -142,8 +212,45 @@ def isolated_mongo_store(temporary_mongo):
         yield database
     finally:
         if database is not None:
-            database.client.drop_database(database_name)
+            if os.environ.get("ARC_TEST_MONGO_KEEP_DB") != "1":
+                database.client.drop_database(database_name)
             database.client.close()
+        settings.mongodb_url, settings.mongodb_database = previous_url, previous_name
+
+
+def test_mongodb_data_and_indexes_survive_store_restart(temporary_mongo):
+    """An app restart reconnects to durable data and recreates its indexes."""
+    database_name = os.environ.get("ARC_TEST_MONGO_DATABASE") or f"arc_test_{uuid4().hex[:29]}"
+    previous_url, previous_name = settings.mongodb_url, settings.mongodb_database
+    first = second = None
+    settings.mongodb_url = temporary_mongo
+    settings.mongodb_database = database_name
+    try:
+        first = MongoStore()
+        saved = first.save_project(
+            Project(
+                **ProjectCreate(name="Restart recovery", key="RCR").model_dump(),
+                owner_id=uuid4(),
+            )
+        )
+        first.client.close()
+        first = None
+
+        second = MongoStore()
+        recovered = second.get_project(saved.id)
+        assert recovered is not None
+        assert recovered.name == "Restart recovery"
+        index_names = {index["name"] for index in second.database["projects"].list_indexes()}
+        assert "owner_id_1_key_1" in index_names
+    finally:
+        if second is not None:
+            if os.environ.get("ARC_TEST_MONGO_KEEP_DB") != "1":
+                second.client.drop_database(database_name)
+            second.client.close()
+        elif first is not None:
+            if os.environ.get("ARC_TEST_MONGO_KEEP_DB") != "1":
+                first.client.drop_database(database_name)
+            first.client.close()
         settings.mongodb_url, settings.mongodb_database = previous_url, previous_name
 
 

@@ -75,6 +75,24 @@ def test_expense_receipt_ids_cannot_be_read_through_another_organization(organiz
     assert outside_original_org.status_code == 404
 
 
+def test_disabled_receipt_capability_rejects_uploads_and_downloads(organization, monkeypatch):
+    client, org, _, _, _, headers = organization
+    claim = expense(client, org, headers["member"])
+    path = f"/organizations/{org.id}/expenses/{claim['id']}/receipt"
+    monkeypatch.setattr("app.routers.business.settings.receipt_uploads_enabled", False)
+
+    upload = client.post(
+        path + "?expected_version=1",
+        headers=headers["member"],
+        content=b"%PDF-1.4 disabled capability",
+    )
+    download = client.get(path, headers=headers["member"])
+
+    assert upload.status_code == 409
+    assert download.status_code == 409
+    assert store.workspace_records("expense_receipts") == []
+
+
 def expense(client, org, headers):
     rows = store.workspace_records("company_policies", id=org.id)
     config = rows[0] if rows else Policy(id=org.id, organization_id=org.id)

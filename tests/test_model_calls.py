@@ -132,6 +132,23 @@ def test_no_api_key_means_no_call_at_all(module) -> None:
     assert not constructor.called
 
 
+def test_disabled_ai_capability_never_calls_a_configured_provider() -> None:
+    model.allow(True, "rules-only-project")
+    try:
+        with (
+            patch.object(model.settings, "ai_enabled", False),
+            patch.object(model.settings, "anthropic_api_key", "sk-ant-test"),
+            patch("anthropic.Anthropic") as constructor,
+        ):
+            assert model.configured() is False
+            assert model.ask("system", "prompt") is None
+            assert list(model.stream("system", "prompt")) == []
+
+        assert not constructor.called
+    finally:
+        model.allow(False)
+
+
 def test_an_empty_reply_is_treated_as_no_answer() -> None:
     result, _ = call_ask(planner, blocks=[SimpleNamespace(type='text', text='   ')])
     assert result is None
@@ -240,6 +257,7 @@ def test_a_hung_stream_returns_at_the_configured_deadline() -> None:
 
     with (
         patch.object(model.settings, 'model_provider', 'anthropic'),
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
         patch.object(model.settings, 'model_timeout_seconds', 0.05),
         patch('app.model._stream_anthropic', side_effect=hung),
     ):
@@ -260,6 +278,7 @@ def test_a_timed_out_stream_signals_the_producer_to_stop() -> None:
 
     with (
         patch.object(model.settings, 'model_provider', 'anthropic'),
+        patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
         patch.object(model.settings, 'model_timeout_seconds', 0.05),
         patch('app.model._stream_anthropic', side_effect=producer),
     ):

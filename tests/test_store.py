@@ -8,6 +8,7 @@ the project asked about. Everything below runs the real query code.
 import mongomock
 import pytest
 
+from app import store as store_module
 from app.models import (
     Holiday,
     Invitation,
@@ -19,7 +20,6 @@ from app.models import (
     WorkLog,
     WorkStatus,
 )
-from app import store as store_module
 from app.store import MongoStore
 
 
@@ -238,6 +238,44 @@ def test_a_person_sees_projects_they_own_and_projects_they_joined(store: MongoSt
     assert sorted(p.name for p in store.get_user_projects(ada)) == ["Ada joined", "Ada owns"]
 
 
+def test_project_team_invitation_and_sprint_pages_are_bounded_in_mongodb(
+    store: MongoStore,
+) -> None:
+    from uuid import uuid4
+
+    owner = uuid4()
+    project = a_project(store, owner)
+    for index in range(3):
+        store.add_project(Project(name=f"Workspace {index}", key=f"W{index}", owner_id=owner))
+    member_ids = [uuid4() for _ in range(3)]
+    project.member_ids.extend(member_ids)
+    store.save_project(project)
+    for index, member_id in enumerate(member_ids):
+        store.add_member(
+            Member(id=member_id, name=f"Person {index}", email=f"p{index}@example.com")
+        )
+    for index in range(3):
+        a_sprint(store, project, f"Sprint {index}")
+        store.add_invitation(
+            Invitation(
+                project_id=project.id,
+                invited_by=owner,
+                email=f"invite{index}@example.com",
+            )
+        )
+
+    project_page, project_total = store.get_user_projects_page(owner, 1, 2)
+    member_page, member_total = store.get_project_members_page(project, 1, 2)
+    sprint_page, sprint_total = store.get_project_sprints_page(project.id, 1, 2)
+    invitation_page, invitation_total = store.get_project_invitations_page(project.id, 1, 2)
+
+    assert project_total == 4 and len(project_page) == 2
+    assert {member.id for member in member_page} == set(member_ids[:2])
+    assert member_total == 4 and len(member_page) == 2
+    assert sprint_total == 3 and len(sprint_page) == 2
+    assert invitation_total == 3 and len(invitation_page) == 2
+
+
 def test_deleting_removes_the_record(store: MongoStore) -> None:
     from uuid import uuid4
 
@@ -249,6 +287,18 @@ def test_deleting_removes_the_record(store: MongoStore) -> None:
     assert store.get_issue(issue.id) is None
     store.delete_sprint(sprint.id)
     assert store.get_sprint(sprint.id) is None
+
+
+def test_project_counter_is_removed_with_its_project(store: MongoStore) -> None:
+    from uuid import uuid4
+
+    project = a_project(store, uuid4())
+    assert store.next_issue_number(project.id) == 1
+    assert store.database["counters"].find_one({"_id": str(project.id)})
+
+    store.delete_project_counter(project.id)
+
+    assert store.database["counters"].find_one({"_id": str(project.id)}) is None
 
 
 def test_a_project_key_is_unique_per_owner(store: MongoStore) -> None:

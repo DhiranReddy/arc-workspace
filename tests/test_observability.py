@@ -55,6 +55,25 @@ def test_production_probes_do_not_disclose_release_or_database_details() -> None
     assert live.headers["cache-control"] == "no-store"
 
 
+def test_public_pages_use_a_crawler_fetchable_landscape_social_preview() -> None:
+    client = TestClient(app)
+    with patch.object(settings, "public_url", "https://arc.example"):
+        for path in ("/", "/download"):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert 'content="https://arc.example/static/icons/social-preview.png"' in response.text
+            assert 'property="og:image:width" content="1200"' in response.text
+            assert 'property="og:image:height" content="630"' in response.text
+            assert 'name="twitter:card" content="summary_large_image"' in response.text
+        image = client.get("/static/icons/social-preview.png")
+
+    assert image.status_code == 200
+    assert image.headers["content-type"].startswith("image/png")
+    assert image.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert int.from_bytes(image.content[16:20], "big") == 1200
+    assert int.from_bytes(image.content[20:24], "big") == 630
+
+
 def test_a_browser_error_is_logged_and_a_flood_is_not(caplog) -> None:
     client = TestClient(app)
     report = {
@@ -281,10 +300,18 @@ def test_public_page_metadata_uses_configured_origin_and_private_shell_is_noinde
 
     assert '<link rel="canonical" href="https://arc.example.test/"' in landing.text
     assert '<meta property="og:url" content="https://arc.example.test/"' in landing.text
-    assert (
-        '<meta property="og:image" '
-        'content="https://arc.example.test/static/icons/icon-512.png"'
-    ) in landing.text
+    for page in (landing, downloads):
+        assert (
+            '<meta property="og:image" '
+            'content="https://arc.example.test/static/icons/social-preview.png"'
+        ) in page.text
+        assert 'property="og:image:width" content="1200"' in page.text
+        assert 'property="og:image:height" content="630"' in page.text
+        assert 'name="twitter:card" content="summary_large_image"' in page.text
+        assert (
+            '<meta name="twitter:image" '
+            'content="https://arc.example.test/static/icons/social-preview.png"'
+        ) in page.text
     assert '<link rel="canonical" href="https://arc.example.test/download"' in downloads.text
     assert 'name="robots" content="noindex, nofollow, noarchive"' in product.text
     assert "Disallow: /projects/" in robots.text
@@ -298,6 +325,7 @@ def test_public_page_metadata_uses_configured_origin_and_private_shell_is_noinde
 
 def test_desktop_download_page_and_platform_redirects(monkeypatch) -> None:
     client = TestClient(app)
+    monkeypatch.setattr("app.main.settings.desktop_enabled", True)
 
     monkeypatch.setattr(
         "app.main.settings.desktop_macos_url", "https://downloads.example.com/Arc-macOS.dmg"
@@ -312,7 +340,8 @@ def test_desktop_download_page_and_platform_redirects(monkeypatch) -> None:
     windows = client.get("/downloads/windows", follow_redirects=False)
 
     assert page.status_code == 200
-    assert "Download .dmg" in page.text and "Download .exe" in page.text
+    assert "Download for macOS (.dmg)" in page.text
+    assert "Download for Windows (.exe)" in page.text
     assert mac.status_code == 307 and mac.headers["location"].endswith("Arc-macOS.dmg")
     assert windows.status_code == 307 and windows.headers["location"].endswith("Arc-Windows.exe")
 
@@ -325,5 +354,20 @@ def test_unpublished_desktop_installers_fail_closed(monkeypatch) -> None:
     availability = client.get("/downloads/availability")
 
     assert availability.json() == {"macos": False, "windows": False}
+    assert client.get("/downloads/macos", follow_redirects=False).status_code == 503
+    assert client.get("/downloads/windows", follow_redirects=False).status_code == 503
+
+
+def test_disabled_desktop_installers_are_not_advertised_or_redirected(monkeypatch) -> None:
+    client = TestClient(app)
+    monkeypatch.setattr("app.main.settings.desktop_enabled", False)
+    monkeypatch.setattr(
+        "app.main.settings.desktop_macos_url", "https://downloads.example.com/Arc-macOS.dmg"
+    )
+    monkeypatch.setattr(
+        "app.main.settings.desktop_windows_url", "https://downloads.example.com/Arc-Windows.exe"
+    )
+
+    assert client.get("/downloads/availability").json() == {"macos": False, "windows": False}
     assert client.get("/downloads/macos", follow_redirects=False).status_code == 503
     assert client.get("/downloads/windows", follow_redirects=False).status_code == 503

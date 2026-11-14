@@ -398,7 +398,10 @@ def test_a_model_that_fails_mid_answer_ends_the_stream_rather_than_hanging_it() 
         yield "Half an "
         raise RuntimeError("connection lost")
 
-    with patch.object(model, "_stream_anthropic", breaks):
+    with (
+        patch.object(model, "configured", return_value=True),
+        patch.object(model, "_stream_anthropic", breaks),
+    ):
         assert list(model.stream("system", "prompt")) == ["Half an "]
 
 

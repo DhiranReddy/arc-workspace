@@ -2,8 +2,26 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi import HTTPException
+from starlette.requests import Request
 
 from app import ratelimit
+
+
+def _request(host: str) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/auth/login",
+            "raw_path": b"/auth/login",
+            "query_string": b"",
+            "headers": [],
+            "client": (host, 1234),
+            "server": ("arc.test", 80),
+        }
+    )
 
 
 def test_concurrent_attempts_cannot_bypass_a_window() -> None:
@@ -77,3 +95,46 @@ def test_periodic_cleanup_removes_expired_identity_keys(monkeypatch) -> None:
     assert "expired-identity" not in ratelimit._windows
     assert "active-identity" in ratelimit._hits
     ratelimit.reset()
+
+
+def test_auth_account_limit_blocks_attempts_distributed_across_addresses() -> None:
+    ratelimit.reset()
+    options = dict(limit=10, identity_limit=2, ip_limit=20, window_seconds=900)
+    ratelimit.authentication_attempt(
+        _request("198.51.100.1"), "login", "member@example.test", **options
+    )
+    ratelimit.authentication_attempt(
+        _request("198.51.100.2"), "login", "member@example.test", **options
+    )
+    with pytest.raises(HTTPException) as blocked:
+        ratelimit.authentication_attempt(
+            _request("198.51.100.3"), "login", "member@example.test", **options
+        )
+    assert blocked.value.status_code == 429
+
+
+def test_auth_ip_limit_bounds_identity_churn_without_low_nat_allowance() -> None:
+    ratelimit.reset()
+    options = dict(limit=10, identity_limit=20, ip_limit=2, window_seconds=900)
+    ratelimit.authentication_attempt(
+        _request("198.51.100.10"), "login", "one@example.test", **options
+    )
+    ratelimit.authentication_attempt(
+        _request("198.51.100.10"), "login", "two@example.test", **options
+    )
+    with pytest.raises(HTTPException) as blocked:
+        ratelimit.authentication_attempt(
+            _request("198.51.100.10"), "login", "three@example.test", **options
+        )
+    assert blocked.value.status_code == 429
+
+
+def test_single_worker_restart_starts_a_fresh_local_window() -> None:
+    ratelimit.reset()
+    options = dict(limit=1, identity_limit=10, ip_limit=10, window_seconds=60)
+    request = _request("198.51.100.20")
+    ratelimit.authentication_attempt(request, "login", "restart@example.test", **options)
+    with pytest.raises(HTTPException):
+        ratelimit.authentication_attempt(request, "login", "restart@example.test", **options)
+    ratelimit.reset()  # Mirrors the process-local window loss on a restart.
+    ratelimit.authentication_attempt(request, "login", "restart@example.test", **options)

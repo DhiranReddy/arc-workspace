@@ -178,3 +178,38 @@ def test_a_story_is_found_by_its_id_alone_but_only_by_its_team() -> None:
     assert found.json()['project_id'] == project['id']
     assert client.get(f"/issues/{issue['id']}", headers=eve).status_code == 404
     assert client.get(f"/issues/{uuid4()}", headers=ada).status_code == 404
+
+def test_issue_comment_cursor_pages_do_not_repeat_when_new_comments_arrive() -> None:
+    client = TestClient(app)
+    _, ada, _, _, _, path, _ = story(client)
+    for index in range(5):
+        client.post(path, headers=ada, json={'text': f'Comment {index}'})
+
+    first = client.get(path, headers=ada, params={'limit': 2})
+    # The cursor must remain valid if its boundary comment is deleted.
+    assert client.delete(f"{path}/{first.json()[-1]['id']}", headers=ada).status_code == 204
+    client.post(path, headers=ada, json={'text': 'Arrived between pages'})
+    second = client.get(
+        path,
+        headers=ada,
+        params={
+            'limit': 2,
+            'after_id': first.json()[-1]['id'],
+            'after_created_at': first.json()[-1]['created_at'],
+        },
+    )
+    third = client.get(
+        path,
+        headers=ada,
+        params={
+            'limit': 2,
+            'after_id': second.json()[-1]['id'],
+            'after_created_at': second.json()[-1]['created_at'],
+        },
+    )
+
+    assert [item['text'] for item in first.json()] == ['Comment 0', 'Comment 1']
+    assert [item['text'] for item in second.json()] == ['Comment 2', 'Comment 3']
+    assert [item['text'] for item in third.json()] == ['Comment 4', 'Arrived between pages']
+    assert first.headers['x-has-more'] == second.headers['x-has-more'] == 'true'
+    assert third.headers['x-has-more'] == 'false'
