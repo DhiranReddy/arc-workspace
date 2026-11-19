@@ -3,7 +3,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from app import notify
-from app.models import Project
+from app.models import Memory, Project
 from app.store import MemoryStore
 from app.workspace_models import OutboxDelivery
 
@@ -36,6 +36,35 @@ def test_project_page_is_stable_and_bounded():
     assert [str(row.id) for row in first + second + third] == sorted(
         str(row.id) for row in projects
     )
+
+
+def test_typed_collection_pages_filter_sort_and_count_before_returning_rows():
+    store = MemoryStore()
+    project, other = uuid4(), uuid4()
+    created = datetime(2026, 11, 1, tzinfo=UTC)
+    for number in range(205):
+        store.add_memories(
+            [
+                Memory(
+                    project_id=project,
+                    summary=f"Memory {number}",
+                    created_at=created + timedelta(seconds=number),
+                )
+            ]
+        )
+    store.add_memories([Memory(project_id=other, summary="Private to another project")])
+
+    page, total = store.collection_page(
+        "memories",
+        200,
+        50,
+        order=(("created_at", -1), ("id", -1)),
+        project_id=project,
+    )
+
+    assert total == 205
+    assert len(page) == 5
+    assert [row.summary for row in page] == [f"Memory {number}" for number in range(4, -1, -1)]
 
 
 def test_scheduled_projects_rotate_across_bounded_pages(monkeypatch):

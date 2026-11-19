@@ -32,6 +32,7 @@ from app.models import (
     HolidayCreate,
     Issue,
     LeaveRequest,
+    Memory,
     Organization,
     Project,
     ProjectCreate,
@@ -102,6 +103,19 @@ def test_bounded_capacity_queries_match_durable_store_contract(batch_store):
     )
     batch_store.save_workspace_record("outbox_deliveries", delivery)
     assert batch_store.due_outbox_page(datetime.now(UTC) + timedelta(seconds=1), 10) == [delivery]
+
+    memories = [
+        Memory(project_id=project.id, summary=f"Bounded memory {number}") for number in range(3)
+    ]
+    batch_store.add_memories(memories)
+    memory_page, memory_total = batch_store.collection_page(
+        "memories",
+        1,
+        1,
+        order=(("created_at", -1), ("id", -1)),
+        project_id=project.id,
+    )
+    assert memory_total == 3 and len(memory_page) == 1
 
 
 class _MongoTestUrl(str):
