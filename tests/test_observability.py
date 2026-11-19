@@ -168,18 +168,26 @@ def test_sentry_scrubber_removes_exception_messages_breadcrumbs_and_url_secrets(
 
     serialized = json.dumps(cleaned)
     for secret in (
-        "private story sentinel", "smtp password sentinel", "journal sentinel",
-        "provider-token-sentinel", "person@example.test", "context sentinel",
-        "query-sentinel", "url-user", "url-password", "private-body-sentinel",
-        "header-sentinel", "exception-message-sentinel", "local-sentinel", "secret-tag",
+        "private story sentinel",
+        "smtp password sentinel",
+        "journal sentinel",
+        "provider-token-sentinel",
+        "person@example.test",
+        "context sentinel",
+        "query-sentinel",
+        "url-user",
+        "url-password",
+        "private-body-sentinel",
+        "header-sentinel",
+        "exception-message-sentinel",
+        "local-sentinel",
+        "secret-tag",
     ):
         assert secret not in serialized
     assert cleaned["tags"] == {"request_id": "request-123"}
     assert cleaned["exception"]["values"][0]["type"] == "RuntimeError"
     assert cleaned["exception"]["values"][0]["value"] == "Unhandled exception"
-    assert cleaned["request"]["url"] == (
-        "https://example.test/calendar/:redacted.ics"
-    )
+    assert cleaned["request"]["url"] == ("https://example.test/calendar/:redacted.ics")
 
 
 def test_requests_are_correlated_without_logging_ids_or_query_strings(caplog) -> None:
@@ -342,6 +350,8 @@ def test_desktop_download_page_and_platform_redirects(monkeypatch) -> None:
     assert page.status_code == 200
     assert "Download for macOS (.dmg)" in page.text
     assert "Download for Windows (.exe)" in page.text
+    assert 'download="Arc-macOS.dmg"' in page.text
+    assert 'download="Arc-Windows.exe"' in page.text
     assert mac.status_code == 307 and mac.headers["location"].endswith("Arc-macOS.dmg")
     assert windows.status_code == 307 and windows.headers["location"].endswith("Arc-Windows.exe")
 

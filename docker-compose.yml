@@ -23,7 +23,7 @@ services:
       - path: .env
         required: false
     environment:
-      # This legacy deployment uses MongoDB, not a local PostgreSQL .env URL.
+      # This deployment uses MongoDB, not a PostgreSQL .env URL.
       DATABASE_URL: ''
       MONGODB_URL: mongodb://mongo:27017/?replicaSet=arc
       # A local model runs through MLX on Apple silicon, which a Linux container
