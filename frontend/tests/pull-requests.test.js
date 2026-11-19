@@ -15,7 +15,7 @@ test('a story shows the pull requests that name it', async () => {
   const story = {
     id: 'i1',
     sprint_id: 's1',
-    title: 'Refunds',
+    title: '<img src=x onerror=alert(1)>',
     description: '',
     issue_type: 'story',
     story_points: 3,
@@ -24,11 +24,12 @@ test('a story shows the pull requests that name it', async () => {
     blocked_by: [],
     version: 1,
     number: 1,
+    labels: ['<svg onload=alert(2)>'],
     pull_requests: [
       {
         url: 'https://github.com/acme/app/pull/8',
         number: 8,
-        title: 'Refund retries',
+        title: '<b>Refund retries</b>',
         state: 'open',
         author: 'grace',
       },
@@ -74,6 +75,11 @@ test('a story shows the pull requests that name it', async () => {
 
   const marker = document.querySelector('[data-issue="i1"] .issue-pull');
   expect(marker.classList).toContain('open');
+  const card = document.querySelector('[data-issue="i1"]');
+  expect(card.querySelector('img, svg[onload]')).toBeNull();
+  expect(card.querySelector('.issue-title-open').textContent).toBe('<img src=x onerror=alert(1)>');
+  expect(card.querySelector('.label-chip').textContent).toBe('<svg onload=alert(2)>');
+  expect(card.querySelector('.pr-title').textContent).toBe('<b>Refund retries</b>');
   // The first pull request by number, and how many more there are.
   expect(marker.textContent).toContain('PR #8');
   expect(marker.textContent).toContain('+2');

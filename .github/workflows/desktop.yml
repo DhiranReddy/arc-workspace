@@ -12,12 +12,17 @@
 # Secrets it uses (Settings -> Secrets and variables -> Actions):
 #   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 #     Sign each update, so an installed app accepts only updates made here.
-#     Required: the updater's files are part of every build.
+#     Required for tagged releases; manual build artifacts can omit updates.
 #   APPLE_CERTIFICATE (a .p12, base64), APPLE_CERTIFICATE_PASSWORD,
 #   APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD (app-specific), APPLE_TEAM_ID
-#     Sign and notarize the Mac app, so it opens without a warning. Optional.
+#     Sign and notarize the Mac app, so it opens without a warning. Required
+#     for tagged releases; manual build artifacts may remain unsigned.
 #   WINDOWS_CERTIFICATE (a .pfx, base64), WINDOWS_CERTIFICATE_PASSWORD
-#     Sign the Windows installers, so SmartScreen does not stop them. Optional.
+#     Sign the Windows installers, so SmartScreen does not stop them. Required
+#     for tagged releases; manual build artifacts may remain unsigned.
+#   ARC_WORKSPACE_URL, ARC_WORKSPACE_DOMAINS (optional JSON domain map)
+#     Embed the released Arc HTTPS origin used for email-first desktop discovery.
+#     Tagged releases fail before packaging if the default origin is absent.
 name: Desktop app
 
 on:
@@ -32,7 +37,7 @@ on:
     tags: ['desktop-v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   plan:
@@ -53,30 +58,43 @@ jobs:
 
   build:
     needs: plan
+    # Only the release-building job can create/update a tagged GitHub release.
+    # Planning and all checkout/cache steps retain the read-only default above.
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, reviewed 2026-11-09
         with:
+          toolchain: stable
           targets: ${{ matrix.name == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop/src-tauri -> target
 
       - run: npm ci
         working-directory: desktop
+
+      - name: Configure email-first workspace discovery for tagged releases
+        if: github.ref_type == 'tag'
+        working-directory: desktop
+        env:
+          ARC_WORKSPACE_URL: ${{ secrets.ARC_WORKSPACE_URL }}
+          ARC_WORKSPACE_DOMAINS: ${{ secrets.ARC_WORKSPACE_DOMAINS }}
+        run: node scripts/configure-workspace.mjs --release
 
       - name: Validate release identity, updater and production workspace
         working-directory: desktop
@@ -176,7 +194,7 @@ jobs:
       # With a tag this also makes a draft release -- installers, update files
       # and latest.json, which installed apps read to find the new version.
       # By hand it only builds.
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -221,7 +239,23 @@ jobs:
             }
           }
 
-      - uses: actions/upload-artifact@v4
+      - name: Publish stable desktop download names
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ matrix.name }}" = macos ]; then
+            source_file=$(find desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name 'Arc_*.dmg' -print -quit)
+            cp "$source_file" "$RUNNER_TEMP/Arc-macOS.dmg"
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/Arc-macOS.dmg" --clobber
+          else
+            source_file=$(find desktop/src-tauri/target/release/bundle/nsis -maxdepth 1 -name 'Arc_*.exe' -print -quit)
+            cp "$source_file" "$RUNNER_TEMP/Arc-Windows.exe"
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/Arc-Windows.exe" --clobber
+          fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: arc-desktop-${{ matrix.name }}
           path: |

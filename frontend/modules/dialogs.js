@@ -16,7 +16,7 @@ export const confirmAction = ({
   const doc = document;
   const opener = doc.activeElement;
   const openerId = opener?.id;
-  const previousOverflow = doc.body.style.overflow;
+  const wasLocked = doc.body.classList.contains('modal-locked');
   const backdrop = doc.createElement('div');
   backdrop.className = 'modal-backdrop confirmation-backdrop';
   backdrop.id = 'confirmation';
@@ -48,7 +48,7 @@ export const confirmAction = ({
       doc.removeEventListener('keydown', keys, true);
       doc.removeEventListener('focusin', keepFocus, true);
       for (const element of blocked) element.inert = false;
-      doc.body.style.overflow = previousOverflow;
+      doc.body.classList.toggle('modal-locked', wasLocked);
       backdrop.remove();
       active = null;
       const restoredOpener = opener?.isConnected
@@ -87,7 +87,7 @@ export const confirmAction = ({
       if (event.target === backdrop) close(false);
     };
     doc.body.append(backdrop);
-    doc.body.style.overflow = 'hidden';
+    doc.body.classList.add('modal-locked');
     shield();
     observer.observe(doc.body, { childList: true });
     doc.addEventListener('keydown', keys, true);

@@ -30,8 +30,9 @@ beforeEach(async () => {
   localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const path = String(url);
+    const endpoint = path.split('?')[0];
     let body = [];
-    if (path.endsWith('/comments') && init?.method === 'POST') {
+    if (endpoint.endsWith('/comments') && init?.method === 'POST') {
       body = {
         id: 'c9',
         issue_id: 'i1',
@@ -41,7 +42,7 @@ beforeEach(async () => {
         mentions: [],
         created_at: '2026-09-26T09:00:00Z',
       };
-    } else if (path.endsWith('/comments')) {
+    } else if (endpoint.endsWith('/comments')) {
       body = [
         {
           id: 'c1',

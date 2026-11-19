@@ -17,9 +17,7 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "frame-ancestors 'none'",
         "form-action 'self'",
         "script-src 'self'",
-        # A few compact UI elements use generated style attributes. Keep styles
-        # usable without permitting inline scripts, which carry the greater risk.
-        "style-src 'self' 'unsafe-inline'",
+        "style-src 'self'",
         "img-src 'self' data: blob:",
         "font-src 'self'",
         # The product uses authenticated fetch-based SSE, not WebSockets.
@@ -71,9 +69,9 @@ class RequestBodyLimits:
                     scope, receive, send
                 )
             if declared > limit:
-                return await JSONResponse(
-                    {"detail": "Request body is too large"}, status_code=413
-                )(scope, receive, send)
+                return await JSONResponse({"detail": "Request body is too large"}, status_code=413)(
+                    scope, receive, send
+                )
 
         received = 0
 
@@ -126,9 +124,7 @@ class ProductionHosts:
     def allowed(self) -> set[str]:
         public = urlparse(self.settings.public_url).hostname
         extras = {
-            host.strip().lower()
-            for host in self.settings.trusted_hosts.split(",")
-            if host.strip()
+            host.strip().lower() for host in self.settings.trusted_hosts.split(",") if host.strip()
         }
         return extras | ({public.lower()} if public else set())
 

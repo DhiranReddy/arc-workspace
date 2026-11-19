@@ -1,4 +1,11 @@
-import { html, localDay, notify, paintToasts, UNDO_MS } from './modules/format.js';
+import {
+  html,
+  localDay,
+  notify,
+  paintToasts,
+  safeAuthenticatorUrl,
+  UNDO_MS,
+} from './modules/format.js';
 import { prepareCompanyAccount, ensureCompany, bindCompany } from './modules/company.js';
 import {
   BACKLOG_PAGE,
@@ -297,7 +304,15 @@ const restoreCommentDraft = () => {
   const context = JSON.stringify([scope, state.workspaceEpoch]);
   if (context !== discussionContext) {
     discussionContext = context;
-    state.comments = scope.issueId ? { issueId: scope.issueId, items: null } : null;
+    state.comments = scope.issueId
+      ? {
+          issueId: scope.issueId,
+          items: null,
+          hasMore: false,
+          loadingOlder: false,
+          olderError: '',
+        }
+      : null;
     state.mention = null;
   }
   const saved = readCommentDraft(scope);
@@ -1494,8 +1509,9 @@ const MODALS = {
         try {
           const setup = await apiRequest('/auth/2fa/setup', { method: 'POST' }, state.token);
           const key = setup.secret.match(/.{1,4}/g).join(' ');
+          const appLink = safeAuthenticatorUrl(setup.link);
           area.innerHTML = `<ol class="two-factor-steps">
-            <li>In your authenticator app, add an account with this key -- or, on your phone, <a href="${html(setup.link)}">open it in the app</a>.<code class="two-factor-key">${html(key)}</code></li>
+            <li>In your authenticator app, add an account with this key${appLink ? ` -- or, on your phone, <a href="${html(appLink)}">open it in the app</a>` : ''}.<code class="two-factor-key">${html(key)}</code></li>
             <li><label>Then the code it shows<input id="two-factor-code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="123456" /></label></li>
             <li><label>Confirm your password<input type="password" id="two-factor-password" autocomplete="current-password" /></label></li>
           </ol><button type="button" class="button dark" id="two-factor-confirm">Turn on</button>`;
@@ -4970,15 +4986,16 @@ const bind = () => {
     thread.error = '';
     try {
       const items = await apiRequest(
-        `/projects/${state.project.id}/issues/${thread.issueId}/comments`,
+        `/projects/${state.project.id}/issues/${thread.issueId}/comments?limit=100`,
         {},
         state.token,
       );
       if (!here() || state.comments !== thread || thread.read !== read) return;
       if (!Array.isArray(items)) throw new Error('The discussion response could not be read.');
       thread.items = items;
-      const card = allStories().find((item) => item.id === thread.issueId);
-      if (card) card.commentCount = items.length;
+      thread.hasMore = items.length === 100;
+      const last = items.at(-1);
+      thread.afterCursor = last ? { id: last.id, createdAt: last.created_at } : null;
     } catch (error) {
       if (!here() || state.comments !== thread || thread.read !== read) return;
       thread.error = error.message || 'Could not read the discussion.';
@@ -4995,6 +5012,44 @@ const bind = () => {
     loadDiscussion();
     render({ keepTyped: true });
   });
+  const loadEarlierDiscussion = async () => {
+    const thread = state.comments;
+    const after = thread?.afterCursor;
+    if (!thread || !after || thread.loadingOlder || !thread.hasMore) return;
+    const here = workspaceContext();
+    const read = thread.read;
+    thread.loadingOlder = true;
+    thread.olderError = '';
+    render({ keepTyped: true });
+    try {
+      const items = await apiRequest(
+        `/projects/${state.project.id}/issues/${thread.issueId}/comments?limit=100&after_id=${encodeURIComponent(after.id)}&after_created_at=${encodeURIComponent(after.createdAt)}`,
+        {},
+        state.token,
+      );
+      if (!here() || state.comments !== thread || thread.read !== read) return;
+      if (!Array.isArray(items)) throw new Error('The discussion response could not be read.');
+      thread.items = [
+        ...thread.items,
+        ...items.filter((item) => !thread.items.some((row) => row.id === item.id)),
+      ];
+      thread.hasMore = items.length === 100;
+      const last = items.at(-1);
+      if (last) thread.afterCursor = { id: last.id, createdAt: last.created_at };
+    } catch (error) {
+      if (!here() || state.comments !== thread || thread.read !== read) return;
+      thread.olderError = error.message || 'Could not load more of the discussion.';
+    } finally {
+      if (here() && state.comments === thread && thread.read === read) {
+        thread.loadingOlder = false;
+        render({ keepTyped: true });
+      }
+    }
+  };
+  document.querySelector('#discussion-older')?.addEventListener('click', loadEarlierDiscussion);
+  document
+    .querySelector('#discussion-older-retry')
+    ?.addEventListener('click', loadEarlierDiscussion);
   // The card behind the panel keeps its count without a re-read, which would
   // repaint away a half-written comment.
   const countComments = (issueId, change) => {

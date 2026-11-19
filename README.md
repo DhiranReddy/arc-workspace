@@ -26,7 +26,8 @@ itself against who is actually available.
   minute-by-minute job that sends them.
 - `app/importer.py` reads a Jira or Trello CSV export into stories.
 - `app/demo.py` builds a filled-in workspace for someone trying the product.
-- `app/store.py` owns the typed repository API; `app/postgres_store.py` adds durable PostgreSQL persistence.
+- `app/store.py` owns the typed repository API and durable MongoDB write-through;
+  `app/postgres_store.py` remains an alternate PostgreSQL adapter.
 - `app/models.py` owns shared API contracts and their validation. Update
   bodies refuse fields they do not know, rather than answering 200 with
   nothing changed.
@@ -97,8 +98,9 @@ itself against who is actually available.
   in To do. Replacing the source redirects incoming dependencies and retains
   its comments, links and logged time as read-only history, reachable from each
   replacement. Split application is atomic and exact retries return the saved
-  result without creating duplicate stories. Split reviews remain in memory;
-  unlike a pending plan approval, they do not yet recover across page reloads.
+  result without creating duplicate stories. Split reviews are saved privately per account and
+  project, sync across devices, and preserve unconfirmed operation bodies for an exact retry,
+  including after a page reload.
 - Log completed work with story points and hours.
 - Keep one focus timer across your accessible projects. Pause, resume and stop
   actions carry a run ID and version so an old window cannot change a newer
@@ -113,7 +115,8 @@ itself against who is actually available.
 - Connect GitHub: a pull request naming a story (ATL-12, in its title, body or
   branch) shows on it -- open, merged or closed, linked -- from the moment it is
   opened. Merging it marks the story done, and the person who merged it takes it
-  on if nobody had.
+  on if nobody had. A merge without a usable story key waits in AI triage for a
+  person to review; it never creates work automatically.
 - Post the standup to Slack each morning, and remind people to write up their
   day each evening — on weekdays, at times the lead picks, in the team's timezone.
 - Email people when work is put on their name. Anyone can turn those off.
@@ -127,7 +130,24 @@ itself against who is actually available.
   (`POST .../attachments`, PNG, JPEG, GIF or WebP up to 5 MB, judged by its
   bytes) and written in where the cursor was. Everything is escaped before it
   is formatted, links go only to web and mail addresses, and images only to
-  this server.
+  this server. Unconfirmed uploads offer **Retry same image** and **Dismiss
+  upload** beside the editor; saving waits until the upload is resolved or
+  dismissed. Up to four selected images (20 MB total) remain in page memory,
+  without browser-storage copies. Closing the editor or resetting the workspace
+  cancels and clears its pending uploads. Exact image bytes uploaded by the same
+  person in the same project reuse the saved attachment, including when a prior
+  response was lost or the project quota is full. Other people/projects retain
+  separate attachments. Dismissing a pending upload does not delete an image
+  already saved on the server.
+- Uploaded images are checked on the server using Pillow's
+  [structure verification and pixel decoding](https://pillow.readthedocs.io/en/stable/reference/Image.html).
+  Attachments, image receipts and profile photos must be decodable rasters.
+  Limits are 8,192 pixels per side and 20 megapixels per frame; animations are
+  limited to 100 frames and 40 million total frame pixels. Two image validators
+  run at once per server process; a busy validator returns a retryable error.
+  PNG chunk checksums and required container endings are checked too. Original
+  bytes are retained, so this does not strip metadata or replace receipt malware
+  scanning. PDF receipts continue through their existing scanner path.
 - Give a story a **checklist** -- its acceptance criteria, ticked off as they
   are met. Cards show how far it has got, and the story writer's criteria
   arrive as one.
@@ -164,7 +184,10 @@ itself against who is actually available.
   anyone who spoke on the story before, so whoever asked hears the answer --
   never the person who wrote it. Board cards show how many comments each story
   has, and the email links to the story itself (`/stories/{id}`), opening the
-  right project first if another was open.
+  right project first if another was open. Unsent drafts survive reloads for
+  seven days and sync privately across signed-in devices. A lost post response
+  preserves its operation ID, so a deliberate retry returns the first comment
+  instead of posting the same words twice.
 - Read the daily standup off the board: what each person finished since the
   last working day, what they have running, and what is in their way.
 - Say a story waits on another. Blocked work is marked on the board, raised as
@@ -212,9 +235,25 @@ and after the change none skewed the plan either.
 
 So a wrong model answer makes a worse plan, never an impossible one. The
 allocator re-checks every proposal: an invented assignee id is dropped, an
-off-scale estimate snaps to 1/2/3/5/8/13, work piled on someone full moves to
-someone free, and anything that fits nobody comes back as unplanned with a
+off-scale estimate snaps to 1/2/3/5/8/13, work piled on someone full moves only to
+a recommended backup with stated evidence and enough capacity, and anything
+without a suitable recommendation comes back as unplanned with a
 reason rather than being crushed onto whoever is left.
+
+An explicit model abstention is preserved. The model also receives a bounded
+history of the current project's completed stories for each team member.
+Both model-assisted and rules-only plans require a keyword match against the
+person's recorded skills or completed work in this project. With no match, the
+story stays unassigned with a reason. Rules rank matched candidates by source
+overlap, then proportional load, within the capacity/headroom limits. Displayed
+reasons, evidence and conservative confidence labels come from those records;
+model-written claims are replaced rather than presented as verified facts.
+
+This matching is conservative and can miss synonyms, other languages and indirect
+experience. It establishes a connection to recorded information, not certified
+expertise or a calibrated probability. A lead can review the story, add missing
+skills or deliberately assign an owner manually. Existing assignments remain in
+place unless a rebalance is requested.
 
 Plans leave 15% of everyone's time free by default, so a sprint is not booked
 to the last hour; `?headroom=0` packs it. The exception is a story larger than
@@ -242,9 +281,11 @@ drafts. All story writes, activity, memory and the operation receipt commit
 together, or all roll back. Reusing the operation ID with the identical body
 returns the original result; a changed body, project or actor is rejected.
 Clients omitting the operation ID still get atomic saves, but cannot safely
-recover a lost response by replay. Assignment messages are scheduled after
-commit, not from a retried transaction callback; durable message delivery is
-not yet guaranteed if a worker stops immediately after committing.
+recover a lost response by replay. For reviewed plans, assignment notifications
+and email intent commit with the stories into a durable outbox. Stable IDs,
+leases, bounded retries and scheduler recovery prevent a stopped worker from
+silently losing the message. SMTP remains at-least-once if a worker stops after
+the provider accepts mail but before Arc records success.
 
 Balancing is by proportion of capacity, not spare hours, so part-timers and
 people just back from leave are not starved. Work already assigned counts
@@ -267,7 +308,16 @@ from the person who will pick it up. `POST .../plan/apply` accepts
 `"assignee_id": null` for this, and such a row leaves the story where it is.
 
 Give people skills with `PATCH /projects/{id}/members/{member_id}` — the
-planner matches stories against them.
+planner matches stories against them. A person or a project lead may update
+their skills, daily capacity, title and GitHub mapping; only the person may
+change their photo. People-manager or organization-admin status alone does not
+grant edits through this project endpoint (the project owner is a lead).
+The team page shows the same edit controls. Omitted fields remain unchanged;
+explicit null values are rejected, and empty strings clear text. Authorization
+and current member data are re-read inside the write transaction. These fields
+are shared member profile values, so an accepted update is visible across that
+person's workspaces; concurrent edits to the same field still use last-write
+behavior, with no profile-version conflict check yet.
 
 ### Roles and what they can do
 
@@ -306,6 +356,10 @@ record in front of them.
   are one request and five entries. Each has the day the work happened, which
   can be earlier than the day it was written down. `GET .../work-entries`
   returns only your own, from the last 30 days unless `since` says otherwise.
+  Unsent private drafts sync across signed-in devices for seven days; an
+  unconfirmed save is retained until the writer reviews or discards it. Its
+  operation ID makes an exact retry return the original journal batch instead
+  of recording the same work twice.
   Only the writer can remove an entry; not even the lead can.
 - **The review.** `GET .../members/{id}/review?period=2026-Q3` (or `2026-H1`,
   or `2026`). Counted first, and never judged from the counts: journal entries,
@@ -417,12 +471,13 @@ disputes; blocked: waiting on keys` puts a journal line per thing into
   matched by the names those tools use, in any order or case, a Priority column
   included ("Highest" and "Blocker" read as high, "Minor" as low). `dry_run` (the
   default) writes nothing and reports what would arrive, which is what the
-  review screen shows. Finished stories are deliberately left out — imported
-  now, they would date work the team did months ago into this sprint's burndown.
+  review screen shows. Finished stories are restored only when the row names an
+  existing Sprint and has a `Completed On`/resolution date inside that sprint;
+  otherwise they are left out rather than guessed into burndown history.
 - **GitHub** (`POST /integrations/github/{project_id}`) is authenticated only by
   its signature: the body is checked against the project's secret with a
   constant-time comparison before anything in it is read. A merged pull request
-  naming a story finishes it; every other event is ignored.
+  naming a story finishes it; an unlinked merge enters human-reviewed triage.
 
 ### Your own data
 
@@ -433,7 +488,13 @@ disputes; blocked: waiting on keys` puts a journal line per thing into
 - Your **title** and **photo** (`PATCH .../members/{id}`) show beside your name
   everywhere. A photo is cut to a 128px square in the browser and accepted only
   as a PNG, JPEG or WebP picture; only you set yours, and you or a lead your
-  title.
+  title. The photo picker accepts up to 5 MB, checks decoded dimensions and
+  releases its bitmap after processing. Preparation has a 15-second deadline;
+  saving uses the shared request deadline. Profile controls prevent duplicate
+  submissions, preserve title drafts after failures and allow selecting the
+  same photo again. Changing workspace/account or leaving settings cancels the
+  operation; late results cannot update another profile. Cancellation cannot
+  undo a save the server has already accepted.
 - `DELETE /auth/me` takes your password again — a session left open on a shared
   machine should not be enough — then erases your journal, goals, reviews, leave
   and the memories filed about you. What the team delivered stays: finished
@@ -533,10 +594,25 @@ much of each person's allowance -- 30 model calls a minute -- is used.
   lines and the asker's own private ones, comments, memories, epics and recent
   activity. When a question asks for a change, it may propose one -- reassign a
   story, create one -- which becomes a button only if every story, person and
-  number in it is real, and nothing is written until a person presses it.
+  number in it is real. A person must open an exact-change review and explicitly
+  confirm it before anything is written; cancelling the review changes nothing.
   The panel reads `POST .../assistant/stream`, which sends the answer as it is
   written -- the local model's first words in about three seconds rather than
   the whole answer in ten -- and then the checked answer, which replaces it.
+- **AI Sprint Commander** gives leads a daily, ordered decision queue on the
+  overview. It turns verified sprint signals—pace, load, blockers and missing
+  ownership—into direct links to the relevant review. The model may explain
+  the situation, but the underlying signals come from saved project facts and
+  every plan or assignment change still requires a person to approve it.
+- **Predictive risk radar** connects the sprint’s Monte Carlo finish chance to
+  individual blocked, unowned, explicitly risky and running-long stories. Each
+  warning shows its evidence and opens either the story or a no-write what-if
+  rebalance; it does not infer sentiment or monitor private employee activity.
+- **AI sprint rescue plans** appear beside a raised delivery risk and compare
+  three different trade-offs: keep scope and rebalance ownership, protect the
+  goal by reviewing lower-priority scope, or split the riskiest story into
+  smaller checkpoints. They are previews only; each underlying workflow keeps
+  its own explicit human review and approval.
 - **Write a story from its title** (`POST .../stories/draft`): a description,
   acceptance criteria, an estimate judged against the team's recent stories, and
   a type, filled into the form for a person to edit. Without a model the line is
@@ -561,9 +637,71 @@ much of each person's allowance -- 30 model calls a minute -- is used.
   you were away from, what others did since you last looked
   (`GET .../digest?since=`), never what you did yourself.
 - **Stories from meeting notes** (`POST .../stories/from-notes`): paste the
-  notes, get the work they ask for as draft stories -- decisions and
-  discussion left out, anything the backlog already has named rather than
-  repeated -- and add the ticked ones, their criteria as checklists.
+  permitted notes and get an editable review of explicit decisions, follow-ups
+  and draft stories. Existing backlog work is named rather than repeated, and
+  only ticked stories are added. Private 1-on-1 mode tells the model to exclude
+  personal coaching, feelings, health and performance discussion from team work;
+  its review is transient and is not shared automatically.
+- **Organizational decision memory** lets a reviewer deliberately save selected
+  team-meeting decisions and follow-ups into the existing cited work memory.
+  Relevant decisions then appear beside matching stories and are available to
+  the planner and Ask Arc. Private 1-on-1 reviews do not expose this shared-save
+  control, so personal notes cannot be published into project memory from that
+  workflow.
+- **Goal-alignment intelligence** compares a proposed plan’s points with the
+  sprint goal and shows the matching terms story by story. Approved decisions
+  containing explicit constraints are surfaced when they share context with
+  proposed work. These are review flags rather than semantic conflict claims;
+  the scrum master decides whether support work belongs and whether a decision
+  truly constrains the story.
+- **Workload sustainability intelligence** separates a single stretched sprint
+  from repeated above-capacity history, high current workstream fragmentation
+  and concentrated bug or maintenance points. It recommends allocation review
+  and can open a no-write rebalance preview. Arc does not infer burnout, mood,
+  effort or individual performance, and it produces no employee score.
+- **Skill-growth planning** finds skills with only one recorded owner and looks
+  for a second person with both related completed-work evidence and available
+  capacity. It proposes pairing while the experienced owner remains accountable.
+  When no grounded candidate exists, Arc says so instead of inventing a random
+  stretch assignment. Suggestions are development opportunities, not rankings.
+- **Stakeholder question intelligence** adds business-facing prompts to Ask Arc,
+  such as what could delay a release or which epic needs attention. Answers use
+  the same permission-scoped epics, Monte Carlo forecast, approved decisions,
+  risks and story citations as the delivery workspace. Without a model, Arc
+  still produces a fact-only brief; it never invents business impact or certainty.
+- **Release-readiness intelligence** combines the current Monte Carlo forecast,
+  unresolved dependencies, recorded delivery risks, epic completion, approved
+  release decisions, visible pull requests and integration evidence into a
+  single review. It distinguishes blockers from missing evidence and links each
+  check back to its workspace. Arc cannot approve, execute or represent a
+  release decision; an authorized human owns go/no-go and deployment controls.
+- **Incident-to-learning intelligence** enriches pending Sentry reports with
+  related visible stories, matching approved decisions and a blameless review
+  outline covering contributing conditions, detection or recovery gaps and the
+  smallest recurrence-reducing follow-up. It neither assigns blame nor creates
+  backlog work; a person must review the original report and accept an edited
+  draft through the existing idempotent triage workflow.
+- **Dependency intelligence** looks only at explicit dependency language such
+  as “requires,” “waits on,” “blocked by” or “after,” then proposes the strongest
+  matching unfinished story and shows how many stories would sit downstream.
+  It is a text-backed review hint, not an inferred fact: Arc never modifies the
+  dependency graph until a person opens the story, verifies the relationship
+  and saves it through the normal cycle-checked workflow.
+- **Acceptance-quality intelligence** reviews an open story’s criteria for
+  missing coverage and ambiguous phrases such as “works correctly,” then uses
+  the existing story-writing model to propose testable, story-specific criteria
+  and edge cases. Existing criteria are deduplicated. A person selects what to
+  add, and only that explicit confirmation writes through the version-checked
+  checklist endpoint; Arc never silently rewrites product scope.
+- **Sprint-review storytelling** turns a selected sprint’s recorded goal and
+  delivered story ledger into an editable demo narrative with linked evidence.
+  The draft stays local to the current session, can be copied after editing and
+  never invents impact, sends a message or presents on the user’s behalf.
+- **Planning-confidence calibration** preserves each reviewed recommendation’s
+  original high, medium or low confidence and compares it with lead corrections.
+  Closed-sprint completion, carry-over, reassignment and resizing provide a
+  separate outcome check. This calibrates Arc’s evidence language; it is not an
+  AI accuracy claim, employee score or automated performance assessment.
 - **Stakeholder update** (`POST .../stakeholder-update`): the week for people
   outside the team, in plain words -- finished, coming next, at risk, when each
   epic is likely done -- written from facts gathered here and shown beside
@@ -586,7 +724,8 @@ much of each person's allowance -- 30 model calls a minute -- is used.
   (up to 3,800 characters, leaving room for the source link), `story_points`
   (0–100), `issue_type`, `acceptance` (up to 30 criteria), `expected_version`
   and a client-generated UUID `operation_id`. Arc freezes uncertain requests
-  for an exact retry; triage review drafts are not yet persisted across reloads.
+  for an exact retry. Triage review drafts are kept for seven days and sync across signed-in
+  devices; unconfirmed operations are retained until they are explicitly settled or discarded.
 - **Running long.** A story in progress well past what its size usually takes
   this team -- judged by its own hours per point and the owner's daily hours --
   is flagged on its card, with why in its panel, and raised as a signal.
@@ -615,14 +754,19 @@ for the interactive API.
 to start without one, with a value shorter than 32 characters, or with the
 placeholder from `.env.example` still in place.
 
-`DATABASE_URL` selects PostgreSQL and takes precedence over the legacy MongoDB configuration.
-For local development, create a database named `arc` and set the connection URL
-in the ignored `.env` file. Never commit credentials. For example, with your own
-password replacing the placeholder:
+MongoDB is Arc's selected durable store. Set `MONGODB_URL` to an authenticated
+replica set or Atlas cluster and `MONGODB_DATABASE` to the application database.
+The local `.env.example` uses a local replica set; Docker Compose starts one for
+you. Production MongoDB requires TLS and transaction support. Arc creates its
+indexes at startup, so the runtime database user needs the required collection
+and index permissions. Keep `DATABASE_URL` empty: Arc refuses to start when both
+database URLs are set, avoiding writes going to an unexpected store. Without
+either URL, the development/test app uses volatile memory storage.
 
-```dotenv
-DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/arc
-```
+To select the alternate PostgreSQL adapter deliberately, set `DATABASE_URL`
+and leave `MONGODB_URL` empty. PostgreSQL migrations and runtime grants are
+documented in [operations](ops/README.md); PostgreSQL is not the selected
+production database for this release.
 
 Then install dependencies and start Arc:
 
@@ -631,16 +775,21 @@ Then install dependencies and start Arc:
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
-`/health` must report `database: postgresql`. PostgreSQL storage uses typed JSONB
-records, indexed scoped reads, database uniqueness constraints, conditional
-story updates and atomic transactions. Nothing is mirrored in RAM. Schema
-installation is idempotent; a failed configured connection is fatal rather than
-falling back to memory. This is a persistence bridge for existing entities, not
-yet a fully normalized organization schema. Run one application worker for
-PostgreSQL realtime notifications in this initial implementation.
+`/health` reports the selected database (`mongodb` in the configured setup).
+MongoDB writes are persisted directly, and multi-record changes use transactions;
+standalone MongoDB is not sufficient. A failed configured database connection
+is fatal rather than silently falling back to memory. The first supported
+deployment uses one app instance and worker while realtime invalidation and
+rate limits remain process-local.
 
-Schema version 2 also captures successful record changes in a separate,
-transactional metadata audit table. **Your rhythm → Your activity** shows
+The supported initial production startup is `python -m app.serve`: it rejects
+multiple workers and reload mode in production. Configure exactly one instance
+at the hosting platform as well. See the [pilot topology and acceptance
+checklist](ops/TOPOLOGY.md); these limits have not yet been load-certified.
+
+MongoDB also captures successful record changes in a separate,
+transactional metadata audit collection (PostgreSQL's alternate adapter uses an
+equivalent audit table). **Your rhythm → Your activity** shows
 personal/account changes; **Organization → Organization activity** gives admins
 filtered, paginated shared-workspace history without private journals or review
 drafts. History begins when auditing is enabled, not retroactively. Theme
@@ -648,24 +797,19 @@ preferences now sync through the database across devices. See
 [database operations and privacy boundaries](ops/README.md) for migration,
 least-privilege grants, backup coverage and deletion behavior.
 
-Use a dedicated least-privileged application user and a strong password before
-deployment. Back up `arc` with `pg_dump` before schema/data migrations. An old
-in-memory workspace is **not** automatically migrated; restarting that process
-loses its data. Keep it running or export the required data before a deliberate
-cutover. The account export is personal data, not a complete server backup.
+Use a dedicated least-privileged database user and a strong password before
+deployment. Back up the MongoDB database and rehearse a restore before accepting
+real data. An old in-memory workspace is **not** automatically migrated;
+restarting that process loses its data. Keep it running or export the required
+data before a deliberate cutover. The account export is personal data, not a
+complete server backup.
 
-For isolated real database tests, set `ARC_TEST_POSTGRES_URL` or
-`ARC_E2E_DATABASE_URL` to a disposable database named `arc_test`, never `arc`.
-The repository unit tests clear that disposable database; browser tests create
-synthetic accounts and workspaces there. Both suites otherwise ignore the
-local `.env` database URL.
-
-`MONGODB_URL` is optional when PostgreSQL is not configured. Without either URL the API uses an in-memory store, which is
-fine for local work and loses everything on restart. With it, the service pings
-MongoDB at startup, creates its indexes, and queries the database directly —
-nothing is mirrored in memory. If it cannot reach the database it refuses to
-start rather than silently accepting writes it will lose. `GET /health` reports
-which store is actually in use.
+Real MongoDB transaction tests run against a temporary replica set by default
+when available. To exercise the same tests against a disposable Atlas cluster,
+set `ARC_TEST_MONGO_URL`; tests create uniquely named `arc_test_*` databases and
+drop only those. Never point this variable at a production-only user without
+permission to create and drop disposable databases. CI runs MongoDB replica-set
+transaction tests and alternate PostgreSQL adapter tests in separate jobs.
 
 ### Scoped roles and people workflows
 
@@ -743,8 +887,9 @@ live under **Members & Capacity → Roles & reporting**.
   team subscription does not include organization invitations.
 
 Announcements, events, RSVPs, organization time off and rescheduling receipts
-persist in PostgreSQL. Schema version 3 extends the metadata audit taxonomy for
-time-off administration; internal retry receipts are excluded from activity.
+persist in the selected MongoDB replica set. MongoDB transactions keep the
+records, retry receipts and metadata journal together; internal retry receipts
+are excluded from activity.
 Personal leave is projected into other workspaces in the same organization
 without its original ID or reason. Cross-organization leave records are not
 published into team calendars. Booking checks still use each original record's
@@ -777,11 +922,19 @@ For expenses: save a claim, attach a private PDF/PNG/JPEG receipt (up to 5 MB), 
 submit it. The requester, authorized reviewer and organization admins have
 record-level access; finance also sees non-draft claims. Other members do not.
 Exact decimal amounts and supported currencies remain separate.
+Receipt uploads use the shared request deadline and remain single-flight across
+repaints. If a result is unconfirmed, **Retry same receipt** replays the original
+file and version; it never uploads automatically. Up to four selected files
+(20 MB total) stay in page memory, without browser-storage copies, until confirmed,
+discarded, reloaded or signed out. Pending receipt uploads block claim changes.
+Discarding the pending upload releases the local file and refreshes saved data;
+it does not remove a receipt already saved on the server. Leaving operations or
+switching organizations cancels an active send, which may already have saved.
 Finance-role members and admins can download expense CSVs and record approved
 reimbursements with an external payment reference. This records payment made
 outside Arc—it does **not** move funds or run payroll. Self-approval is prohibited;
 sole admins need another reviewer. Decision history, version checks, retry receipts
-and receipt access are persisted/scoped through PostgreSQL. Finance rights do not
+and receipt access are persisted/scoped through MongoDB transactions. Finance rights do not
 grant access to employee journals, manager feedback or other employees' timesheets.
 
 ### Company hub
@@ -799,7 +952,7 @@ Offboarding revokes Arc sessions and roles, reconciles outstanding work and paus
 timers while retaining historical records. External access and equipment checks
 are manual acknowledgements. Submitted expenses retain their policy snapshot;
 duplicate receipt warnings require an explanation before approval. Company hub
-records, retry receipts and metadata audit changes persist in PostgreSQL schema 5.
+records, retry receipts and metadata audit changes persist in MongoDB transactions.
 Optional scanning, encrypted backups and restricted database credentials require
 operator setup; see [operations](ops/README.md).
 
@@ -869,6 +1022,9 @@ ARC_TEST_MONGO=1 .venv/bin/pytest tests/test_timer_triage_recovery.py -q
 
 The fixture starts a temporary replica set on a private local port and stops it
 afterward. It never connects to the database configured in `.env`.
+CI runs these two transaction suites against a real disposable MongoDB replica
+set and runs `tests/test_postgres_store.py` against a disposable PostgreSQL
+database named `arc_test`; database regressions therefore block pull requests.
 
 Timer responses include `project_id`, `run_id`, `version` and `settling`.
 `GET .../timer` returns your current timer even when it belongs to another
@@ -907,13 +1063,45 @@ through `app/model.py` so there is one place to change it:
 `generated_by` says which model actually answered — `claude-opus-5`,
 `Qwen2.5-7B-Instruct-4bit (local)` or `rules` — and the UI shows it.
 
+`MODEL_TIMEOUT_SECONDS` sets the SDK request timeout and the streaming consumer's
+total deadline, including local lock waiting. `MODEL_MAX_RETRIES` bounds SDK
+retries; non-streaming hosted calls can take multiple request timeouts when
+retried. `MODEL_MAX_INPUT_CHARS` / `MODEL_MAX_OUTPUT_TOKENS` cap input and output.
+Oversized, timed-out, refused, empty, or malformed answers fall back to rules.
+Provider health records only counts and latency per project; prompts and answers
+are never written to telemetry. In addition, every configured-provider request
+reserves its maximum token allowance against an organization (or standalone
+project) UTC-day budget before project context leaves Arc. `AI_SCOPE_DAILY_REQUESTS`
+and `AI_SCOPE_DAILY_RESERVED_TOKENS` are durable MongoDB ceilings across restarts;
+`AI_SCOPE_MAX_CONCURRENT_CALLS` limits active provider work per scope in the
+supported single-process topology. The persisted metric contains only scope,
+day, count, reserved-token upper bound, success/fallback and latency totals.
+
+`MODEL_MAX_CONCURRENT_STREAMS` defaults to four active producer threads per
+server process. Busy streams fall back to rules without queuing another worker.
+Each stream queues at most 32 chunks of 4,096 characters and accepts at most
+128,000 generated characters. Client disconnect, Stop, closing the assistant,
+and workspace changes cancel generation; the browser also has a 90-second
+deadline covering connection and body reads. A final checked answer is required
+before proposals become available. Interrupted model output is discarded before
+the server builds its rules answer; browser interruptions show an incomplete
+answer with no actions and exclude that answer from later conversation context.
+
+Cancellation closes hosted SDK resources and cooperatively stops local token
+generation. A native local model load or token computation already in progress
+cannot be forcibly interrupted by Python. Its stream slot stays occupied until
+the worker exits, keeping repeated timeouts from creating unlimited threads.
+Live-provider cancellation and load behavior still need release-environment
+verification.
+
 `ANTHROPIC_API_KEY` also writes the reviews and answers work-memory questions.
 Without it the counted facts and the matching memories are all still there; the
 prose around them is not.
 
-Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `EMAIL_FROM`
-to send real email — invitations, password resets, assignments and journal
-reminders. Without `SMTP_HOST`, messages are not delivered and only a generic
+Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
+and `EMAIL_FROM` to send real email — invitations, password resets, assignments
+and journal reminders. Use `SMTP_SECURITY=starttls` for port 587 or `ssl` for
+implicit TLS on port 465. Without `SMTP_HOST`, messages are not delivered and only a generic
 configuration notice is logged. Mail bodies, addresses and credential links
 are not written to logs. Confirmation banners stay hidden until SMTP is
 configured. Add SMTP later and unconfirmed accounts are asked at their next
@@ -946,6 +1134,9 @@ window, so the desktop app offers GitHub only.
 - `GET /health` answers 200 with the store in use and `APP_VERSION`, and 503
   when MongoDB cannot be reached -- point an uptime check (UptimeRobot, Better
   Stack, a load balancer) at it. The container's own health check uses it too.
+- `GET /health/live` is a process-only liveness probe. Use it for automatic
+  restarts, while `/health` remains the readiness probe that can take an
+  unhealthy instance out of traffic without creating a restart loop.
 - `SENTRY_DSN` sends unhandled errors, and everything logged as an error, to
   Sentry. The container installs `sentry-sdk`; elsewhere,
   `pip install '.[observability]'`. Names, emails and what people wrote are
@@ -954,6 +1145,18 @@ window, so the desktop app offers GitHub only.
   at most, twenty per address per ten minutes -- and logged, so they reach
   Sentry too.
 - `LOG_FORMAT=json` writes one JSON object a line, for a log collector.
+  Each request adds its trusted `request_id`, route template, status and
+  duration; bodies, query strings, user identity and concrete resource IDs are
+  not logged. The same request ID tags Sentry events for correlation.
+- HTTP responses include a server-generated `X-Request-ID`; caller-provided IDs
+  are not trusted. API errors use a `detail` field, with validation errors
+  returning a list of field problems, conflicts returning 409, and throttling
+  returning 429 plus `Retry-After` when available. An unexpected server error
+  returns a generic 500 with `outcome: "unknown"`: for a write, the server may
+  not know whether it committed, so refresh and check the record before trying
+  again. The browser error retains the request ID for support. Provider
+  unavailability may return a safe, specific 503 detail; clients should not
+  automatically replay write requests.
 
 ### First run
 
@@ -1142,8 +1345,30 @@ The image runs as a non-root user and without `--reload`. `AUTH_SECRET` has no
 default and the app refuses to start without one, so a misconfigured container
 fails immediately rather than serving with a known secret.
 
+Before a public deployment, start from `.env.production.example` and run
+`python -m app.deployment`. The check reports missing settings by name without
+printing their values. With `ENVIRONMENT=production`, the API also refuses to
+start when durable storage, HTTPS URLs, mail delivery, release identity,
+structured logging, error reporting, the selected AI provider or related
+credential pairs are unsafe or incomplete.
+
 Running the app on the host with `MONGODB_URL` pointing at any MongoDB keeps
 everything across restarts while still using a local model.
+
+## Version identities
+
+Arc versions its server and desktop shell independently. The backend/API release
+is defined once in `app/version.py`; both Python package metadata and FastAPI's
+OpenAPI version read that value. The desktop release is defined by the matching
+versions in `desktop/src-tauri/tauri.conf.json` and `Cargo.toml`, checked by the
+desktop packaging tests. A desktop shell update does not imply a server API
+version change, and updating the server does not require rebuilding the shell.
+
+`APP_VERSION` identifies the exact deployed build (a commit SHA or release tag),
+not the API version. It appears in telemetry and development health responses;
+production health probes intentionally disclose only health status. Record both
+the server build and desktop version when diagnosing a desktop issue. `dev` is
+allowed locally; production preflight requires an explicit build identity.
 
 ## Test
 
@@ -1180,35 +1405,65 @@ serves is built or bundled -- the portal is still plain ES modules.
 
 - The in-memory store (no `MONGODB_URL`) still scans, and is single-process. It
   is for local work, not for running the product.
-- Sprints have no frozen roster. Someone who leaves still appears in the
-  sprints they worked on, marked as a former member with no capacity to measure
-  them against, and their logged hours still show in "where the hours went" —
-  but their skills and leave are gone, so old capacity figures cannot be
-  recomputed.
-- The burndown dates completion from when an issue first reached done. Issues
-  finished before this was introduced have no date and do not appear on it;
-  `PATCH` an issue's `completed_on` to place them.
-- The planner does not split stories itself (a person can, with the AI's
-  help) or account for dependencies between them.
-- A pasted image is served to anyone with its address, without signing in: an
-  image in a page cannot send the sign-in token. The address is a random id
-  nobody can guess or list; signed, expiring links are the upgrade.
-- Filtering the backlog by epic or label narrows the stories loaded so far, not
-  ones past the page shown. Labels in a CSV import are not read yet.
-- Undo covers moving a card, moving a story into a sprint, and deleting a
-  story or an epic -- for seven seconds, from the toast. Edits in a story's
-  panel are not undone that way.
-- The board shows the active sprint only. Older sprints are read-only history.
+- Closing a sprint freezes its non-identifying capacity facts: working days,
+  holidays, availability and calendar deductions. Sprint creation, editing,
+  closure/carry-over and deletion run inside the store's atomic boundary, with
+  current actor/project authorization checked after waiting for the transaction.
+  Scoped projects require delivery-lead authority for these actions; the legacy
+  project policy retains its existing collaborative behavior. Explicit null
+  sprint edit values are rejected. Timer settlement is a separately recoverable
+  prerequisite that freezes accrued time at the close attempt; waiting to retry
+  does not add work hours. Closure rolls back carry-over and history if a later
+  write fails. Sprint responses carry `version` (legacy records default to 1).
+  Browser edits send `expected_version`; stale edits return 409 without writes.
+  The editor preserves its draft, loads the latest sprint for explicit review,
+  and requires **Keep my draft on this version** before saving over that
+  version. A later change conflicts again. API callers that omit the optional
+  version retain compatibility but do not receive stale-edit protection.
+  Sprint creation and closure accept an optional client-generated UUID
+  `operation_id`. Keep the same ID and exact request body after an uncertain
+  response; Arc returns the committed sprint or original close report without
+  creating another sprint, carrying work twice, or duplicating activity. Reusing
+  an ID with a different body returns 409. Requests without an operation ID
+  remain compatible but cannot be safely retried after an uncertain response.
+- Historical capacity snapshots retain working days,
+  leave deductions, meetings, focus time and available hours. Legacy sprints
+  closed before this snapshot was introduced still use the best live data
+  available and may show a former contributor without historical capacity.
+- The burndown dates completion from when an issue first reached done. Analytics
+  surfaces legacy finished stories without a date to leads, suggests the sprint
+  end, and requires an explicit in-range date before repairing history.
+- The planner never rewrites scope automatically. Stories that do not fit offer
+  a direct **Split with AI** action; a person edits and explicitly accepts the
+  proposed parts. Unfinished dependencies stay out of a plan and are explained
+  as waiting work.
+- Pasted images are private project attachments. The browser retrieves them
+  with the signed-in account, using at most four simultaneous downloads and a
+  15-second deadline covering connection and body reads. Failed or unreadable
+  images offer **Retry image** without clearing surrounding text or comment
+  drafts. Temporary display URLs are released and pending reads cancelled when
+  images leave the page or the session changes. Access is checked on every
+  download; already downloaded images remain visible until their page is
+  replaced or the session changes.
+- Undo covers story edits, moving a card, moving a story into a sprint, and
+  deleting a story or an epic -- for seven seconds, from the toast. An edit
+  undo carries the saved version, so it refuses instead of overwriting a
+  teammate's newer change.
+- The board shows the active sprint only. Sprint History lazily opens a
+  read-only story ledger for every closed sprint, including delivered dates,
+  owners and retained split history. Carried work appears at its destination.
 - Story points come from the board. `WorkLog.story_points` is still accepted
   but no longer counts toward completion, which is what let the headline
   percentage disagree with the burndown.
 - Assignment emails are per project, so work put on someone's name in two
   projects sends two. Journal reminders are claimed per person per day, so they
   only ever arrive once.
-- A merged pull request that names no story does nothing. Journal suggestions
-  come from the story it finishes, not from the pull request itself.
-- The CSV import brings in work still to do. Finished stories are counted and
-  reported, but left out rather than dated to today.
+- A merged pull request without a usable story key enters human-reviewed triage;
+  it never creates backlog work automatically. Journal suggestions come from
+  the story a linked pull request finishes, not from the pull request itself.
+- CSV imports restore finished work when an existing sprint and valid in-range
+  completion date are supplied. Finished rows missing either fact are reported
+  and left out rather than dated or scheduled by guesswork.
 - Retrieval by meaning is query expansion -- the model names other words for
   the question -- not embeddings, which neither model provider here offers.
   Voyage or Atlas Vector Search is the upgrade when a memory outgrows it.

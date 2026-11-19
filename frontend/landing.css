@@ -1644,6 +1644,15 @@ footer a {
   background: var(--green);
   opacity: 0.8;
 }
+.outcome-bars .signal-wide {
+  --w: 88%;
+}
+.outcome-bars .signal-mid {
+  --w: 64%;
+}
+.outcome-bars .signal-narrow {
+  --w: 76%;
+}
 .work-loop {
   display: grid;
   grid-template-columns: minmax(270px, 0.75fr) minmax(0, 1.25fr);

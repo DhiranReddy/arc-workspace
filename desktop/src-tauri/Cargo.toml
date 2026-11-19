@@ -1,6 +1,6 @@
 [package]
 name = "arc-desktop"
-version = "0.1.2"
+version = "0.1.3"
 description = "A window onto your team's Arc server"
 authors = ["Arc"]
 edition = "2021"

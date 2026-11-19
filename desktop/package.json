@@ -5,6 +5,7 @@
   "scripts": {
     "sync:design": "node scripts/sync-entry.mjs",
     "check:design": "node scripts/sync-entry.mjs --check",
+    "configure:workspace": "node scripts/configure-workspace.mjs",
     "check:release": "node scripts/release-preflight.mjs",
     "tauri": "tauri",
     "build": "tauri build",

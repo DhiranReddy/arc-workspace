@@ -570,6 +570,7 @@ const roleName = () =>
 export const appTemplate = () => {
   const sprint = state.sprints.length ? activeSprint() : null;
   const dark = document.documentElement.dataset.theme === 'dark';
+  const initialWorkspaceLoad = !state.hydrated && !state.syncError;
   return `<div class="app${state.openIssue ? ' has-drawer' : ''}"><a class="app-skip-link" href="#workspace-content">Skip to workspace</a><div class="sync-bar" aria-hidden="true"></div><div class="offline-banner" role="status">${icon('bolt', 16)}<span><b>You’re offline.</b> Your workspace is still here; changes will need a connection.</span></div><aside class="sidebar"><a class="brand" href="#">${logo()}<span class="brand-name">Arc<small>Work intelligence</small></span></a><button class="project-select" id="project-switch" title="Switch project"><i class="project-glyph">${projectMark(20)}</i><span class="project-name"><b>${html(state.project?.name || 'Set up project')}</b><small><i class="dot"></i>${sprint ? `${html(sprint.name)} · ${sprint.closed_at ? 'Closed' : 'Active'}` : 'No sprint yet'}</small></span><span class="sr-only">Switch project</span>${icon('unfold_more', 20)}</button><nav class="side-nav" aria-label="Pages">${navigation()
     .filter(([section]) => section !== 'Organization' || adminOrganizations().length)
     .map(
@@ -582,7 +583,7 @@ export const appTemplate = () => {
     )
     .join(
       '',
-    )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" title="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd><span class="sr-only">Open the command palette</span></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" title="Account menu for ${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}<span class="sr-only">Account menu</span>${icon('chevron', 18)}</button></header><main class="content" id="workspace-content" tabindex="-1">${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
+    )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" title="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd><span class="sr-only">Open the command palette</span></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" title="Account menu for ${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}<span class="sr-only">Account menu</span>${icon('chevron', 18)}</button></header><main class="content" id="workspace-content" tabindex="-1" aria-busy="${initialWorkspaceLoad}"><p class="sr-only" id="workspace-sync-status" role="status" aria-live="polite" aria-atomic="true">${initialWorkspaceLoad ? 'Loading workspace data…' : ''}</p>${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
 };
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
@@ -607,7 +608,7 @@ export const onboarding = () => {
     <div class="setup-head">
       <div class="setup-progress">
         <p class="eyebrow">Getting started · ${done} of ${steps.length}</p>
-        <div class="setup-bar"><i style="width:${Math.round((done / steps.length) * 100)}%"></i></div>
+        <div class="setup-bar"><i data-width="${Math.round((done / steps.length) * 100)}%"></i></div>
       </div>
       <button class="link-quiet" id="dismiss-setup">Hide this</button>
     </div>
@@ -646,7 +647,7 @@ export const face = (person, extra = '', name = person?.name || '?') => {
   const avatar = safeAvatarDataUrl(person?.avatar);
   return avatar
     ? `<img class="avatar${extra ? ` ${extra}` : ''}" src="${html(avatar)}" alt="" title="${html(name)}" />`
-    : `<i class="avatar${extra ? ` ${extra}` : ''}" title="${html(name)}" style="--hue:${index < 0 ? 150 : (index * 83) % 360}">${initials(name)}</i>`;
+    : `<i class="avatar${extra ? ` ${extra}` : ''}" title="${html(name)}" data-hue="${index < 0 ? 150 : (index * 83) % 360}">${initials(name)}</i>`;
 };
 
 /**
@@ -795,7 +796,7 @@ const sprintDays = (sprint) => {
         best && best.day === day && sprint.commitment
           ? `<span class="day-value">${Math.round((finished / sprint.commitment) * 100)}%</span>`
           : '';
-      return `<div class="day${finished === null ? ' ahead' : ''}${isToday ? ' today' : ''}${badge ? ' peak' : ''}" title="${html(day)}: ${finished === null ? 'still to come' : `${finished} points finished`}">${badge}<span class="capsule">${isToday && moving && finished !== null ? `<i class="moving" style="height:${Math.round((moving / peak) * 100)}%" title="${moving} points in progress"></i>` : ''}<i style="height:${height}%"></i></span><small>${name}</small></div>`;
+      return `<div class="day${finished === null ? ' ahead' : ''}${isToday ? ' today' : ''}${badge ? ' peak' : ''}" title="${html(day)}: ${finished === null ? 'still to come' : `${finished} points finished`}">${badge}<span class="capsule">${isToday && moving && finished !== null ? `<i class="moving" data-height="${Math.round((moving / peak) * 100)}%" title="${moving} points in progress"></i>` : ''}<i data-height="${height}%"></i></span><small>${name}</small></div>`;
     })
     .join('')}</div>`;
 };
@@ -826,7 +827,7 @@ const epicCard = () => {
             const when = epic.finish_if_typical
               ? `<em class="target">Likely done ${html(shortDate(epic.finish_if_typical))}</em>`
               : `<em>${share >= 100 ? 'Delivered' : 'In progress'}</em>`;
-            return `<li><i class="tile tone-${index % 3}">${icon(EPIC_GLYPHS[index % EPIC_GLYPHS.length], 20)}</i><div class="epic-about"><p><b>${html(epic.name)}</b><span class="tag">${epic.stories} ${epic.stories === 1 ? 'story' : 'stories'}</span></p><small>${epic.done_points || 0} / ${epic.points || 0} pts delivered<span class="sep">•</span>${when}</small></div><div class="epic-progress"><b>${share}%</b><span class="bar"><i style="width:${Math.min(100, share)}%"></i></span></div><span class="faces">${faces(epic)}</span></li>`;
+            return `<li><i class="tile tone-${index % 3}">${icon(EPIC_GLYPHS[index % EPIC_GLYPHS.length], 20)}</i><div class="epic-about"><p><b>${html(epic.name)}</b><span class="tag">${epic.stories} ${epic.stories === 1 ? 'story' : 'stories'}</span></p><small>${epic.done_points || 0} / ${epic.points || 0} pts delivered<span class="sep">•</span>${when}</small></div><div class="epic-progress"><b>${share}%</b><span class="bar"><i data-width="${Math.min(100, share)}%"></i></span></div><span class="faces">${faces(epic)}</span></li>`;
           })
           .join('')}</ul>`
       : '<p class="muted-note">Group stories into epics on the backlog, and see when each is likely done.</p>'
@@ -853,7 +854,7 @@ const teamWork = (sprint) => {
             : ['Up next', 'waiting'];
     const use = Math.round(stats.utilization || 0);
     const committed = theirs.reduce((sum, issue) => sum + Number(issue.points || 0), 0);
-    return `<li title="${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}"><div class="who">${face(member)}<div><b>${html(member.name)}</b><small class="work-state ${member.title ? '' : tone}">${member.title ? html(member.title) : label}</small></div></div><p class="load"><span>${committed} pts committed</span><b class="${use > 100 ? 'over' : use >= 85 ? 'full' : ''}">${use}% cap</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span><p class="sr-only">${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}</p></li>`;
+    return `<li title="${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}"><div class="who">${face(member)}<div><b>${html(member.name)}</b><small class="work-state ${member.title ? '' : tone}">${member.title ? html(member.title) : label}</small></div></div><p class="load"><span>${committed} pts committed</span><b class="${use > 100 ? 'over' : use >= 85 ? 'full' : ''}">${use}% cap</b></p><span class="bar${use > 100 ? ' over' : ''}"><i data-width="${Math.min(100, use)}%"></i></span><p class="sr-only">${story ? `Working on ${html(story.title)}` : 'Nothing on the board yet'}</p></li>`;
   });
   const over = state.members.filter((member) => memberStats(member).utilization > 100).length;
   return `<section class="card team-work"><div class="card-head"><div><h2>Team allocation &amp; headroom</h2><p>${html(sprint.name || 'The sprint')}: points committed against each person’s hours</p></div>${
@@ -1124,7 +1125,7 @@ const velocityChart = (rows) => {
   return `<div class="velocity-pairs" role="img" aria-label="Committed against delivered points per sprint">${rows
     .map(
       (row, index) =>
-        `<div class="pair${index === rows.length - 1 ? ' latest' : ''}"><span class="pair-figure">${row.delivered} / ${row.committed}</span><div class="pair-bars"><i class="committed" style="height:${Math.max(6, (row.committed / ceiling) * 100)}%" title="${html(row.name)}: ${row.committed} committed"></i><i class="delivered" style="height:${Math.max(6, (row.delivered / ceiling) * 100)}%" title="${html(row.name)}: ${row.delivered} delivered"></i></div><b>${html(row.name)}</b><small>${row.committed ? `${Math.round((row.delivered / row.committed) * 100)}%` : '—'}</small></div>`,
+        `<div class="pair${index === rows.length - 1 ? ' latest' : ''}"><span class="pair-figure">${row.delivered} / ${row.committed}</span><div class="pair-bars"><i class="committed" data-height="${Math.max(6, (row.committed / ceiling) * 100)}%" title="${html(row.name)}: ${row.committed} committed"></i><i class="delivered" data-height="${Math.max(6, (row.delivered / ceiling) * 100)}%" title="${html(row.name)}: ${row.delivered} delivered"></i></div><b>${html(row.name)}</b><small>${row.committed ? `${Math.round((row.delivered / row.committed) * 100)}%` : '—'}</small></div>`,
     )
     .join('')}</div>`;
 };
@@ -1289,7 +1290,7 @@ export const analytics = () => {
               ? `<div class="velocity">${rows
                   .map(
                     (row) =>
-                      `<div class="velocity-row"><p><b>${html(row.name)}${row.goal ? ` <small>(${html(row.goal)})</small>` : ''}${row.closed ? '' : ' <i class="dot mint" title="Running"></i>'}</b><span>${row.committed} committed / <b>${row.delivered} ${row.closed ? 'delivered' : 'burned'}</b>${row.committed ? ` (${Math.round((row.delivered / row.committed) * 100)}%)` : ''}</span></p><span class="velocity-bar" title="${html(row.name)}: ${row.delivered} of ${row.committed}"><i class="committed" style="width:${(row.committed / ceiling) * 100}%"></i><i class="delivered${row.closed ? '' : ' open'}" style="width:${(row.delivered / ceiling) * 100}%"></i></span></div>`,
+                      `<div class="velocity-row"><p><b>${html(row.name)}${row.goal ? ` <small>(${html(row.goal)})</small>` : ''}${row.closed ? '' : ' <i class="dot mint" title="Running"></i>'}</b><span>${row.committed} committed / <b>${row.delivered} ${row.closed ? 'delivered' : 'burned'}</b>${row.committed ? ` (${Math.round((row.delivered / row.committed) * 100)}%)` : ''}</span></p><span class="velocity-bar" title="${html(row.name)}: ${row.delivered} of ${row.committed}"><i class="committed" data-width="${(row.committed / ceiling) * 100}%"></i><i class="delivered${row.closed ? '' : ' open'}" data-width="${(row.delivered / ceiling) * 100}%"></i></span></div>`,
                   )
                   .join('')}</div>`
               : '<div class="chart-empty">Velocity appears once a sprint has finished.</div>'
@@ -1302,7 +1303,7 @@ export const analytics = () => {
                   .map(
                     (row) => `<div class="hours-row">
                     <span class="person"><i class="avatar">${initials(row.name)}</i>${html(row.name)}</span>
-                    <span class="load-bar"><i style="width:${Math.round((row.hours / peak) * 100)}%"></i></span>
+                    <span class="load-bar"><i data-width="${Math.round((row.hours / peak) * 100)}%"></i></span>
                     <span class="figure">${Math.round(row.hours)}h</span>
                   </div>`,
                   )
@@ -1340,7 +1341,7 @@ export const analytics = () => {
         ${forecastPanel()}
         ${
           chance
-            ? `<section class="timer-card replay-card"><div class="timer-head"><p>${icon('science', 18)}Monte Carlo replay</p><span class="timer-key">2,000 runs</span></div><p class="replay-text">The team’s ${chance.days_sampled} working days so far, replayed over the ${chance.days_left} left.${chance.likely_by ? ` Half the replays finish by <b>${html(shortDate(chance.likely_by))}</b>` : ''}${chance.safe_by ? `, and 85 in 100 by <b>${html(shortDate(chance.safe_by))}</b>.` : '.'}</p><div class="replay-margin"><p><span>Likely on time</span><b>${chance.probability}%</b></p><span class="glance-bar"><i style="width:${chance.probability}%"></i></span></div></section>`
+            ? `<section class="timer-card replay-card"><div class="timer-head"><p>${icon('science', 18)}Monte Carlo replay</p><span class="timer-key">2,000 runs</span></div><p class="replay-text">The team’s ${chance.days_sampled} working days so far, replayed over the ${chance.days_left} left.${chance.likely_by ? ` Half the replays finish by <b>${html(shortDate(chance.likely_by))}</b>` : ''}${chance.safe_by ? `, and 85 in 100 by <b>${html(shortDate(chance.safe_by))}</b>.` : '.'}</p><div class="replay-margin"><p><span>Likely on time</span><b>${chance.probability}%</b></p><span class="glance-bar"><i data-width="${chance.probability}%"></i></span></div></section>`
             : ''
         }
       </div>
@@ -1629,7 +1630,7 @@ const workCalendar = () => {
         return `<button class="tl-cell${weekend ? ' weekend' : ''}${sprint.start && date >= sprint.start && date <= sprint.end ? ' in-sprint' : ''}${leave ? (leave.member_id ? ' pto' : ' team-off') : ''}${leave?.half_day ? ' half' : ''}" data-book-leave="${date}" aria-label="${html(label)}, ${date}${leave ? `: ${html(leave.reason || 'Leave')}` : ''}"${leave ? ` title="${html(leave.reason || 'Leave')}"` : ''}></button>`;
       })
       .join('')}</div>`;
-  const timeline = `<div class="cal-scroll"><div class="timeline" style="--days:${daysInMonth}"><div class="tl-row tl-head"><span class="tl-who"></span>${monthDays
+  const timeline = `<div class="cal-scroll"><div class="timeline" data-days="${daysInMonth}"><div class="tl-row tl-head"><span class="tl-who"></span>${monthDays
     .map((date) => {
       const at = new Date(`${date}T12:00:00`);
       return `<span class="tl-day${date === today ? ' today' : ''}${sprint.start && date >= sprint.start && date <= sprint.end ? ' in-sprint' : ''}"><small>${at.toLocaleDateString(undefined, { weekday: 'narrow' })}</small>${at.getDate()}</span>`;
@@ -1804,7 +1805,7 @@ const workCalendar = () => {
       </section>
       ${
         sprint.start
-          ? `<section class="timer-card capacity-card"><div class="timer-head"><p>Capacity after leave</p><span class="timer-key">${html(sprint.name)}</span></div><p class="capacity-title">Leave comes off the plan</p><p class="timer-kicker">Booked leave lowers each person’s hours in the sprint before any work is placed.</p><div class="capacity-box"><div><b>${netHours} / ${Math.round(fullHours)} hrs</b><small>Net working hours in ${html(sprint.name)}</small></div><span class="ring" style="--share:${netShare}"><b>${netShare}%</b></span></div><button type="button" class="button wide" data-view="plan">${icon('tune', 18)}Plan with this capacity</button></section>`
+          ? `<section class="timer-card capacity-card"><div class="timer-head"><p>Capacity after leave</p><span class="timer-key">${html(sprint.name)}</span></div><p class="capacity-title">Leave comes off the plan</p><p class="timer-kicker">Booked leave lowers each person’s hours in the sprint before any work is placed.</p><div class="capacity-box"><div><b>${netHours} / ${Math.round(fullHours)} hrs</b><small>Net working hours in ${html(sprint.name)}</small></div><span class="ring" data-share="${netShare}"><b>${netShare}%</b></span></div><button type="button" class="button wide" data-view="plan">${icon('tune', 18)}Plan with this capacity</button></section>`
           : ''
       }
       ${calendarApps()}
@@ -1932,7 +1933,7 @@ export const team = () => {
             ? `${pr ? `<p>${icon('call_merge', 16)}<code>${html(pr.title || `PR #${pr.number}`)}</code><span class="tag">PR #${pr.number}</span></p>` : ''}<p>${icon(story.status === 'in_progress' ? 'sync' : 'schedule', 16)}<b>${story.number ? `${html(state.project?.key || '')}-${story.number}: ` : ''}${html(story.title)}</b></p>`
             : `<p>${icon('check_circle', 16)}<b>Nothing in hand</b><span class="tag">Free for work</span></p>`
         }</div>
-        <div class="capacity-load"><p><span>Capacity load</span><b class="${tone}">${use}% (${word})</b></p><span class="bar${use > 100 ? ' over' : ''}"><i style="width:${Math.min(100, use)}%"></i></span></div>
+        <div class="capacity-load"><p><span>Capacity load</span><b class="${tone}">${use}% (${word})</b></p><span class="bar${use > 100 ? ' over' : ''}"><i data-width="${Math.min(100, use)}%"></i></span></div>
         ${m.meetings || m.focus ? `<p class="muted-note">${m.meetings}h meetings · ${m.focus}h protected focus · deducted after leave, without overlap</p>` : ''}
         <div class="team-foot"><span>${icon('calendar_today', 16)}${Math.round(m.hours)}h of ${Math.round(m.available)}h · ${html(away(member))}</span>${
           isOwner() && member.id !== state.project.owner_id
@@ -2163,9 +2164,9 @@ export const team = () => {
     ].join('')}</div>
     <section class="card">
       <div class="card-head"><div><h2>Sprint allocation density</h2><p>Committed story points per person, against the sprint’s commitment</p></div>${sprint.commitment ? `<p class="target">${icon('speed', 18)}Commitment: <b>${sprint.commitment} pts</b></p>` : ''}</div>
-      <div class="segments tall">${state.members.map((member, index) => `<i style="width:${(committedBy(member) / ceiling) * 100}%;background:${SHADES[index % SHADES.length]}" title="${html(member.name)}: ${committedBy(member)} pts"></i>`).join('')}</div>
+      <div class="segments tall">${state.members.map((member, index) => `<i data-width="${(committedBy(member) / ceiling) * 100}%" data-background="${SHADES[index % SHADES.length]}" title="${html(member.name)}: ${committedBy(member)} pts"></i>`).join('')}</div>
       <p class="scale"><span>0 pts</span><span>${Math.round(ceiling / 2)} pts</span><span>${ceiling} pts</span></p>
-      <p class="segment-key">${state.members.map((member, index) => `<span><i style="background:${SHADES[index % SHADES.length]}"></i>${html(member.name)} (${committedBy(member)} pts)</span>`).join('')}${sprint.commitment > committed ? `<span class="quiet"><i></i>Room left (${sprint.commitment - committed} pts)</span>` : ''}</p>
+      <p class="segment-key">${state.members.map((member, index) => `<span><i data-background="${SHADES[index % SHADES.length]}"></i>${html(member.name)} (${committedBy(member)} pts)</span>`).join('')}${sprint.commitment > committed ? `<span class="quiet"><i></i>Room left (${sprint.commitment - committed} pts)</span>` : ''}</p>
     </section>
     ${sustainabilityPanel}
     <div class="section-head"><h2>Active squad roster</h2><span class="tag mint">${state.members.length} ${state.members.length === 1 ? 'person' : 'people'}</span><p>${html(sprint.name || '')} individual point load</p></div>
@@ -2342,6 +2343,7 @@ export const settings = () => {
       <div class="card-head"><div class="card-title"><i class="tile soft">${icon('smart_toy', 20)}</i><h2>AI mode</h2></div>${usesModel ? '<span class="tag mint">AI mode</span>' : '<span class="tag">Rules mode</span>'}</div>
       ${choice(true, 'AI mode', 'AI-assisted summaries, reviews, estimates and plans.', usesModel)}
       ${choice(false, 'Rules mode', 'Use workspace facts and deterministic rules.', !usesModel)}
+      <p class="muted-note">AI mode can send the selected project context needed for a request to the approved provider. Rules mode sends nothing to an AI provider.</p>
       <div class="inset-row"><i class="tile plain">${icon('cached', 20)}</i><div><b>Narration &amp; review cache</b><small>An unchanged sprint or review is never written twice</small></div><span class="tag mint">On</span></div>
     </section>
     <section class="card" id="settings-security">
@@ -2457,7 +2459,7 @@ export const filtered = (issue) =>
 
 /** An epic's chip: its name, and a dot of a colour that is its own across the workspace. */
 const epicChip = (epic) =>
-  `<span class="epic-chip" style="--hue:${(state.epics.indexOf(epic) * 67) % 360}">${html(epic.name)}</span>`;
+  `<span class="epic-chip" data-hue="${(state.epics.indexOf(epic) * 67) % 360}">${html(epic.name)}</span>`;
 
 const storyClosed = (issue) =>
   Boolean(
@@ -2486,7 +2488,7 @@ const issueCard = (issue) => {
     ${waiting.length ? `<p class="blocked-flag" title="${html(waiting.map((b) => b.title).join(', '))}">${icon('warning', 16)}<span>Waiting on ${html(waiting[0].title)}${waiting.length > 1 ? ` +${waiting.length - 1}` : ''}</span></p>` : ''}
     ${issue.risk ? `<p class="risk-flag" title="${html(issue.risk)}">${icon('schedule', 16)}<span>Running long</span></p>` : ''}
     ${pr ? `<p class="issue-pull ${html(pr.state)}" title="Pull request #${pr.number}, ${html(pr.state)}">${icon('commit', 16)}<span class="pr-title">${html(pr.title || 'Pull request')}</span><b>PR #${pr.number}</b>${issue.pullRequests.length > 1 ? `<small>+${issue.pullRequests.length - 1}</small>` : ''}</p>` : ''}
-    ${checks.length ? `<div class="issue-checks${ticked === checks.length ? ' complete' : ''}" title="Checklist"><p>${icon('check_circle', 15)}<span>Tasks (${ticked}/${checks.length})</span><b>${Math.round((ticked / checks.length) * 100)}%</b></p><span class="bar"><i style="width:${Math.round((ticked / checks.length) * 100)}%"></i></span></div>` : ''}
+    ${checks.length ? `<div class="issue-checks${ticked === checks.length ? ' complete' : ''}" title="Checklist"><p>${icon('check_circle', 15)}<span>Tasks (${ticked}/${checks.length})</span><b>${Math.round((ticked / checks.length) * 100)}%</b></p><span class="bar"><i data-width="${Math.round((ticked / checks.length) * 100)}%"></i></span></div>` : ''}
     <div class="issue-foot">
       ${
         owner
@@ -2686,8 +2688,8 @@ export const work = () => {
       </div>
       <div class="card allocation">
         <div class="allocation-head"><p>${icon('speed', 20)}<b>Team capacity allocation</b></p><span class="tag ${coverage > 100 ? 'risk' : 'mint'}">${coverage > 100 ? `Over by ${committed - sprint.commitment} pts` : `${committed} / ${sprint.commitment} pts scoped`}</span></div>
-        <div class="segments">${people.map((row, index) => `<i style="width:${(row.points / total) * 100}%;background:${SHADES[index % SHADES.length]}" title="${html(row.member.name)}: ${row.points} pts"></i>`).join('')}</div>
-        <p class="segment-key">${people.map((row, index) => `<span><i style="background:${SHADES[index % SHADES.length]}"></i>${html(row.member.name.split(' ')[0])} (${row.points}p)</span>`).join('') || '<span>Nobody has work on their name yet.</span>'}</p>
+        <div class="segments">${people.map((row, index) => `<i data-width="${(row.points / total) * 100}%" data-background="${SHADES[index % SHADES.length]}" title="${html(row.member.name)}: ${row.points} pts"></i>`).join('')}</div>
+        <p class="segment-key">${people.map((row, index) => `<span><i data-background="${SHADES[index % SHADES.length]}"></i>${html(row.member.name.split(' ')[0])} (${row.points}p)</span>`).join('') || '<span>Nobody has work on their name yet.</span>'}</p>
       </div>
     </div>
     ${dependencyIntelligence}
@@ -2709,7 +2711,7 @@ export const work = () => {
       ${isLead() && !state.columnsDraft ? `<button type="button" class="button small" id="edit-columns">${icon('view_kanban', 16)}Edit columns</button>` : ''}
     </div>
     ${columnEditor()}
-    <div class="board" style="--columns:${shown.length}">${columns}</div>
+    <div class="board" data-columns="${shown.length}">${columns}</div>
     ${boardBanner()}
     ${issuePanel()}`;
 };
@@ -2897,6 +2899,8 @@ const discussion = (issue) => {
     ${summary}
     ${state.comments?.error ? `<p class="muted-note" role="status">${html(state.comments.error)} ${thread === null ? 'Your draft is kept.' : 'Showing the last loaded discussion. Your draft is kept.'}</p>` : ''}
     ${said}
+    ${state.comments?.hasMore ? `<button type="button" class="link" id="discussion-older"${state.comments.loadingOlder ? ' disabled' : ''}>${state.comments.loadingOlder ? 'Loading more comments…' : 'Load more comments'}</button>` : ''}
+    ${state.comments?.olderError ? `<p class="muted-note" role="alert">${html(state.comments.olderError)} <button type="button" class="link" id="discussion-older-retry">Retry</button></p>` : ''}
     <label>Add a comment<textarea id="comment-text" rows="3" maxlength="4000" aria-describedby="comment-device-status" placeholder="Ask, decide, explain… @name tells them" aria-autocomplete="list"${picks.length ? ' aria-controls="mention-list"' : ''}>${html(state.commentDraft)}</textarea></label>
     <p class="comment-device-status" id="comment-device-status" role="status">${state.commentRecovery ? (state.commentRecovery.persistent ? 'Draft saved · syncs while connected · expires after 7 days' : 'Draft held in this tab · device storage unavailable') : 'Mention a teammate to bring them into the conversation.'}</p>
     ${state.commentRecovery?.draft.pending && !state.commentBusy ? `<section class="comment-pending" role="status"><b>The previous send wasn’t confirmed.</b><p>You can refresh the discussion or safely retry the same operation; Arc will not create a duplicate.</p><details><summary>Comment sent for confirmation</summary><pre>${html(state.commentRecovery.draft.pending.text)}</pre></details></section>` : ''}
@@ -2923,7 +2927,7 @@ const checklist = (issue) => {
     <p class="field-label">Checklist${items.length ? ` <small>${ticked} of ${items.length} done</small>` : ''}</p>
     ${mutation?.loading ? '<p class="muted-note" role="status">Saving checklist…</p>' : ''}
     ${mutation?.error ? `<div class="business-notice"${mutation.refreshed ? ' role="status"' : ' role="alert"'}><p>${html(mutation.refreshError || mutation.error)}</p>${mutation.conflict && !mutation.refreshed ? '<button type="button" class="button small" id="checklist-refresh">Refresh story</button>' : mutation.refreshed ? '<button type="button" class="button small" id="checklist-dismiss">Dismiss</button>' : '<button type="button" class="button small" id="checklist-retry">Retry checklist save</button><button type="button" class="link" id="checklist-dismiss">Dismiss</button>'}</div>` : ''}
-    ${items.length ? `<div class="planning-meter" aria-hidden="true"><i style="width:${Math.round((ticked / items.length) * 100)}%"></i></div>` : ''}
+    ${items.length ? `<div class="planning-meter" aria-hidden="true"><i data-width="${Math.round((ticked / items.length) * 100)}%"></i></div>` : ''}
     <ul class="checklist-items">${items
       .map(
         (item) => `<li${item.done ? ' class="done"' : ''}>
@@ -3198,7 +3202,7 @@ export const burndownChart = () => {
         })()
       : '';
   const flag = last
-    ? `<span class="today-flag" style="left:${(x(from) / width) * 100}%;top:${(y(last.actual_remaining) / height) * 100}%">${last.actual_remaining} pts left</span>`
+    ? `<span class="today-flag" data-left="${(x(from) / width) * 100}%" data-top="${(y(last.actual_remaining) / height) * 100}%">${last.actual_remaining} pts left</span>`
     : '';
   const today = projectDay();
   const dayNames = `<p class="burndown-days">${series
@@ -3651,7 +3655,7 @@ export const plan = () => {
       const member = state.members.find((item) => item.id === row.member_id);
       return `<div class="plan-load-row">
         <div class="plan-load-head">${face(member, '', row.member_name)}<span class="name"><b>${html(row.member_name)}</b>${row.holiday_days ? `<em>${row.holiday_days}d leave</em>` : ''}${row.over_capacity ? `<em class="over">${Math.round(row.assigned_hours - row.available_hours)}h over</em>` : ''}<small>${row.assigned_hours}h of ${row.available_hours}h</small></span><span class="figure"><b>${row.assigned_points} pts</b><em class="${row.over_capacity ? 'over' : ''}">${Math.round(row.utilization_percent)}%</em></span></div>
-        <span class="load-bar${row.over_capacity ? ' over' : ''}"><i style="width:${width}%"></i><b style="width:${existing}%"></b></span>
+        <span class="load-bar${row.over_capacity ? ' over' : ''}"><i data-width="${width}%"></i><b data-width="${existing}%"></b></span>
       </div>`;
     })
     .join('');
@@ -3835,7 +3839,7 @@ export const plan = () => {
             ${proposal.rebalance ? '<span><strong>Rebalanced</strong>: owned work may change hands</span>' : ''}
           </div>
           ${proposal.assignments.length ? `<div class="plan-table">${rows}</div>` : ''}
-          <div class="plan-fill"><i class="tile soft">${icon('fact_check', 20)}</i><p><b>${proposal.assignments.length} ${proposal.assignments.length === 1 ? 'story' : 'stories'} staged</b><small>${planned} / ${sprint.commitment} story points planned (${fill}% loaded)</small></p><div><p><span>Commitment fill</span><b>${fill}%</b></p><span class="bar"><i style="width:${Math.min(100, fill)}%"></i></span></div></div>
+          <div class="plan-fill"><i class="tile soft">${icon('fact_check', 20)}</i><p><b>${proposal.assignments.length} ${proposal.assignments.length === 1 ? 'story' : 'stories'} staged</b><small>${planned} / ${sprint.commitment} story points planned (${fill}% loaded)</small></p><div><p><span>Commitment fill</span><b>${fill}%</b></p><span class="bar"><i data-width="${Math.min(100, fill)}%"></i></span></div></div>
         </section>
       </div>
       <div class="stack">
@@ -4026,7 +4030,7 @@ const epicTimeline = () => {
   const last = Math.max(days(today) + 7, ...rows.map((row) => days(row.end)));
   const at = (day) => ((days(day) - first) / (last - first)) * 100;
   const span = (from, to, kind) =>
-    `<i class="${kind}" style="left:${at(from).toFixed(2)}%;width:${Math.max(0.8, at(to) - at(from)).toFixed(2)}%"></i>`;
+    `<i class="${kind}" data-left="${at(from).toFixed(2)}%" data-width="${Math.max(0.8, at(to) - at(from)).toFixed(2)}%"></i>`;
   return `<div class="epic-timeline" aria-label="Epic timeline">
     ${rows
       .map(({ epic, start, worked, end }) => {
@@ -4037,7 +4041,7 @@ const epicTimeline = () => {
         <div class="timeline-track" title="${html(epic.forecast_note || '')}">
           ${span(start, finish ? (doneToday < start ? start : doneToday) : end, 'worked')}
           ${finish ? span(doneToday < start ? start : doneToday, finish, 'ahead') : ''}
-          <b class="today" style="left:${at(today).toFixed(2)}%"></b>
+          <b class="today" data-left="${at(today).toFixed(2)}%"></b>
         </div>
         <small>${finish ? `Likely done ${html(shortDate(finish))}` : html(epic.forecast_note || '')}</small>
       </div>`;
@@ -4183,7 +4187,7 @@ const epicsPanel = () => {
           <span class="epic-tile-top"><span class="tag plain">EPIC-${index + 1}</span><b class="${share ? '' : 'none'}">${share}%</b></span>
           ${epicChip(epic)}
           <small>${open} ${open === 1 ? 'story' : 'stories'} remaining</small>
-          <span class="bar" role="img" aria-label="${share}% of its points done"><i style="width:${share}%"></i></span>
+          <span class="bar" role="img" aria-label="${share}% of its points done"><i data-width="${share}%"></i></span>
           <span class="epic-tile-foot"><span>${epic.done_points} / ${epic.points} pts delivered</span>${epic.finish_if_typical ? `<span class="tag${index ? '' : ' mint'}">${html(shortDate(epic.finish_if_typical))}</span>` : ''}</span>
         </button>
         <button class="epic-delete" data-delete-epic="${epic.id}" aria-label="Delete ${html(epic.name)}">${icon('close', 16)}</button>
@@ -4301,7 +4305,7 @@ export const backlog = () => {
         shown - estimated
           ? `Only ${shown - estimated} unestimated ${shown - estimated === 1 ? 'story' : 'stories'} left`
           : 'Every story has an estimate',
-      extra: `<p class="card-meter"><span class="bar"><i style="width:${coverage}%"></i></span><b>${estimated}/${shown}</b></p>`,
+      extra: `<p class="card-meter"><span class="bar"><i data-width="${coverage}%"></i></span><b>${estimated}/${shown}</b></p>`,
     }),
     statCard({
       title: 'Forecasted Completion',
@@ -4549,7 +4553,7 @@ const journalRhythm = (today) => {
       const weekday = new Date(`${iso}T00:00:00`).getDay();
       const future = iso > today;
       const quiet = !n && (weekday === 0 || weekday === 6);
-      return `<div class="day${iso === today ? ' today' : ''}${!n && !quiet ? ' ahead' : ''}${quiet ? ' quiet' : ''}${n && iso === best && !future ? ' peak' : ''}" title="${html(iso)}: ${n} ${n === 1 ? 'entry' : 'entries'}">${n && iso === best ? `<span class="day-value">${n} ${n === 1 ? 'entry' : 'entries'}</span>` : ''}<span class="capsule"><i style="height:${n ? Math.max(12, Math.round((n / peak) * 100)) : 30}%"></i></span><small>${new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' })}</small></div>`;
+      return `<div class="day${iso === today ? ' today' : ''}${!n && !quiet ? ' ahead' : ''}${quiet ? ' quiet' : ''}${n && iso === best && !future ? ' peak' : ''}" title="${html(iso)}: ${n} ${n === 1 ? 'entry' : 'entries'}">${n && iso === best ? `<span class="day-value">${n} ${n === 1 ? 'entry' : 'entries'}</span>` : ''}<span class="capsule"><i data-height="${n ? Math.max(12, Math.round((n / peak) * 100)) : 30}%"></i></span><small>${new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' })}</small></div>`;
     })
     .join('')}</div>`;
 };
@@ -4787,7 +4791,7 @@ const teamReview = (review) => {
         : 0;
       return `<article class="card roster-card">
         <div class="standup-who">${face(member, 'large', person.member_name)}<div><p><strong>${html(person.member_name)}</strong>${member?.role ? `<span class="tag">${html(member.role)}</span>` : ''}</p><small class="${nextMeeting(person.member_id) ? 'scheduled' : ''}">${nextMeeting(person.member_id) ? `${icon('alarm', 16)}Scheduled: ${html(meetingTime(nextMeeting(person.member_id).at))}${nextMeeting(person.member_id).where ? ` · ${html(nextMeeting(person.member_id).where)}` : ''}` : `${person.leave_days} ${person.leave_days === 1 ? 'day' : 'days'} of leave · ${person.hours_logged}h logged`}</small></div>${member ? `<button type="button" class="button dark small" data-review-person="${member.id}">${icon('fact_check', 16)}Prep brief</button>` : ''}</div>
-        <div class="roster-stats"><div><span>Stories delivered</span><b>${person.stories_completed} <small>(${person.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i style="width:${share}%"></i></span><b>${share}%</b></p></div><div><span>Journal entries</span><b>${person.entries_logged}</b></div></div>
+        <div class="roster-stats"><div><span>Stories delivered</span><b>${person.stories_completed} <small>(${person.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i data-width="${share}%"></i></span><b>${share}%</b></p></div><div><span>Journal entries</span><b>${person.entries_logged}</b></div></div>
       </article>`;
     })
     .join('');
@@ -5007,7 +5011,7 @@ const reviews = (tabs) => {
     <div class="stack">
       <section class="card panel review-panel">
         <div class="standup-who">${face(who, 'large', review.member_name)}<div><p><strong>${html(review.member_name)}</strong><span class="tag">${html(review.period)}</span></p><small>${html(review.start)} to ${html(review.end)}</small></div><span class="tag ${saved ? 'mint' : ''}">${saved ? `${icon('check', 14)}Review saved` : 'Draft'}</span></div>
-        <div class="roster-stats"><div><span>Stories delivered</span><b>${review.stories_completed} <small>(${review.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i style="width:${consistency}%"></i></span><b>${consistency}%</b></p></div><div><span>Synthesis status</span><b class="status">${icon(written ? 'verified' : 'fact_check', 18)}${written ? 'Written' : 'Counted'}</b></div></div>
+        <div class="roster-stats"><div><span>Stories delivered</span><b>${review.stories_completed} <small>(${review.points_completed} pts)</small></b></div><div><span>Journal consistency</span><p><span class="bar"><i data-width="${consistency}%"></i></span><b>${consistency}%</b></p></div><div><span>Synthesis status</span><b class="status">${icon(written ? 'verified' : 'fact_check', 18)}${written ? 'Written' : 'Counted'}</b></div></div>
         <h3>Summary</h3>
         <p class="review-summary">${html(review.summary)}</p>
         ${
@@ -5250,9 +5254,9 @@ const knowledge = (tabs) => {
       </section>
       <section class="timer-card memory-glance">
         <div class="timer-head"><p>${icon('database', 18)}Storage &amp; index status</p><span class="timer-key">${state.aiError ? 'Unavailable' : state.ai ? 'Operational' : 'Reading…'}</span></div>
-        <div class="glance-row"><p><span>${html(state.ai?.store || 'Memory store')} · word index</span><b>${state.memories.length} ${state.memories.length === 1 ? 'record' : 'records'} (100%)</b></p><span class="glance-bar"><i style="width:100%"></i></span></div>
-        <div class="glance-row"><p><span>Rate limit (${state.ai?.limit ?? 30} a minute each)</span><b>${state.ai?.used ?? 0} / ${state.ai?.limit ?? 30}</b></p><span class="glance-bar"><i style="width:${state.ai ? Math.round((state.ai.used / state.ai.limit) * 100) : 0}%"></i></span></div>
-        <div class="glance-boxes"><p><small>By kind</small><b>${MEMORY_KINDS.map((kind) => state.memories.filter((item) => item.kind === kind).length).join(' · ')}</b></p><p><small>Answers from</small><b>${state.ai?.configured && state.ai.use_model ? html(state.ai.model) : 'Rules'}</b></p></div>
+        <div class="glance-row"><p><span>${html(state.ai?.store || 'Memory store')} · word index</span><b>${state.memories.length} ${state.memories.length === 1 ? 'record' : 'records'} (100%)</b></p><span class="glance-bar"><i data-width="100%"></i></span></div>
+        <div class="glance-row"><p><span>Rate limit (${state.ai?.limit ?? 30} a minute each)</span><b>${state.ai?.used ?? 0} / ${state.ai?.limit ?? 30}</b></p><span class="glance-bar"><i data-width="${state.ai ? Math.round((state.ai.used / state.ai.limit) * 100) : 0}%"></i></span></div>
+        <div class="glance-boxes"><p><small>By kind</small><b>${MEMORY_KINDS.map((kind) => state.memories.filter((item) => item.kind === kind).length).join(' · ')}</b></p><p><small>Answer mode</small><b>${state.ai?.configured && state.ai.use_model ? 'AI mode' : 'Rules mode'}</b></p></div>
         <p class="glance-foot"><span>Facts · decisions · preferences · events</span><b>Kept to this project</b></p>
       </section>
     </div>

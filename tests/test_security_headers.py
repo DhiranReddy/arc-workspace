@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -35,6 +36,17 @@ def test_content_policy_blocks_active_third_party_content() -> None:
     assert "connect-src 'self'" in policy
     assert "ws:" not in policy and "wss:" not in policy
     assert "script-src 'self' 'unsafe-inline'" not in policy
+    assert "style-src 'self' 'unsafe-inline'" not in policy
+
+
+def test_served_frontend_has_no_inline_style_escape_hatches() -> None:
+    frontend = Path("frontend")
+    offenders = []
+    for path in [*frontend.glob("*.html"), *frontend.glob("*.js"), *frontend.glob("modules/*.js")]:
+        source = path.read_text()
+        if 'style="' in source or ".style." in source or "cssText" in source:
+            offenders.append(str(path))
+    assert offenders == []
 
 
 def test_production_rejects_unexpected_hosts_and_allows_explicit_probe_host() -> None:

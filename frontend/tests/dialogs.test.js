@@ -16,11 +16,11 @@ test('cancel, Escape and backdrop dismiss without approving and restore focus', 
     const pending = confirmAction(options);
     expect(document.activeElement.id).toBe('confirmation-cancel');
     expect(document.querySelector('main').inert).toBe(true);
-    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.classList.contains('modal-locked')).toBe(true);
     dismiss();
     expect(await pending).toBe(false);
     expect(document.querySelector('main').inert).toBe(false);
-    expect(document.body.style.overflow).toBe('');
+    expect(document.body.classList.contains('modal-locked')).toBe(false);
     expect(document.activeElement.id).toBe('opener');
   }
 });

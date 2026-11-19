@@ -22,14 +22,15 @@ test('"Catch me up" appears on a real discussion and shows its decisions', async
   });
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     const path = String(url);
+    const endpoint = path.split('?')[0];
     let body = [];
-    if (path === '/projects/p1/issues/i1/comments/summary') {
+    if (endpoint === '/projects/p1/issues/i1/comments/summary') {
       body = {
         summary: 'They settled on v2.',
         decisions: ['Use v2'],
         generated_by: 'Qwen (local)',
       };
-    } else if (path.endsWith('/comments')) {
+    } else if (endpoint.endsWith('/comments')) {
       body = [comment('c1', 'v1 or v2?'), comment('c2', 'v2.'), comment('c3', 'Agreed.')];
     } else if (path.endsWith('/sprints/s1/issues')) {
       body = [

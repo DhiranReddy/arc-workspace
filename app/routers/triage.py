@@ -124,10 +124,16 @@ def waiting_for_triage(
 ) -> list[TriageItem]:
     """What has come in and not yet been taken or dismissed, newest first."""
     require_project_member(project_id, user)
-    waiting = [item for item in store.get_project_triage(project_id) if item.status == "new"]
-    waiting = sorted(waiting, key=lambda item: item.created_at, reverse=True)
-    response.headers["X-Total-Count"] = str(len(waiting))
-    return waiting[offset : offset + limit]
+    waiting, total = store.collection_page(
+        "triage",
+        offset,
+        limit,
+        order=(("created_at", -1), ("id", -1)),
+        project_id=project_id,
+        status="new",
+    )
+    response.headers["X-Total-Count"] = str(total)
+    return waiting
 
 
 @router.post("/projects/{project_id}/triage/{item_id}/accept", response_model=Issue)

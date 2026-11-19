@@ -90,18 +90,29 @@ let projectListRead = 0;
 // Asked for again while one was out -- a teammate's change arriving mid-read.
 // Dropped, that change would sit unseen until the next one.
 let wanted = false;
+const workspaceSyncAnnouncement = (message, busy) => {
+  const status = document.querySelector('#workspace-sync-status');
+  if (status) status.textContent = message;
+  document.querySelector('#workspace-content')?.setAttribute('aria-busy', String(busy));
+};
+
 export const syncProjectFromApi = async () => {
   if (syncInFlight) {
     wanted = true;
     return;
   }
   if (!state.token || !state.project?.id) return;
+  const initialRead = !state.hydrated;
   syncInFlight = true;
   state.backlogLoading = true;
   state.backlogError = '';
   // A class rather than state plus a re-render: the bar is pure decoration and
   // must not cost a full repaint at the start and end of every sync.
   document.body.classList.add('syncing');
+  workspaceSyncAnnouncement(
+    initialRead ? 'Loading workspace data…' : 'Refreshing workspace data…',
+    true,
+  );
   const projectId = state.project.id;
   const token = state.token;
   const epoch = state.workspaceEpoch;
@@ -156,6 +167,21 @@ export const syncProjectFromApi = async () => {
   const page = async (path) => {
     return request(path, true);
   };
+  const getAll = async (path) => {
+    const first = await page(path);
+    if (first === undefined) return undefined;
+    const rows = [...(first.rows || [])];
+    const pageSize = Math.max(rows.length, 100);
+    const total = Math.max(first.total || 0, rows.length);
+    for (let offset = rows.length; offset < total; offset += pageSize) {
+      const next = await page(
+        `${path}${path.includes('?') ? '&' : '?'}limit=${pageSize}&offset=${offset}`,
+      );
+      if (next === undefined) return undefined;
+      rows.push(...(next.rows || []));
+    }
+    return rows;
+  };
   const lostAccess = () => {
     if (failures.some((failure) => failure.status === 401)) {
       clearSession('Your session has expired. Sign in to continue.');
@@ -209,17 +235,17 @@ export const syncProjectFromApi = async () => {
       recognitions,
       completionGaps,
     ] = await Promise.all([
-      get('/members'),
+      getAll('/members'),
       // Every teammate can see connection status; only leads can configure it.
       get('/integrations'),
       // Leads only, and from the server: kept in this browser alone, the count
       // never fell when someone accepted, and a lead on another machine saw none.
-      isLead() ? get('/invitations') : null,
+      isLead() ? getAll('/invitations') : null,
       // The server's record, so every teammate sees the same feed.
       get('/activity'),
       get('/memories'),
       get('/work-entries'),
-      get('/sprints'),
+      getAll('/sprints'),
       get('/holidays'),
       get('/forecast'),
       page(`/backlog?${backlogParams}`),
@@ -397,6 +423,10 @@ export const syncProjectFromApi = async () => {
     }
   } finally {
     syncInFlight = false;
+    workspaceSyncAnnouncement(
+      initialRead && !state.syncError && state.hydrated ? 'Workspace data loaded.' : '',
+      false,
+    );
     document.body.classList.remove('syncing');
     // Read the project that is open now instead, or again if asked meanwhile.
     if (moved || wanted) {
@@ -495,8 +525,25 @@ export const syncProjectsFromApi = async () => {
         'Could not refresh your workspace list. Check your connection and retry.';
       return;
     }
+    const allProjects = [...projects];
+    const total = Number(response.headers?.get?.('X-Total-Count'));
+    if (Number.isFinite(total) && total > allProjects.length) {
+      for (let offset = allProjects.length; offset < total; offset += 100) {
+        const next = await requestJson(`/projects?limit=100&offset=${offset}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          timeoutMs: SYNC_TIMEOUT_MS,
+        });
+        if (state.token !== token) return;
+        if (!next.response.ok || next.unreadable || !Array.isArray(next.body)) {
+          state.projectsError =
+            'Could not refresh your complete workspace list. Check your connection and retry.';
+          return;
+        }
+        allProjects.push(...next.body);
+      }
+    }
     const previouslyListed = state.projects.some((project) => project.id === state.project?.id);
-    state.projects = projects;
+    state.projects = allProjects;
     state.projectsLoaded = true;
     // An unconfirmed account is re-read each time: the address may have been
     // confirmed on another device, or SMTP may have been set up since, which
@@ -520,12 +567,12 @@ export const syncProjectsFromApi = async () => {
     // The open project is replaced by the server's copy too. Keeping the one
     // from when it was opened meant a new role, owner or timezone set by
     // someone else never showed until the project was switched.
-    const fresh = projects.find((project) => project.id === state.project?.id);
+    const fresh = allProjects.find((project) => project.id === state.project?.id);
     if (fresh) state.project = fresh;
     else {
       // A saved selection can predate loading the project list. Its scoped
       // reads verify access; a project disappearing from a known list revokes it here.
-      const changed = previouslyListed || projects.length > 0;
+      const changed = previouslyListed || allProjects.length > 0;
       if (changed) {
         const companyView = [
           'company',

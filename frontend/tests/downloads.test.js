@@ -3,9 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 const render = () => {
   document.body.innerHTML = `
     <span id="platform-note"></span>
-    <a href="/downloads/macos" data-download="macos">Download for macOS (.dmg)</a>
+    <a href="/downloads/macos" data-download="macos" download="Arc-macOS.dmg">Download for macOS (.dmg)</a>
     <p data-download-note="macos"></p>
-    <a href="/downloads/windows" data-download="windows">Download for Windows (.exe)</a>
+    <a href="/downloads/windows" data-download="windows" download="Arc-Windows.exe">Download for Windows (.exe)</a>
     <p data-download-note="windows"></p>`;
 };
 
@@ -39,6 +39,7 @@ test('download availability uses the shared bounded API request', async () => {
   expect(document.querySelector('[data-download="windows"]').textContent).toBe(
     'Download for Windows (.exe)',
   );
+  expect(document.querySelector('[data-download="windows"]').download).toBe('Arc-Windows.exe');
 });
 
 test('availability timeout leaves server-rendered download links usable', async () => {

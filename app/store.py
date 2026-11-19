@@ -123,6 +123,40 @@ class MemoryStore:
         rows.sort(key=lambda row: str(row.id))
         return rows[offset : offset + limit], len(rows)
 
+    def collection_page(
+        self,
+        collection: str,
+        offset: int,
+        limit: int,
+        *,
+        order: tuple[tuple[str, int], ...] = (("id", 1),),
+        **query,
+    ):
+        """Bound a typed collection read before it reaches an API route."""
+        if collection not in vars(self) or not isinstance(getattr(self, collection), dict):
+            raise ValueError("Unknown Arc collection")
+
+        def matches(row):
+            for field, expected in query.items():
+                actual = getattr(row, field)
+                if not isinstance(expected, dict):
+                    if actual != expected:
+                        return False
+                    continue
+                for operator, operand in expected.items():
+                    if operator == "$gte" and not actual >= operand:
+                        return False
+                    if operator == "$lte" and not actual <= operand:
+                        return False
+                    if operator not in {"$gte", "$lte"}:
+                        raise ValueError(f"Unsupported page operator: {operator}")
+            return True
+
+        rows = [row for row in getattr(self, collection).values() if matches(row)]
+        for field, direction in reversed(order):
+            rows.sort(key=lambda row: getattr(row, field), reverse=direction < 0)
+        return rows[offset : offset + limit], len(rows)
+
     def sum_workspace_payload_bytes(self, collection: str, *, exclude_id=None, **query) -> int:
         """Count payload bytes without materializing payload-bearing records."""
         rows = self.workspace_records(collection, **query)
@@ -155,8 +189,10 @@ class MemoryStore:
 
         def apply():
             rows = self.workspace_records("ai_usage", id=record_id)
-            row = rows[0] if rows else AiUsage(
-                id=record_id, scope_id=scope_id, scope_type=scope_type, day=day
+            row = (
+                rows[0]
+                if rows
+                else AiUsage(id=record_id, scope_id=scope_id, scope_type=scope_type, day=day)
             )
             if row.requests + 1 > settings.ai_scope_daily_requests:
                 raise HTTPException(
@@ -1366,6 +1402,47 @@ class MongoStore(MemoryStore):
             .limit(limit)
         )
         model = WORKSPACE_COLLECTIONS[collection]
+        return (
+            [
+                model.model_validate({key: value for key, value in row.items() if key != "_id"})
+                for row in rows
+            ],
+            total,
+        )
+
+    def collection_page(
+        self,
+        collection: str,
+        offset: int,
+        limit: int,
+        *,
+        order: tuple[tuple[str, int], ...] = (("id", 1),),
+        **query,
+    ):
+        if collection not in self.collections:
+            raise ValueError("Unknown Arc collection")
+        normalized = {
+            key: str(value)
+            if isinstance(value, UUID)
+            else {
+                operator: operand.isoformat() if isinstance(operand, (date, datetime)) else operand
+                for operator, operand in value.items()
+            }
+            if isinstance(value, dict)
+            else value.isoformat()
+            if isinstance(value, (date, datetime))
+            else value
+            for key, value in query.items()
+        }
+        collection_obj = self.database[collection]
+        total = collection_obj.count_documents(normalized, **self._session_options())
+        rows = (
+            collection_obj.find(normalized, **self._session_options())
+            .sort(list(order))
+            .skip(offset)
+            .limit(limit)
+        )
+        model = self.collections[collection]
         return (
             [
                 model.model_validate({key: value for key, value in row.items() if key != "_id"})

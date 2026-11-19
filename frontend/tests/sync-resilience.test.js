@@ -8,10 +8,10 @@ const sprint = {
   end_date: '2099-01-01',
   committed_story_points: 20,
 };
-const reply = (body, status = 200) => ({
+const reply = (body, status = 200, headers = {}) => ({
   ok: status < 400,
   status,
-  headers: new Headers(),
+  headers: new Headers(headers),
   json: async () => body,
 });
 const fixture = (path) => {
@@ -53,6 +53,86 @@ test('one failed request preserves that resource while other resources refresh',
   expect(state.hydrated).toBe(true);
   expect(state.syncError).toBe('');
   expect(state.lastSyncedAt).toEqual(expect.any(Number));
+});
+
+test('large project lists continue through bounded pages', async () => {
+  const first = Array.from({ length: 100 }, (_, index) => ({
+    id: `p${index}`,
+    name: `Workspace ${index}`,
+  }));
+  fetch.mockImplementation(async (path) => {
+    const url = new URL(path, 'http://localhost');
+    if (url.pathname !== '/projects') return reply(fixture(String(path)));
+    if (url.searchParams.get('offset') === '100')
+      return reply([{ id: 'p100', name: 'Workspace 100' }], 200, { 'X-Total-Count': '101' });
+    return reply(first, 200, { 'X-Total-Count': '101' });
+  });
+
+  await syncProjectsFromApi();
+
+  expect(state.projects).toHaveLength(101);
+  expect(fetch.mock.calls.map(([path]) => String(path))).toEqual([
+    '/projects',
+    '/projects?limit=100&offset=100',
+  ]);
+});
+
+test('workspace hydration continues large member, sprint, and invitation lists', async () => {
+  const users = Array.from({ length: 100 }, (_, index) => ({
+    id: `u${index}`,
+    name: `Person ${index}`,
+  }));
+  const sprints = Array.from({ length: 100 }, (_, index) => ({ ...sprint, id: `s${index}` }));
+  const invitations = Array.from({ length: 100 }, (_, index) => ({ id: `i${index}` }));
+  fetch.mockImplementation(async (path) => {
+    const url = new URL(path, 'http://localhost');
+    const page = url.searchParams.get('offset') === '100';
+    const response = (rows) => reply(rows, 200, { 'X-Total-Count': '101' });
+    if (url.pathname.endsWith('/members'))
+      return response(page ? [{ id: 'u100', name: 'Person 100' }] : users);
+    if (url.pathname.endsWith('/sprints'))
+      return response(page ? [{ ...sprint, id: 's100' }] : sprints);
+    if (url.pathname.endsWith('/invitations'))
+      return response(page ? [{ id: 'i100' }] : invitations);
+    return reply(fixture(String(path)));
+  });
+
+  await syncProjectFromApi();
+
+  expect(state.members).toHaveLength(101);
+  expect(state.sprints).toHaveLength(101);
+  expect(state.invites).toHaveLength(101);
+  for (const suffix of ['/members', '/sprints', '/invitations']) {
+    expect(fetch.mock.calls.map(([path]) => String(path))).toContain(
+      `/projects/p1${suffix}?limit=100&offset=100`,
+    );
+  }
+});
+
+test('workspace hydration exposes an announced loading state and settles busy state', async () => {
+  const { appTemplate } = await import('../modules/views.js');
+  document.body.innerHTML = appTemplate();
+  let releaseMembers;
+  fetch.mockImplementation((path) => {
+    if (String(path).endsWith('/members'))
+      return new Promise((resolve) => {
+        releaseMembers = resolve;
+      });
+    return Promise.resolve(reply(fixture(String(path))));
+  });
+
+  const pending = syncProjectFromApi();
+  expect(document.querySelector('#workspace-content').getAttribute('aria-busy')).toBe('true');
+  expect(document.querySelector('#workspace-sync-status').textContent).toMatch(
+    /Loading workspace data/,
+  );
+  releaseMembers(reply([{ id: 'u1', name: 'Ada' }]));
+  await pending;
+
+  expect(document.querySelector('#workspace-content').getAttribute('aria-busy')).toBe('false');
+  expect(document.querySelector('#workspace-sync-status').textContent).toBe(
+    'Workspace data loaded.',
+  );
 });
 
 test('a hung resource releases the refresh lock and preserves data for a later refresh', async () => {

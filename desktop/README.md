@@ -1,10 +1,10 @@
 # The desktop app
 
-A native window onto your team's Arc server, for macOS and Windows.
-It holds no data and runs no server of its own. First-time setup starts with
-email and checks a configured, saved or local Arc workspace. It remembers
-the verified address and opens that workspace on later launches. A
-team tool kept on one computer would cut its owner off from the team.
+A native Arc app for macOS and Windows. First-time setup asks for an email and
+finds the configured Arc workspace automatically. People do not enter server
+addresses; administrators configure the organization's workspace once in the
+desktop release. Arc remembers the verified workspace and opens it on later
+launches.
 
 The browser and the macOS/Windows desktop apps use the same workspace pages
 and design system from that server. The `.dmg` and `.exe` are platform-specific
@@ -15,15 +15,15 @@ The welcome screen and web sign-in share `frontend/modules/entry.js` and
 `frontend/entry.css`. Native builds synchronize that layout, the tokens from
 `frontend/portal.css`, the Arc mark and the font as a single set. Run
 `npm run check:design` here to detect stale bundled assets. The app verifies the Arc manifest
-before saving or opening a workspace address; an unrelated website is rejected.
-Saved-workspace errors offer retry or a change of address, and a stalled check
-can be left immediately. Sign-in's Change button returns to workspace setup.
+before opening a configured workspace; an unrelated website is rejected.
+Saved-workspace errors offer retry or another email. Sign-in's Change button
+returns to email entry.
 
 ### Email-first workspace discovery
 
-Personal addresses (Gmail, Outlook and others) use a saved or default workspace,
-or detect a verified local Arc server on port 8001 (then 8000 for older installations). Company addresses first use
-an exact domain mapping in `desktop/workspaces.json`, when configured:
+Personal addresses (Gmail, Outlook and others) use the configured default
+workspace. Company addresses use an exact domain mapping in
+`desktop/workspaces.json`:
 
 ```json
 {
@@ -32,13 +32,16 @@ an exact domain mapping in `desktop/workspaces.json`, when configured:
 }
 ```
 
-These are public deployment addresses, not secrets. Configure them before
-building installers for your team. Unmapped company domains can also use a
-saved, default or local workspace. If none is available, setup offers an
-advanced workspace-link field and explains how to start a local server.
-Email domains never grant project access, and Arc never guesses an address
-like `arc.company.com` or contacts Gmail to look up a workspace. A configured
-company mapping does not fall back to another team when it is offline.
+These are public deployment addresses, not secrets. Tagged releases receive
+the default from the repository's `ARC_WORKSPACE_URL` Actions secret and an
+optional exact-domain JSON map from `ARC_WORKSPACE_DOMAINS`; the workflow
+refuses to package a tag if the default is missing or malformed. Local builds
+may set the same environment variables and run `npm run configure:workspace`
+before building. Unmapped email domains receive a clear message to contact
+their Arc administrator; Arc does not guess a server from an email domain or
+contact email providers. Email domains never grant project access, and a
+configured company mapping does not fall back to another team when it is
+offline.
 
 Web sign-in already knows its server, so it asks for email, then password.
 Desktop passes the email once in a URL fragment (not sent to the server) and
@@ -54,12 +57,12 @@ its bundled files merely because the repository changed. Connecting to a differe
 server also means seeing that server's UI, not this checkout's.
 
 What it adds over a browser tab: its own icon and window, notifications from
-the system for the bell's news, and opening at login. The Server menu changes
-the server, reloads, and turns opening at login on or off.
+the system for the bell's news, and opening at login. The Options menu contains
+reload, update and launch-at-login controls.
 
 ### Installing the Arc replacement on macOS
 
-Use the newly built `Arc_0.1.2_aarch64.dmg` on Apple silicon. Quit the old Arc app
+Use the newly built `Arc_0.1.3_aarch64.dmg` on Apple silicon. Quit the old Arc app
 before dragging **Arc.app** onto **Applications**, and choose Replace. Open
 **Applications → Arc**, then eject the installer volume; launching from a mounted
 old DMG opens that DMG's old copy, not the newly installed one. The DMG is an
@@ -83,10 +86,9 @@ duplicate-launch handling uses its [single-instance plugin](https://v2.tauri.app
 registered before the other plugins. An already running older binary does not
 gain this behavior until it is quit and replaced.
 
-For this checkout's current company features, connect to `http://localhost:8001`.
-Explicitly saved addresses are preserved: use **Server → Change Server…** and the
-workspace-link option if a previous install remembers the older port-8000 server.
-There is no automatic migration or deletion of that legacy server's work.
+For this checkout's current company features, the desktop build must be
+configured with its workspace before release. Previously saved workspaces
+continue to open automatically; people are no longer prompted to set a server.
 
 The server's pages may use exactly one thing from the app -- notifications --
 granted at run time to the one address you connected to. Any other page that
@@ -110,6 +112,11 @@ app bundle can be verified locally without a Developer ID certificate.
 The release workflow turns on updater artifacts automatically when
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` exist in
 the repository secrets. Those update files are signed beside the installers.
+Tagged releases are stricter than manual test builds: the tag must exactly match
+the configured version (`desktop-v0.1.3` for version `0.1.3`), a production
+workspace URL must be configured, and updater plus platform signing credentials
+must all be present. The workflow verifies the macOS bundle, DMG, notarization
+ticket, Windows installer count and Authenticode signatures before upload.
 
 On a Mac whose Command Line Tools SDK is incomplete -- the notification library
 fails on a missing CoreData header -- build against Xcode's instead:
@@ -144,7 +151,7 @@ unsigned when they are not. The secrets' names are at the top of
 
 ## Updates
 
-Release builds with updater signing configured check for a new version at launch and from Server → Check for
+Release builds with updater signing configured check for a new version at launch and from Options → Check for
 Updates…, reading `latest.json` from the latest release, and installs it when
 the person says yes. Updates are signed with the key in `~/.tauri` -- its
 public half is in `src-tauri/tauri.conf.json` -- and an update signed with

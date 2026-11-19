@@ -84,7 +84,7 @@ test('each epic is drawn from its sprints to its forecast', async () => {
   expect(payments.querySelector('small').textContent).toMatch(/^Likely done /);
   expect(checkout.querySelector('.ahead')).toBeNull();
   // Finished: the bar ends where today's line is.
-  const today = checkout.querySelector('.today').style.left;
-  const bar = checkout.querySelector('.worked').style;
+  const today = checkout.querySelector('.today').dataset.left;
+  const bar = checkout.querySelector('.worked').dataset;
   expect(parseFloat(bar.left) + parseFloat(bar.width)).toBeCloseTo(parseFloat(today), 1);
 });

@@ -14,11 +14,21 @@
       content="Get Arc for your desktop and bring your workday into its own window."
     />
     <meta property="og:url" content="{{CANONICAL_URL}}" />
-    <meta property="og:image" content="{{PUBLIC_ORIGIN}}/static/icons/icon-512.png" />
-    <meta property="og:image:alt" content="Arc work intelligence" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="{{PUBLIC_ORIGIN}}/static/icons/social-preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Arc desktop app for macOS and Windows, part of Arc work intelligence."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Download Arc for macOS and Windows" />
     <meta name="twitter:description" content="Get Arc for your desktop." />
+    <meta name="twitter:image" content="{{PUBLIC_ORIGIN}}/static/icons/social-preview.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Arc desktop app for macOS and Windows, part of Arc work intelligence."
+    />
     <link rel="icon" href="/static/icons/favicon-64.png" />
     <link rel="stylesheet" href="/static/landing.css" />
     <link rel="stylesheet" href="/static/downloads.css" />
@@ -89,7 +99,11 @@
             <li>System notifications</li>
             <li>Automatic signed updates for published releases</li>
           </ul>
-          <a class="button download-button" data-download="macos" href="/downloads/macos"
+          <a
+            class="button download-button"
+            data-download="macos"
+            href="/downloads/macos"
+            download="Arc-macOS.dmg"
             >Download for macOS (.dmg)</a
           ><small data-download-note="macos">macOS 12 or later</small>
         </article>
@@ -103,7 +117,11 @@
             <li>System notifications</li>
             <li>Automatic signed updates for published releases</li>
           </ul>
-          <a class="button download-button" data-download="windows" href="/downloads/windows"
+          <a
+            class="button download-button"
+            data-download="windows"
+            href="/downloads/windows"
+            download="Arc-Windows.exe"
             >Download for Windows (.exe)</a
           ><small data-download-note="windows">Windows 10 or later</small>
         </article>

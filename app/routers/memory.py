@@ -83,11 +83,15 @@ def list_memories(
     user: dict[str, str] = Depends(current_user),
 ) -> list[Memory]:
     require_project_member(project_id, user)
-    memories = sorted(
-        store.get_project_memories(project_id), key=lambda memory: memory.created_at, reverse=True
+    memories, total = store.collection_page(
+        "memories",
+        offset,
+        limit,
+        order=(("created_at", -1), ("id", -1)),
+        project_id=project_id,
     )
-    response.headers["X-Total-Count"] = str(len(memories))
-    return memories[offset : offset + limit]
+    response.headers["X-Total-Count"] = str(total)
+    return memories
 
 
 @router.post("/projects/{project_id}/memories", response_model=list[Memory], status_code=201)
@@ -162,11 +166,7 @@ def ask(
     # return text grounded in a record removed or replaced in that interval.
     for source in result.sources:
         fresh_source = store.get_memory(source.id)
-        if (
-            not fresh_source
-            or fresh_source.project_id != project_id
-            or fresh_source != source
-        ):
+        if not fresh_source or fresh_source.project_id != project_id or fresh_source != source:
             raise HTTPException(409, "Team memory changed while answering. Ask again.")
     return result
 
@@ -284,6 +284,7 @@ def log_work(
         WorkEntry(project_id=project_id, member_id=actor, **item.model_dump()) for item in payload
     ]
     if operation_id is None:
+
         def add():
             _fresh_member(project_id, user)
             return store.add_work_entries(entries)
@@ -326,15 +327,17 @@ def my_work(
     Only ever your own. A lead sees someone else's through their review.
     """
     today = project_today(require_project_member(project_id, user))
-    entries = store.get_member_work_entries(
-        project_id,
-        UUID(user["id"]),
-        since or today - timedelta(days=30),
-        today + timedelta(days=1),
+    entries, total = store.collection_page(
+        "work_entries",
+        offset,
+        limit,
+        order=(("day", -1), ("created_at", -1), ("id", -1)),
+        project_id=project_id,
+        member_id=UUID(user["id"]),
+        day={"$gte": since or today - timedelta(days=30), "$lte": today + timedelta(days=1)},
     )
-    entries = sorted(entries, key=lambda entry: (entry.day, entry.created_at), reverse=True)
-    response.headers["X-Total-Count"] = str(len(entries))
-    return entries[offset : offset + limit]
+    response.headers["X-Total-Count"] = str(total)
+    return entries
 
 
 @router.delete("/projects/{project_id}/work-entries/{entry_id}", status_code=204)
@@ -415,12 +418,16 @@ def list_goals(
 ) -> list[Goal]:
     """Every goal set for this person, soonest period first."""
     _person(project_id, member_id, user)
-    goals = sorted(
-        store.get_member_goals(project_id, member_id),
-        key=lambda goal: (parse_period(goal.period)[0], goal.created_at),
+    goals, total = store.collection_page(
+        "goals",
+        offset,
+        limit,
+        order=(("period", 1), ("created_at", 1), ("id", 1)),
+        project_id=project_id,
+        member_id=member_id,
     )
-    response.headers["X-Total-Count"] = str(len(goals))
-    return goals[offset : offset + limit]
+    response.headers["X-Total-Count"] = str(total)
+    return goals
 
 
 @router.post(
@@ -474,16 +481,16 @@ def list_saved_reviews(
 ) -> list[SavedReview]:
     """Reviews kept for past one-to-ones, newest first."""
     _person(project_id, member_id, user)
-    reviews = [
-        review_for(saved, user)
-        for saved in sorted(
-            store.get_saved_reviews(project_id, member_id),
-            key=lambda saved: saved.saved_at,
-            reverse=True,
-        )
-    ]
-    response.headers["X-Total-Count"] = str(len(reviews))
-    return reviews[offset : offset + limit]
+    saved, total = store.collection_page(
+        "saved_reviews",
+        offset,
+        limit,
+        order=(("saved_at", -1), ("id", -1)),
+        project_id=project_id,
+        member_id=member_id,
+    )
+    response.headers["X-Total-Count"] = str(total)
+    return [review_for(row, user) for row in saved]
 
 
 @router.post(

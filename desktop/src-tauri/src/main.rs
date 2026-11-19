@@ -11,11 +11,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, Url};
+use tauri::plugin::Builder as PluginBuilder;
+use tauri::{AppHandle, Manager, State, Url};
 #[cfg(target_os = "macos")]
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_autostart::ManagerExt;
@@ -23,6 +25,26 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_updater::UpdaterExt;
 
 const WINDOW: &str = "main";
+
+/// Only the bundled connect page and the last successfully verified workspace
+/// may navigate inside the native window.
+struct TrustedOrigin(Arc<RwLock<Option<String>>>);
+
+fn navigation_is_allowed(url: &Url, workspace_origin: Option<&str>, debug: bool) -> bool {
+    let bundled = (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+        || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"));
+    let development = debug
+        && url.scheme() == "http"
+        && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))
+        && url.port() == Some(1420);
+    let workspace = workspace_origin.is_some_and(|origin| {
+        matches!(url.scheme(), "http" | "https")
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.origin().ascii_serialization() == origin
+    });
+    bundled || development || workspace
+}
 
 /// Where the server's address is kept between launches.
 fn saved_path(app: &AppHandle) -> Option<PathBuf> {
@@ -78,8 +100,7 @@ async fn verify_workspace_with_timeout(url: &Url, timeout: Duration) -> Result<(
     let _ = rustls::crypto::ring::default_provider().install_default();
     let wrong_site =
         "This address is not an Arc workspace. Use the link your team opens in a browser.";
-    let offline =
-        "We couldn't reach this workspace. Check the address and your connection, then try again.";
+    let offline = "We couldn't reach Arc. Check your internet connection, then try again.";
     let mut builder = reqwest::Client::builder()
         .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none());
@@ -173,12 +194,9 @@ fn workspace_candidates(
     if let Some(address) = directory["default"].as_str() {
         candidates.push(parse_server(address)?);
     }
-    // The current PostgreSQL-backed local app runs here. Preserve explicitly
-    // saved/configured workspaces, but prefer it over a legacy memory server.
-    candidates.push(parse_server("http://127.0.0.1:8001")?);
-    candidates.push(parse_server("http://localhost:8001")?);
-    candidates.push(parse_server("http://127.0.0.1:8000")?);
-    candidates.push(parse_server("http://localhost:8000")?);
+    // Workspace hosts come only from the release's explicit configuration or
+    // a previously verified workspace. Never guess a host from an email or
+    // silently open a local service on the user's computer.
     candidates.dedup();
     Ok(candidates)
 }
@@ -215,18 +233,6 @@ fn allow_notifications(app: &AppHandle, server: &Url) {
     let _ = app.add_capability(capability);
 }
 
-/// The app's own page, which asks for the server.
-fn connect_page(query: &str) -> Url {
-    // Where Tauri serves the bundled page: its own scheme on macOS, a
-    // reserved host on Windows.
-    let base = if cfg!(windows) {
-        "http://tauri.localhost/"
-    } else {
-        "tauri://localhost/"
-    };
-    Url::parse(&format!("{base}index.html{query}")).expect("a fixed address parses")
-}
-
 #[tauri::command]
 async fn saved_server(app: AppHandle) -> Option<String> {
     read_saved(&app).map(|url| url.to_string())
@@ -240,7 +246,11 @@ async fn reachable_server(address: String) -> Result<bool, String> {
 
 /// Check, remember and allow a server. Returns the address to open.
 #[tauri::command]
-async fn connect(app: AppHandle, address: String) -> Result<String, String> {
+async fn connect(
+    app: AppHandle,
+    trusted: State<'_, TrustedOrigin>,
+    address: String,
+) -> Result<String, String> {
     let url = parse_server(&address)?;
     verify_workspace(&url).await?;
     let path = saved_path(&app).ok_or("There is nowhere to remember the server.")?;
@@ -248,6 +258,11 @@ async fn connect(app: AppHandle, address: String) -> Result<String, String> {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
     std::fs::write(&path, url.as_str()).map_err(|e| e.to_string())?;
+    *trusted
+        .0
+        .write()
+        .map_err(|_| "The workspace navigation state is unavailable.".to_string())? =
+        Some(url.origin().ascii_serialization());
     allow_notifications(&app, &url);
     Ok(url.to_string())
 }
@@ -334,12 +349,11 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     // The standard menus first: without Edit, copy and paste stop working on a Mac.
     let menu = Menu::default(app)?;
     let at_login = app.autolaunch().is_enabled().unwrap_or(false);
-    let server = Submenu::with_items(
+    let arc = Submenu::with_items(
         app,
-        "Server",
+        "Options",
         true,
         &[
-            &MenuItem::with_id(app, "change-server", "Change Server…", true, None::<&str>)?,
             &MenuItem::with_id(app, "reload", "Reload", true, Some("CmdOrCtrl+R"))?,
             &MenuItem::with_id(
                 app,
@@ -359,15 +373,29 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             )?,
         ],
     )?;
-    menu.append(&server)?;
+    menu.append(&arc)?;
     Ok(menu)
 }
 
 fn main() {
+    let trusted_origin = Arc::new(RwLock::new(None));
+    let navigation_origin = Arc::clone(&trusted_origin);
     let autostart = tauri_plugin_autostart::Builder::new().app_name("Arc");
     #[cfg(target_os = "macos")]
     let autostart = autostart.macos_launcher(MacosLauncher::LaunchAgent);
     tauri::Builder::default()
+        .manage(TrustedOrigin(trusted_origin))
+        .plugin(
+            PluginBuilder::<tauri::Wry>::new("navigation-guard")
+                .on_navigation(move |_, url| {
+                    let origin = navigation_origin
+                        .read()
+                        .ok()
+                        .and_then(|origin| origin.clone());
+                    navigation_is_allowed(url, origin.as_deref(), cfg!(debug_assertions))
+                })
+                .build(),
+        )
         // Register first: reopening Arc brings forward its existing window.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window(WINDOW) {
@@ -389,6 +417,9 @@ fn main() {
         .setup(|app| {
             let handle = app.handle();
             if let Some(server) = read_saved(handle) {
+                if let Ok(mut origin) = app.state::<TrustedOrigin>().0.write() {
+                    *origin = Some(server.origin().ascii_serialization());
+                }
                 allow_notifications(handle, &server);
             }
             app.set_menu(build_menu(handle)?)?;
@@ -401,11 +432,6 @@ fn main() {
         .on_menu_event(|app, event| {
             let window = app.get_webview_window(WINDOW);
             match event.id().as_ref() {
-                "change-server" => {
-                    if let Some(window) = window {
-                        let _ = window.navigate(connect_page("?change"));
-                    }
-                }
                 "reload" => {
                     if let Some(window) = window {
                         let _ = window.eval("location.reload()");
@@ -455,14 +481,49 @@ mod tests {
     }
 
     #[test]
+    fn native_navigation_stays_on_the_bundled_page_or_verified_workspace() {
+        let workspace = "https://work.example.com";
+        for allowed in [
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/index.html",
+            "https://work.example.com/",
+            "https://work.example.com/stories/1",
+        ] {
+            assert!(navigation_is_allowed(
+                &Url::parse(allowed).unwrap(),
+                Some(workspace),
+                false
+            ));
+        }
+        for blocked in [
+            "https://attacker.example/",
+            "https://work.example.com.attacker.example/",
+            "https://user@work.example.com/",
+            "javascript:alert(1)",
+            "file:///etc/hosts",
+            "http://localhost:1420/",
+        ] {
+            assert!(!navigation_is_allowed(
+                &Url::parse(blocked).unwrap(),
+                Some(workspace),
+                false
+            ));
+        }
+        assert!(navigation_is_allowed(
+            &Url::parse("http://localhost:1420/").unwrap(),
+            None,
+            true
+        ));
+    }
+
+    #[test]
     fn email_discovery_uses_known_origins_not_guessed_domains() {
         let directory = serde_json::json!({"domains": {"company.com": "https://work.company.com", "gmail.com": "https://wrong.example.com"}});
         let candidates = workspace_candidates(" Person@COMPANY.com ", None, &directory).unwrap();
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].as_str(), "https://work.company.com/");
         let candidates = workspace_candidates("person@gmail.com", None, &directory).unwrap();
-        assert_eq!(candidates.len(), 4);
-        assert_eq!(candidates[0].as_str(), "http://127.0.0.1:8001/");
+        assert!(candidates.is_empty());
         let candidates = workspace_candidates("person@unmapped.com", None, &directory).unwrap();
         assert!(candidates
             .iter()

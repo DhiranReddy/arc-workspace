@@ -53,6 +53,41 @@ export const safeExternalUrl = (value) => {
   }
 };
 
+/** Authenticator handoff may use otpauth, but ordinary URL escaping is not a scheme check. */
+export const safeAuthenticatorUrl = (value) => {
+  if (typeof value !== 'string' || value.length > 2048) return '';
+  try {
+    const url = new URL(value);
+    const secret = url.searchParams.get('secret') || '';
+    const algorithms = ['SHA1', 'SHA256', 'SHA512'];
+    const allowed = ['secret', 'issuer', 'algorithm', 'digits', 'period'];
+    if (
+      url.protocol !== 'otpauth:' ||
+      url.hostname !== 'totp' ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.hash ||
+      !/^\/Arc%3A/i.test(url.pathname) ||
+      url.searchParams.getAll('secret').length !== 1 ||
+      url.searchParams.getAll('issuer').length !== 1 ||
+      url.searchParams.get('issuer') !== 'Arc' ||
+      !/^[A-Z2-7]{16,128}$/i.test(secret) ||
+      [...url.searchParams.keys()].some(
+        (key, index, keys) => !allowed.includes(key) || keys.indexOf(key) !== index,
+      ) ||
+      (url.searchParams.has('algorithm') &&
+        !algorithms.includes(url.searchParams.get('algorithm'))) ||
+      (url.searchParams.has('digits') && !['6', '8'].includes(url.searchParams.get('digits'))) ||
+      (url.searchParams.has('period') && !/^[1-9]\d{0,2}$/.test(url.searchParams.get('period')))
+    )
+      return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+};
+
 /** Avatar values are server-owned raster data URLs, never arbitrary image URLs. */
 export const safeAvatarDataUrl = (value) =>
   typeof value === 'string' &&

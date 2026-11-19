@@ -13,6 +13,7 @@ const settle = async () => {
 let thread;
 const requests = () =>
   globalThis.fetch.mock.calls.map(([path, init]) => [init?.method || 'GET', String(path)]);
+const isCommentRequest = (path) => String(path).split('?')[0].endsWith('/comments');
 
 beforeEach(async () => {
   localStorage.clear();
@@ -51,8 +52,9 @@ beforeEach(async () => {
   };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
     const url = String(path);
+    const endpoint = url.split('?')[0];
     let body = [];
-    if (url.endsWith('/comments') && init?.method === 'POST') {
+    if (endpoint.endsWith('/comments') && init?.method === 'POST') {
       const { text } = JSON.parse(init.body);
       body = {
         id: 'c3',
@@ -62,8 +64,16 @@ beforeEach(async () => {
         text,
         created_at: '2026-09-25T09:00:00Z',
       };
-    } else if (url.endsWith('/comments')) body = thread;
-    else if (init?.method === 'DELETE') body = null;
+    } else if (endpoint.endsWith('/comments')) {
+      const params = new URL(url, 'http://arc.test').searchParams;
+      const limit = Number(params.get('limit') || thread.length);
+      const afterId = params.get('after_id');
+      const afterIndex = afterId ? thread.findIndex((item) => item.id === afterId) : -1;
+      body =
+        afterIndex >= 0
+          ? thread.slice(afterIndex + 1, afterIndex + 1 + limit)
+          : thread.slice(0, limit);
+    } else if (init?.method === 'DELETE') body = null;
     else if (url.endsWith('/issues')) body = [story];
     else if (url.endsWith('/sprints')) {
       body = [
@@ -100,7 +110,7 @@ test('the workspace sync never reads comments; opening a story does', async () =
 
   await open();
 
-  expect(requests()).toContainEqual(['GET', '/projects/p1/issues/i1/comments']);
+  expect(requests()).toContainEqual(['GET', '/projects/p1/issues/i1/comments?limit=100']);
   const said = [...document.querySelectorAll('.comment')].map(
     (li) => li.querySelector('.comment-text').innerHTML,
   );
@@ -109,6 +119,28 @@ test('the workspace sync never reads comments; opening a story does', async () =
   const drawer = document.querySelector('#issue-drawer');
   document.dispatchEvent(new Event('aas:synced'));
   expect(document.querySelector('#issue-drawer')).toBe(drawer);
+});
+
+test('large discussions load more records in stable chronological pages', async () => {
+  thread = Array.from({ length: 101 }, (_, index) => ({
+    id: `c${index + 1}`,
+    issue_id: 'i1',
+    author_id: 'u2',
+    author_name: 'Grace',
+    text: `Comment ${index + 1}`,
+    created_at: new Date(Date.parse('2026-09-24T10:00:00Z') + index * 60_000).toISOString(),
+  }));
+  await open();
+  expect(document.querySelectorAll('.comment')).toHaveLength(100);
+  expect(document.querySelector('.comment').textContent).toContain('Comment 1');
+  expect([...document.querySelectorAll('.comment')].at(-1).textContent).toContain('Comment 100');
+
+  document.querySelector('#discussion-older').click();
+  await settle();
+
+  expect(document.querySelectorAll('.comment')).toHaveLength(101);
+  expect([...document.querySelectorAll('.comment')].at(-1).textContent).toContain('Comment 101');
+  expect(document.querySelector('#discussion-older')).toBeNull();
 });
 
 test('posting sends the words, shows them, and clears the box', async () => {
@@ -212,7 +244,7 @@ test('keyboard repeat and re-entry cannot double send; success preserves newer t
   const fallback = globalThis.fetch.getMockImplementation();
   let finish;
   globalThis.fetch.mockImplementation((url, init) =>
-    init?.method === 'POST' && String(url).endsWith('/comments')
+    init?.method === 'POST' && isCommentRequest(url)
       ? new Promise((resolve) => {
           finish = resolve;
         })
@@ -242,7 +274,7 @@ test('lost and malformed send results remain visible and never automatically rep
   await open();
   const fallback = globalThis.fetch.getMockImplementation();
   globalThis.fetch.mockImplementation((url, init) =>
-    init?.method === 'POST' && String(url).endsWith('/comments')
+    init?.method === 'POST' && isCommentRequest(url)
       ? Promise.reject(new TypeError('lost response'))
       : fallback(url, init),
   );
@@ -261,7 +293,7 @@ test('lost and malformed send results remain visible and never automatically rep
   await settle();
   expect(posts()).toHaveLength(1);
   globalThis.fetch.mockImplementation((url, init) =>
-    init?.method === 'POST' && String(url).endsWith('/comments')
+    init?.method === 'POST' && isCommentRequest(url)
       ? Promise.resolve(response({}))
       : fallback(url, init),
   );
@@ -270,7 +302,7 @@ test('lost and malformed send results remain visible and never automatically rep
   await settle();
   expect(posts()).toHaveLength(2);
   const attempts = globalThis.fetch.mock.calls
-    .filter(([url, init]) => init?.method === 'POST' && String(url).endsWith('/comments'))
+    .filter(([url, init]) => init?.method === 'POST' && isCommentRequest(url))
     .map(([, init]) => JSON.parse(init.body));
   expect(attempts[1].operation_id).toBe(attempts[0].operation_id);
   expect(document.querySelector('.comment-pending pre').textContent).toBe('Possibly sent');
@@ -281,7 +313,7 @@ test('known validation rejection keeps editable text without an unconfirmed-send
   await open();
   const fallback = globalThis.fetch.getMockImplementation();
   globalThis.fetch.mockImplementation((url, init) =>
-    init?.method === 'POST' && String(url).endsWith('/comments')
+    init?.method === 'POST' && isCommentRequest(url)
       ? Promise.resolve(response({ detail: 'Text too long' }, 422))
       : fallback(url, init),
   );
@@ -295,7 +327,7 @@ test('known validation rejection keeps editable text without an unconfirmed-send
 test('discussion read failure is not an empty thread and deliberate retry preserves typing', async () => {
   const fallback = globalThis.fetch.getMockImplementation();
   globalThis.fetch.mockImplementation((url, init) =>
-    String(url).endsWith('/comments')
+    isCommentRequest(url)
       ? Promise.resolve(response({ detail: 'Discussion offline' }, 503))
       : fallback(url, init),
   );
@@ -334,7 +366,7 @@ test('sign-out fences a late send response and clears all account drafts', async
   const fallback = globalThis.fetch.getMockImplementation();
   let finish;
   globalThis.fetch.mockImplementation((url, init) =>
-    init?.method === 'POST' && String(url).endsWith('/comments')
+    init?.method === 'POST' && isCommentRequest(url)
       ? new Promise((resolve) => {
           finish = resolve;
         })
@@ -362,7 +394,7 @@ test('a refresh begun before a confirmed send cannot erase the new comment', asy
   const fallback = globalThis.fetch.getMockImplementation();
   let finishPost, finishRead;
   globalThis.fetch.mockImplementation((url, init) => {
-    if (!String(url).endsWith('/comments')) return fallback(url, init);
+    if (!isCommentRequest(url)) return fallback(url, init);
     return new Promise((resolve) => {
       if (init?.method === 'POST') finishPost = resolve;
       else finishRead = resolve;
@@ -384,7 +416,7 @@ test('a late send cannot clear another story draft or its summary', async () => 
   const fallback = globalThis.fetch.getMockImplementation();
   let finish;
   globalThis.fetch.mockImplementation(async (url, init) => {
-    if (init?.method === 'POST' && String(url).endsWith('/comments'))
+    if (init?.method === 'POST' && isCommentRequest(url))
       return new Promise((resolve) => {
         finish = resolve;
       });
@@ -422,7 +454,7 @@ test('a late read from an earlier opening cannot replace a newer read of the sam
   let finishOld;
   let reads = 0;
   globalThis.fetch.mockImplementation((url, init) => {
-    if (String(url).endsWith('/comments') && ++reads === 1)
+    if (isCommentRequest(url) && init?.method !== 'POST' && ++reads === 1)
       return new Promise((resolve) => {
         finishOld = resolve;
       });
