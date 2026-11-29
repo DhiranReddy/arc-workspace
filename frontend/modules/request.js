@@ -1,3 +1,5 @@
+import { apiUrl } from './api-origin.js';
+
 export const REQUEST_TIMEOUT_MS = 90_000;
 export const SYNC_TIMEOUT_MS = 15_000;
 
@@ -60,7 +62,11 @@ export const requestJson = async (path, options = {}) => {
       (async () => {
         let response;
         try {
-          response = await fetch(path, { ...fetchOptions, signal: controller.signal });
+          response = await fetch(apiUrl(path), {
+            ...fetchOptions,
+            credentials: fetchOptions.credentials || 'include',
+            signal: controller.signal,
+          });
         } catch {
           throw Object.assign(
             new Error(
@@ -136,7 +142,11 @@ export const requestBlob = async (path, options = {}) => {
       (async () => {
         let response;
         try {
-          response = await fetch(path, { ...fetchOptions, signal: controller.signal });
+          response = await fetch(apiUrl(path), {
+            ...fetchOptions,
+            credentials: fetchOptions.credentials || 'include',
+            signal: controller.signal,
+          });
         } catch {
           throw Object.assign(
             new Error(

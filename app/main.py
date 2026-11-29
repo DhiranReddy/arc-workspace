@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -137,6 +138,15 @@ app.add_middleware(RequestBodyLimits)
 # request attribution therefore wrap host/body rejections as well as routes.
 app.add_middleware(SecurityHeaders)
 app.add_middleware(AuditContext)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Operation-ID"],
+    expose_headers=["Retry-After", "X-Request-ID", "X-Total-Count", "X-Unread-Count"],
+    max_age=600,
+)
 app.include_router(auth_router)
 app.include_router(oauth_router)
 app.include_router(account_router)
@@ -180,7 +190,7 @@ def desktop_download_page(request: Request):
 
 def _public_page(request: Request, filename: str, path: str) -> HTMLResponse:
     """Render public metadata against the configured canonical public origin."""
-    origin = (settings.public_url or str(request.base_url)).rstrip("/")
+    origin = (settings.frontend_url or settings.public_url or str(request.base_url)).rstrip("/")
     safe_origin = html.escape(origin, quote=True)
     content = (FRONTEND / filename).read_text(encoding="utf-8")
     content = content.replace("{{PUBLIC_ORIGIN}}", safe_origin)
@@ -190,7 +200,7 @@ def _public_page(request: Request, filename: str, path: str) -> HTMLResponse:
 
 @app.get("/robots.txt", include_in_schema=False)
 def robots(request: Request) -> Response:
-    origin = (settings.public_url or str(request.base_url)).rstrip("/")
+    origin = (settings.frontend_url or settings.public_url or str(request.base_url)).rstrip("/")
     body = (
         "User-agent: *\n"
         "Disallow: /api/\n"
@@ -209,7 +219,9 @@ def robots(request: Request) -> Response:
 
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap(request: Request) -> Response:
-    origin = html.escape((settings.public_url or str(request.base_url)).rstrip("/"))
+    origin = html.escape(
+        (settings.frontend_url or settings.public_url or str(request.base_url)).rstrip("/")
+    )
     body = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'

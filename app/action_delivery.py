@@ -110,4 +110,4 @@ def run_action_reminders(now):
 def settings_url():
     from .config import settings
 
-    return settings.public_url or "your team's Arc address"
+    return settings.frontend_url or settings.public_url or "your team's Arc address"

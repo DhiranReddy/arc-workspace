@@ -115,7 +115,10 @@ async def standup_command(project_id: UUID, request: Request) -> dict[str, str]:
         None,
     )
     if member is None:
-        base = settings.public_url.rstrip("/") or str(request.base_url).rstrip("/")
+        base = (
+            (settings.frontend_url or settings.public_url).rstrip("/")
+            or str(request.base_url).rstrip("/")
+        )
         link = f"{base}/slack-link?token={create_slack_link(project_id, slack_user)}"
         return _reply(
             f"First, tell {project.name} who you are: open {link} while signed in. "

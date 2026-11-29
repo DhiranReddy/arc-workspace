@@ -62,7 +62,8 @@ def send_invitation(email: str, project_name: str, acceptance_path: str) -> None
 
 
 def _link(path: str) -> str:
-    return f"{settings.public_url.rstrip('/')}{path}" if settings.public_url else path
+    origin = settings.frontend_url or settings.public_url
+    return f"{origin.rstrip('/')}{path}" if origin else path
 
 
 def send_verification(email: str, name: str, verify_path: str) -> None:

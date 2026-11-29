@@ -70,6 +70,14 @@ def test_a_new_person_gets_a_confirmed_account_and_a_session() -> None:
     assert me.json()['email_verified'] is True
 
 
+def test_oauth_callback_returns_to_the_separate_frontend() -> None:
+    client = TestClient(app)
+    with patch.multiple(settings, **GITHUB, frontend_url='https://arc.example.com'):
+        _, _, headers = sign_in(client, replies())
+
+    assert headers['location'].startswith('https://arc.example.com/#oauth=')
+
+
 def test_an_unconfirmed_account_is_taken_back_by_the_addresss_owner() -> None:
     client = TestClient(app)
     squatter = client.post('/auth/signup', json={

@@ -1,10 +1,21 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { requestBlob, requestJson } from '../modules/request.js';
+import { apiUrl } from '../modules/api-origin.js';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
+  delete globalThis.ARC_CONFIG;
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+test('API URLs stay same-origin by default and use the configured origin when split', () => {
+  expect(apiUrl('/auth/me')).toBe('/auth/me');
+  globalThis.ARC_CONFIG = { apiOrigin: 'https://api.arc.example.com' };
+  expect(apiUrl('/auth/me?active=1')).toBe('https://api.arc.example.com/auth/me?active=1');
+  expect(() => apiUrl('https://attacker.example/collect')).toThrow(
+    'API paths must stay on the configured origin.',
+  );
 });
 
 test('binary downloads use the shared deadline and return the blob', async () => {

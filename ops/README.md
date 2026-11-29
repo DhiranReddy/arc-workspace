@@ -26,6 +26,24 @@ Keep production, migration, backup, updater, OAuth and calendar keys separate.
 Store them in the deployment platform's secret manager, not `.env` in the
 repository.
 
+## Split static frontend
+
+The browser UI may run as a separate static Vercel project; the FastAPI
+application remains one long-lived container service. Configure the Vercel
+project at the repository root with `npm run build:vercel` and output directory
+`frontend/dist`. Its public build variables are `ARC_API_ORIGIN` (the backend
+HTTPS origin) and `ARC_SITE_ORIGIN` (the stable frontend HTTPS origin). Do not
+put API keys, OAuth secrets or database credentials in frontend build settings.
+
+On the API service, set `PUBLIC_URL` to the API origin, `FRONTEND_URL` to the
+frontend origin, and `CORS_ORIGINS` only for any additional exact HTTPS sites
+that need browser access. Never allow wildcard origins. Attach the frontend and
+API to subdomains under the same registrable domain (for example
+`app.example.com` and `api.example.com`) so browser consent cookies work
+reliably. Register provider callbacks on the API host, not the Vercel host:
+`/auth/oauth/<provider>/callback` and
+`/auth/me/calendars/<provider>/callback`.
+
 ## Release procedure
 
 1. Choose an immutable `APP_VERSION` (release tag or full Git SHA).

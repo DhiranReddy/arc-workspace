@@ -1,5 +1,7 @@
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -7,6 +9,43 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PLACEHOLDER_SECRET = "replace-with-a-long-random-secret"
 # Resolved from this file, not the working directory, so the app runs from anywhere.
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+
+
+def _origin(value: str, field: str) -> str:
+    value = value.strip()
+    if not value:
+        return ""
+    try:
+        url = urlsplit(value)
+        hostname = url.hostname or ""
+        port = url.port
+    except ValueError as error:
+        raise ValueError(f"{field} must be a valid origin") from error
+    try:
+        if "\\" in value or "%" in hostname or any(char.isspace() for char in value):
+            raise ValueError
+        hostname = (
+            ip_address(hostname).compressed
+            if ":" in hostname
+            else hostname.encode("idna").decode("ascii").lower()
+        )
+    except (ValueError, UnicodeError) as error:
+        raise ValueError(f"{field} must be a valid origin") from error
+    local_http = url.scheme == "http" and hostname in {"localhost", "127.0.0.1", "::1"}
+    if (
+        (url.scheme != "https" and not local_http)
+        or not hostname
+        or url.username
+        or url.password
+        or url.path not in ("", "/")
+        or url.query
+        or url.fragment
+    ):
+        raise ValueError(f"{field} must be a credential-free HTTPS origin without a path")
+    if port == (443 if url.scheme == "https" else 80):
+        port = None
+    authority = f"[{hostname}]" if ":" in hostname else hostname
+    return f"{url.scheme}://{authority}{f':{port}' if port else ''}"
 
 
 class Settings(BaseSettings):
@@ -61,6 +100,10 @@ class Settings(BaseSettings):
     email_from: str = "Arc <no-reply@example.com>"
     # Where the app is reached, so emails can carry whole links. Paths alone without it.
     public_url: str = ""
+    # Optional separate browser origin when the static frontend is deployed apart.
+    frontend_url: str = ""
+    # Additional exact browser origins, comma-separated; never use a wildcard.
+    cors_origins: str = ""
     # Extra exact Host header names for internal load-balancer probes. The
     # public hostname is always derived from PUBLIC_URL in production.
     trusted_hosts: str = ""
@@ -118,6 +161,23 @@ class Settings(BaseSettings):
                 "Generate one with: python -c 'import secrets; print(secrets.token_urlsafe(48))'"
             )
         return value
+
+    @field_validator("frontend_url")
+    @classmethod
+    def validate_frontend_url(cls, value: str) -> str:
+        return _origin(value, "FRONTEND_URL")
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_cors_origins(cls, value: str) -> str:
+        origins = [_origin(item, "CORS_ORIGINS") for item in value.split(",") if item.strip()]
+        if len(set(origins)) != len(origins):
+            raise ValueError("CORS_ORIGINS cannot contain duplicate origins")
+        return ",".join(origins)
+
+    @property
+    def allowed_cors_origins(self) -> list[str]:
+        return list(dict.fromkeys(filter(None, [self.frontend_url, *self.cors_origins.split(",")])))
 
 
 def load_settings() -> Settings:

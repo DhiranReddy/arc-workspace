@@ -1,5 +1,11 @@
 import { apiRequest } from './modules/api.js';
+import { apiUrl } from './modules/api-origin.js';
 import { SYNC_TIMEOUT_MS } from './modules/request.js';
+
+for (const name of ['macos', 'windows'])
+  document
+    .querySelector(`[data-download="${name}"]`)
+    ?.setAttribute('href', apiUrl(`/downloads/${name}`));
 
 const platform = /Mac/i.test(navigator.platform)
   ? 'mac'

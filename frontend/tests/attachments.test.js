@@ -29,6 +29,7 @@ test('private images are fetched with the session and displayed through a blob U
   await loadPrivateAttachments(document, 'session-token');
 
   expect(fetcher).toHaveBeenCalledWith('/attachments/one', {
+    credentials: 'include',
     headers: { Authorization: 'Bearer session-token' },
     signal: expect.any(AbortSignal),
   });

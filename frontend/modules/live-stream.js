@@ -1,3 +1,5 @@
+import { apiUrl } from './api-origin.js';
+
 export const LIVE_HEADER_TIMEOUT_MS = 15_000;
 export const LIVE_IDLE_TIMEOUT_MS = 45_000;
 
@@ -55,7 +57,8 @@ export const listenToProjectEvents = async ({
 
     try {
       headerTimer = setTimeout(() => requestController.abort(), LIVE_HEADER_TIMEOUT_MS);
-      const response = await fetchImpl(`/projects/${projectId}/events`, {
+      const response = await fetchImpl(apiUrl(`/projects/${projectId}/events`), {
+        credentials: 'include',
         headers: { Authorization: `Bearer ${token}` },
         signal: requestController.signal,
       });

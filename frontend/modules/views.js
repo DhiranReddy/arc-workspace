@@ -29,6 +29,7 @@ import { setupPending, setupSteps } from './setup.js';
 import { reviewPlan } from './planning.js';
 import { SYMBOLS } from './symbols.js';
 import { emailProfile, entryShell } from './entry.js';
+import { apiUrl } from './api-origin.js';
 import { actionDashboard, impactDashboard, personalDashboard } from './workspace.js';
 import { businessDashboard } from './business.js';
 import { companyDashboard } from './company.js';
@@ -149,7 +150,7 @@ export const providerButtons = (mode) => {
   return `<div class="auth-providers">${offered
     .map(
       (name) =>
-        `<a class="auth-provider" href="/auth/oauth/${name}/start?next=${next}">Continue with ${PROVIDER_NAMES[name]}</a>`,
+        `<a class="auth-provider" href="${apiUrl(`/auth/oauth/${name}/start?next=${next}`)}">Continue with ${PROVIDER_NAMES[name]}</a>`,
     )
     .join('')}<span class="auth-or">or use email</span></div>`;
 };

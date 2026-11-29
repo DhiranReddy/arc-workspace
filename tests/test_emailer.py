@@ -13,6 +13,15 @@ def smtp_client():
     return client, server
 
 
+def test_email_links_use_the_separate_frontend_origin(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "public_url", "https://api.arc.example.com")
+    monkeypatch.setattr(settings, "frontend_url", "https://arc.example.com")
+
+    assert emailer._link("/reset-password?token=private") == (
+        "https://arc.example.com/reset-password?token=private"
+    )
+
+
 def test_starttls_uses_a_verified_context_and_sanitizes_subject_headers(monkeypatch) -> None:
     client, server = smtp_client()
     context = object()

@@ -56,6 +56,7 @@ import {
   timerSeconds,
 } from './modules/views.js';
 import { apiRequest, authRequest } from './modules/api.js';
+import { apiUrl } from './modules/api-origin.js';
 import { assistantStream } from './modules/assistant-stream.js';
 import { listenToProjectEvents } from './modules/live-stream.js';
 import { reviewPlan } from './modules/planning.js';
@@ -205,7 +206,7 @@ const reportError = (kind) => {
   reported += 1;
   try {
     navigator.sendBeacon?.(
-      '/client-errors',
+      apiUrl('/client-errors'),
       new Blob([JSON.stringify({ kind: String(kind).slice(0, 80), route: location.pathname })], {
         type: 'application/json',
       }),
@@ -1468,7 +1469,7 @@ const MODALS = {
         <div class="account-section-head"><div><p class="account-section-title" id="account-utilities-heading">Data and sessions</p><p>Export your information or manage where you are signed in.</p></div></div>
         <div class="account-actions">
           <button type="button" class="button" id="export-data">${icon('download', 16)}Download data</button>
-          <a class="button" href="/docs" target="_blank" rel="noopener">API docs</a>
+          <a class="button" href="${apiUrl('/docs')}" target="_blank" rel="noopener">API docs</a>
           <button type="button" class="button" id="logout">Sign out</button>
           <button type="button" class="button" id="logout-everywhere" title="Every browser and device this account is signed in on">Sign out everywhere</button>
         </div>
@@ -2254,8 +2255,9 @@ const deleteLater = (id, path, message) => {
   };
   const timer = setTimeout(send, UNDO_MS);
   leaving.set(id, () =>
-    fetch(path, {
+    fetch(apiUrl(path), {
       method: 'DELETE',
+      credentials: 'include',
       headers: { Authorization: `Bearer ${state.token}` },
       keepalive: true,
     }),

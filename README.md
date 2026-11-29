@@ -782,6 +782,33 @@ is fatal rather than silently falling back to memory. The first supported
 deployment uses one app instance and worker while realtime invalidation and
 rate limits remain process-local.
 
+### Deploying the static frontend separately
+
+The browser frontend can be deployed as a static Vercel project while the
+FastAPI modular monolith runs as one long-lived container service. This does
+not split the backend into microservices. In Vercel, use the repository root,
+the `npm run build:vercel` build command and `frontend/dist` output directory.
+Set `ARC_API_ORIGIN` to the backend's public HTTPS origin and `ARC_SITE_ORIGIN`
+to the frontend's canonical HTTPS origin. The build rejects missing or
+non-origin URLs, generates the static routes and page metadata, and embeds only
+the public API origin in the browser bundle.
+
+On the backend, keep `PUBLIC_URL` set to the API origin for provider callbacks
+and host validation, set `FRONTEND_URL` to the Vercel site for email links and
+OAuth return redirects, and set `CORS_ORIGINS` to any additional exact HTTPS
+frontend origins. The primary `FRONTEND_URL` is allowed automatically;
+wildcard origins are refused. The browser sends bearer authorization and
+scoped OAuth consent cookies, so use custom frontend/API domains under the same
+registrable domain (for example `app.example.com` and `api.example.com`) for
+reliable browser cookie behavior. OAuth provider callback URLs remain on the
+API host: `/auth/oauth/<provider>/callback` and
+`/auth/me/calendars/<provider>/callback`.
+
+Only public origins belong in Vercel's build variables. Keep database,
+authentication, mail, AI-provider and OAuth secrets in the backend host's
+secret manager. The Vercel project hosts static files only; MongoDB, scheduled
+work, SSE and all application APIs remain on the container backend.
+
 The supported initial production startup is `python -m app.serve`: it rejects
 multiple workers and reload mode in production. Configure exactly one instance
 at the hosting platform as well. See the [pilot topology and acceptance

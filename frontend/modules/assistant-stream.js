@@ -1,3 +1,5 @@
+import { apiUrl } from './api-origin.js';
+
 const MAX_STREAM_CHARS = 1_000_000;
 
 /** Read the checked SSE answer with one deadline covering headers and body. */
@@ -37,8 +39,9 @@ export const assistantStream = async (
       (async () => {
         let response;
         try {
-          response = await fetch(path, {
+          response = await fetch(apiUrl(path), {
             method: 'POST',
+            credentials: 'include',
             signal: controller.signal,
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify(payload),

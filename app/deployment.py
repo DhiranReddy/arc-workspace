@@ -162,6 +162,12 @@ def deployment_report(config: Settings) -> DeploymentReport:
         )
     if not _https_origin(config.public_url):
         blockers.append("PUBLIC_URL must be one HTTPS origin without a path, query or credentials")
+    if config.frontend_url and not _https_origin(config.frontend_url):
+        blockers.append(
+            "FRONTEND_URL must be one HTTPS origin without a path, query or credentials"
+        )
+    if any(not _https_origin(origin) for origin in config.allowed_cors_origins):
+        blockers.append("CORS_ORIGINS must contain only exact HTTPS origins")
     trusted = [host.strip() for host in config.trusted_hosts.split(",") if host.strip()]
     if any(not _exact_host(host) for host in trusted):
         blockers.append("TRUSTED_HOSTS must contain comma-separated exact hostnames")
