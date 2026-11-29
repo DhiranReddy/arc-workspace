@@ -43,7 +43,6 @@ const csp = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
-  "frame-ancestors 'none'",
   "form-action 'self'",
   "script-src 'self'",
   "style-src 'self'",
@@ -66,14 +65,22 @@ for (const name of await readdir(frontend)) {
   await cp(join(frontend, name), join(output, 'static', name), { recursive: true });
 }
 
-for (const page of ['index.html', 'landing.html', 'downloads.html']) {
-  let html = await readFile(join(frontend, page), 'utf8');
+const pages = [
+  { source: 'landing.html', output: ['index.html', 'landing.html'] },
+  { source: 'index.html', output: ['workspace.html'] },
+  { source: 'downloads.html', output: ['downloads.html'] },
+];
+
+for (const { source, output: outputPages } of pages) {
+  let html = await readFile(join(frontend, source), 'utf8');
+  const canonicalPath =
+    source === 'landing.html' ? '/' : source === 'downloads.html' ? '/download' : '';
   html = html
     .replaceAll('{{PUBLIC_ORIGIN}}', siteOrigin)
-    .replaceAll('{{CANONICAL_URL}}', `${siteOrigin}${page === 'landing.html' ? '/' : '/download'}`);
+    .replaceAll('{{CANONICAL_URL}}', `${siteOrigin}${canonicalPath}`);
   html = html.replace('</head>', `${cspMeta}\n</head>`);
-  if (page === 'index.html') html = html.replace('href="/docs"', `href="${apiOrigin}/docs"`);
-  await writeFile(join(output, page), html, 'utf8');
+  if (source === 'index.html') html = html.replace('href="/docs"', `href="${apiOrigin}/docs"`);
+  await Promise.all(outputPages.map((page) => writeFile(join(output, page), html, 'utf8')));
 }
 
 await writeFile(

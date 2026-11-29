@@ -7,15 +7,6 @@ try {
 }
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const featureDisclosureQuery = matchMedia('(max-width: 700px)');
-const featureDisclosures = [...document.querySelectorAll('.feature-group')];
-const setFeatureDisclosureMode = () => {
-  featureDisclosures.forEach((group) => {
-    group.open = !featureDisclosureQuery.matches;
-  });
-};
-setFeatureDisclosureMode();
-featureDisclosureQuery.addEventListener('change', setFeatureDisclosureMode);
 const menuToggle = document.querySelector('.menu-toggle');
 const siteNav = document.querySelector('#site-nav');
 const closeMenu = (restoreFocus = false) => {

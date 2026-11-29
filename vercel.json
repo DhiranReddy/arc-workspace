@@ -2,21 +2,23 @@
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "frontend/dist",
   "rewrites": [
-    { "source": "/", "destination": "/landing.html" },
-    { "source": "/login", "destination": "/index.html" },
-    { "source": "/app", "destination": "/index.html" },
-    { "source": "/reset-password", "destination": "/index.html" },
-    { "source": "/verify-email", "destination": "/index.html" },
-    { "source": "/slack-link", "destination": "/index.html" },
-    { "source": "/invitations/:invitation_id/accept", "destination": "/index.html" },
-    { "source": "/stories/:issue_id", "destination": "/index.html" },
+    { "source": "/login", "destination": "/workspace.html" },
+    { "source": "/app", "destination": "/workspace.html" },
+    { "source": "/reset-password", "destination": "/workspace.html" },
+    { "source": "/verify-email", "destination": "/workspace.html" },
+    { "source": "/slack-link", "destination": "/workspace.html" },
+    { "source": "/invitations/:invitation_id/accept", "destination": "/workspace.html" },
+    { "source": "/stories/:issue_id", "destination": "/workspace.html" },
     { "source": "/download", "destination": "/downloads.html" }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         { "key": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },

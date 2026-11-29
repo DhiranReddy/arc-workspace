@@ -25,7 +25,10 @@ test('Vercel build emits an API-configured static site with origin-scoped CSP', 
     join(fixtureRoot, 'frontend', 'index.html'),
     '<head><a href="/docs">API</a></head>',
   );
-  await writeFile(join(fixtureRoot, 'frontend', 'landing.html'), '<head></head>');
+  await writeFile(
+    join(fixtureRoot, 'frontend', 'landing.html'),
+    '<head><h1>Arc marketing homepage</h1></head>',
+  );
   await writeFile(join(fixtureRoot, 'frontend', 'downloads.html'), '<head></head>');
   await writeFile(join(fixtureRoot, 'frontend', 'product.js'), 'export {};');
 
@@ -38,22 +41,32 @@ test('Vercel build emits an API-configured static site with origin-scoped CSP', 
     },
   });
 
-  const [index, landing, downloads, runtime, product, robots, sitemap, vercel] = await Promise.all([
-    readFile(join(output, 'index.html'), 'utf8'),
-    readFile(join(output, 'landing.html'), 'utf8'),
-    readFile(join(output, 'downloads.html'), 'utf8'),
-    readFile(join(output, 'static', 'runtime-config.js'), 'utf8'),
-    readFile(join(output, 'static', 'product.js'), 'utf8'),
-    readFile(join(output, 'robots.txt'), 'utf8'),
-    readFile(join(output, 'sitemap.xml'), 'utf8'),
-    readFile(join(sourceRoot, 'vercel.json'), 'utf8'),
-  ]);
-  expect(index).toContain('href="https://api.arc.example.com/docs"');
-  expect(landing).toContain("connect-src 'self' https://api.arc.example.com");
+  const [index, landing, workspace, downloads, runtime, product, robots, sitemap, vercel] =
+    await Promise.all([
+      readFile(join(output, 'index.html'), 'utf8'),
+      readFile(join(output, 'landing.html'), 'utf8'),
+      readFile(join(output, 'workspace.html'), 'utf8'),
+      readFile(join(output, 'downloads.html'), 'utf8'),
+      readFile(join(output, 'static', 'runtime-config.js'), 'utf8'),
+      readFile(join(output, 'static', 'product.js'), 'utf8'),
+      readFile(join(output, 'robots.txt'), 'utf8'),
+      readFile(join(output, 'sitemap.xml'), 'utf8'),
+      readFile(join(sourceRoot, 'vercel.json'), 'utf8'),
+    ]);
+  expect(index).toContain('<h1>Arc marketing homepage</h1>');
+  expect(landing).toContain('<h1>Arc marketing homepage</h1>');
+  expect(workspace).toContain('href="https://api.arc.example.com/docs"');
+  expect(index).toContain("connect-src 'self' https://api.arc.example.com");
   expect(downloads).toContain("connect-src 'self' https://api.arc.example.com");
   expect(runtime).toContain('"apiOrigin":"https://api.arc.example.com"');
   expect(product).toBe('export {};');
   expect(robots).toContain('Sitemap: https://arc.example.com/sitemap.xml');
   expect(sitemap).toContain('<loc>https://arc.example.com/download</loc>');
-  expect(vercel).toContain('/invitations/:invitation_id/accept');
+  const config = JSON.parse(vercel);
+  expect(config.rewrites).toContainEqual({ source: '/login', destination: '/workspace.html' });
+  expect(config.rewrites).toContainEqual({
+    source: '/invitations/:invitation_id/accept',
+    destination: '/workspace.html',
+  });
+  expect(config.rewrites).not.toContainEqual({ source: '/', destination: '/landing.html' });
 });
