@@ -181,6 +181,17 @@ footer a {
 .button:active {
   transform: translateY(0);
 }
+.actions .button {
+  gap: 10px;
+}
+.actions .button-arrow {
+  display: inline-block;
+  transition: transform 180ms ease;
+}
+.actions .button:hover .button-arrow,
+.actions .button:focus-visible .button-arrow {
+  transform: translateX(4px);
+}
 .button.small {
   min-height: 40px;
   padding: 0 18px;
@@ -2646,6 +2657,12 @@ body > footer .brand > span {
   }
   .reveal {
     opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .actions .button-arrow,
+  .actions .button:hover .button-arrow,
+  .actions .button:focus-visible .button-arrow {
     transform: none;
     transition: none;
   }
