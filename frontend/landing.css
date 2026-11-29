@@ -520,8 +520,54 @@ footer a {
   font-weight: 750;
 }
 .demo-footer .demo-rotation-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 8px 12px 8px 40px;
   border: 1px solid var(--line);
+  border-radius: 999px;
   background: transparent;
+  color: var(--deep);
+  font-size: 10px;
+  transition:
+    border-color 180ms ease,
+    color 180ms ease;
+}
+.demo-footer .demo-rotation-toggle::before,
+.demo-footer .demo-rotation-toggle::after {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+}
+.demo-footer .demo-rotation-toggle::before {
+  left: 10px;
+  width: 22px;
+  height: 14px;
+  border-radius: 999px;
+  background: #dce5de;
+  transition: background-color 180ms ease;
+}
+.demo-footer .demo-rotation-toggle::after {
+  left: 12px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px rgb(7 61 43 / 25%);
+  transition: transform 180ms ease;
+}
+.demo-footer .demo-rotation-toggle[aria-pressed='true'] {
+  border-color: #9dc8ad;
+}
+.demo-footer .demo-rotation-toggle[aria-pressed='true']::before {
+  background: var(--green);
+}
+.demo-footer .demo-rotation-toggle[aria-pressed='true']::after {
+  transform: translateX(8px);
+}
+.demo-footer .demo-rotation-toggle:hover {
+  border-color: var(--green);
   color: var(--deep);
 }
 .ticker {
@@ -2664,6 +2710,11 @@ body > footer .brand > span {
   .actions .button:hover .button-arrow,
   .actions .button:focus-visible .button-arrow {
     transform: none;
+    transition: none;
+  }
+  .demo-footer .demo-rotation-toggle,
+  .demo-footer .demo-rotation-toggle::before,
+  .demo-footer .demo-rotation-toggle::after {
     transition: none;
   }
   .demo-story,
