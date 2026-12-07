@@ -39,6 +39,35 @@ def test_complete_production_configuration_is_ready() -> None:
     assert report.blockers == ()
 
 
+def test_resend_configuration_does_not_require_smtp_credentials() -> None:
+    report = deployment_report(
+        configured(
+            email_provider="resend",
+            resend_api_key="re_test",
+            smtp_host=None,
+            smtp_username=None,
+            smtp_password=None,
+        )
+    )
+
+    assert report.blockers == ()
+
+
+def test_resend_production_requires_its_api_key() -> None:
+    report = deployment_report(
+        configured(
+            email_provider="resend",
+            resend_api_key=None,
+            smtp_host="",
+            smtp_username=None,
+            smtp_password=None,
+        )
+    )
+
+    assert any("RESEND_API_KEY" in item for item in report.blockers)
+    assert not any("SMTP_HOST" in item for item in report.blockers)
+
+
 def test_web_only_production_does_not_require_disabled_desktop_or_receipt_services() -> None:
     report = deployment_report(
         configured(

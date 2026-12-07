@@ -1,7 +1,8 @@
 """Opt-in, quiet-hour-aware daily reminders with durable leases and retries.
 
-SMTP delivery is at-least-once: a crash after SMTP accepts mail but before the
-commit can duplicate a reminder. No email contents contain feedback or titles.
+Email delivery is at-least-once: a crash after the provider accepts mail but
+before the commit can duplicate a reminder. No email contents contain feedback
+or titles.
 """
 
 import logging

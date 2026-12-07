@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from app import ratelimit
+from app import emailer, ratelimit
 from app.company import employee, leave_balance
 from app.company_models import CompanyInvitation, Policy
 from app.models import Sprint, WorkEntry, WorkLog
@@ -507,6 +507,24 @@ def test_company_invites_and_onboarding_need_no_project_and_cannot_escalate(orga
         json=command(profile["version"], completed_tasks=["profile", "security"]),
     )
     assert saved.status_code == 200 and saved.json()["completed_tasks"] == ["profile", "security"]
+
+
+def test_company_invitation_requires_verified_email_when_delivery_is_enabled(
+    organization, monkeypatch
+):
+    client, org, _, _, _, headers = organization
+    path = f"/organizations/{org.id}/company-invitations"
+    invited = client.post(
+        path,
+        headers=headers["admin"],
+        json={"id": str(uuid4()), "email": "outsider@example.com"},
+    )
+    assert invited.status_code == 201
+
+    monkeypatch.setattr(emailer, "delivers", lambda: True)
+    accept = f"/company-invitations/{invited.json()['id']}/accept"
+
+    assert client.post(accept, headers=headers["outsider"]).status_code == 403
 
 
 def test_company_hub_supports_bounded_pages_and_admin_scoped_totals(organization):

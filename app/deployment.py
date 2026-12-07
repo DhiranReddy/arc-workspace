@@ -180,10 +180,19 @@ def deployment_report(config: Settings) -> DeploymentReport:
     if config.database_url and config.database_auto_migrate:
         blockers.append("run PostgreSQL migrations separately and set DATABASE_AUTO_MIGRATE=false")
 
-    if not config.smtp_host:
-        blockers.append("configure SMTP_HOST so invitations and password recovery are delivered")
-    if bool(config.smtp_username) != bool(config.smtp_password):
-        blockers.append("SMTP_USERNAME and SMTP_PASSWORD must either both be set or both be empty")
+    if config.email_provider == "smtp":
+        if not config.smtp_host:
+            blockers.append(
+                "configure SMTP_HOST so invitations and password recovery are delivered"
+            )
+        if bool(config.smtp_username) != bool(config.smtp_password):
+            blockers.append(
+                "SMTP_USERNAME and SMTP_PASSWORD must either both be set or both be empty"
+            )
+    elif not (config.resend_api_key and config.resend_api_key.strip()):
+        blockers.append(
+            "configure RESEND_API_KEY so invitations and password recovery are delivered"
+        )
     if (
         not _sender_address(config.email_from)
         or "@example." in config.email_from.lower()

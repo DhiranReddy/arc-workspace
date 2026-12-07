@@ -36,7 +36,7 @@ class Outbox:
     def __enter__(self):
         self._patches = [
             # These tests exercise delivery behavior with a fake provider; the
-            # production guard correctly leaves the outbox pending without SMTP.
+            # production guard correctly leaves the outbox pending without a provider.
             patch('app.emailer.delivers', return_value=True),
             patch('app.emailer._deliver', side_effect=lambda to, subject, body:
                   self.emails.append((to, subject))),

@@ -1,7 +1,7 @@
 """Durable, privacy-bounded delivery of effects committed with product writes.
 
-SMTP is necessarily at-least-once: a process can die after the provider accepts
-mail and before `sent_at` commits. Leases prevent ordinary duplicate workers;
+Email delivery is necessarily at-least-once: a process can die after the
+provider accepts mail and before `sent_at` commits. Leases prevent ordinary duplicate workers;
 stable outbox IDs prevent duplicate requests from creating duplicate intent.
 """
 
@@ -61,7 +61,7 @@ def queue_assignments(project, actor_id, sprint, issues_by_member, event_id) -> 
 def drain_outbox(now: datetime | None = None) -> list[str]:
     now = now or datetime.now(UTC)
     # Keep committed intent pending until a delivery channel is configured.
-    # emailer.send_assignment intentionally no-ops without SMTP, which must
+    # emailer.send_assignment intentionally no-ops without a provider, which must
     # not be mistaken for provider acceptance by this durable queue.
     if not emailer.delivers():
         return []

@@ -97,6 +97,8 @@ class Settings(BaseSettings):
     smtp_security: Literal["starttls", "ssl"] = "starttls"
     smtp_username: str | None = None
     smtp_password: str | None = None
+    email_provider: Literal["smtp", "resend"] = "smtp"
+    resend_api_key: str | None = None
     email_from: str = "Arc <no-reply@example.com>"
     # Where the app is reached, so emails can carry whole links. Paths alone without it.
     public_url: str = ""

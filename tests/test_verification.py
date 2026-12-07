@@ -24,7 +24,7 @@ ATLAS = SimpleNamespace(id=UUID(int=7), name='Atlas', key='ATL')
 
 
 def delivering():
-    """A server with SMTP configured, so mail really leaves it."""
+    """A server with email delivery configured, so mail really leaves it."""
     return patch('app.emailer.delivers', return_value=True)
 
 

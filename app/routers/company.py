@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from .. import ratelimit
+from .. import emailer, ratelimit
 from ..company import (
     employee,
     leave_balance,
@@ -459,9 +459,7 @@ def accept(record_id: UUID, user=Depends(current_user)):
             raise HTTPException(
                 410, "Invitation expired or no longer active; ask for a new invitation"
             )
-        from ..config import settings
-
-        if settings.smtp_host and not fresh.get("email_verified"):
+        if emailer.delivers() and not fresh.get("email_verified"):
             raise HTTPException(403, "Confirm your email before joining a company")
         if actor not in org.member_ids:
             org.member_ids.append(actor)

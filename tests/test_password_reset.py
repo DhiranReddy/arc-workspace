@@ -146,6 +146,6 @@ def test_reset_credentials_are_not_logged_without_smtp(caplog) -> None:
         client.post('/auth/forgot-password', json={'email': 'ada@example.com'})
 
     printed = '\n'.join(record.getMessage() for record in caplog.records)
-    assert 'SMTP is not configured' in printed
+    assert 'smtp provider is not configured' in printed
     assert '/reset-password?token=' not in printed
     assert 'ada@example.com' not in printed

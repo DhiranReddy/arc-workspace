@@ -102,9 +102,9 @@ def wants_email(member_id: UUID) -> bool:
 
     Not until they have confirmed the address is theirs: anyone can sign up as
     anyone, and a team could otherwise be made to send a stranger work. That
-    only matters for mail that really leaves -- without SMTP a message is a line
-    in the log, which reaches nobody, so it is written as before. Accounts from
-    before confirmation existed count as confirmed.
+    only matters for mail that really leaves -- without a provider a message is
+    a line in the log, which reaches nobody, so it is written as before.
+    Accounts from before confirmation existed count as confirmed.
     """
     user = store.get_user(member_id)
     return (

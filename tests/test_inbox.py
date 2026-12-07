@@ -1,6 +1,6 @@
 """Notifications inside the app.
 
-Without SMTP nobody was told anything: a mention, a reply or new work on your
+Without an email provider nobody was told anything: a mention, a reply or new work on your
 name waited until you happened to look. Now each lands in the bell whether or
 not it was also emailed.
 """

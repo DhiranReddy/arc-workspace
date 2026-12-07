@@ -277,7 +277,8 @@ class UserPublic(BaseModel):
     # existed read as confirmed.
     email_verified: bool = True
     # Unconfirmed, and on a server that can actually send the link. Without
-    # SMTP there is no link anyone could open, so nothing is asked of them.
+    # email provider there is no link anyone could open, so nothing is asked of
+    # them.
     confirmation_pending: bool = False
 
 
@@ -1534,7 +1535,7 @@ class NotificationKind(StrEnum):
 
 class Notification(BaseModel):
     """Something that happened to you, kept in the app whether or not it was
-    also emailed -- without SMTP this is the only way anyone is told."""
+    also emailed -- without an email provider this is the only way anyone is told."""
 
     id: UUID = Field(default_factory=uuid4)
     user_id: UUID

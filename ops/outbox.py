@@ -17,7 +17,7 @@ def main(argv=None) -> int:
     retry.add_argument(
         "--confirm-at-least-once",
         action="store_true",
-        help="acknowledge SMTP may duplicate a message whose prior result was uncertain",
+        help="acknowledge the provider may duplicate a message whose prior result was uncertain",
     )
     args = parser.parse_args(argv)
 
@@ -47,7 +47,7 @@ def main(argv=None) -> int:
         print("No exhausted delivery found with that ID.")
         return 1
     print(
-        f"Delivery {args.delivery_id} was requeued. SMTP is at-least-once; "
+        f"Delivery {args.delivery_id} was requeued. Email delivery is at-least-once; "
         "a previously accepted message may be sent again."
     )
     return 0
