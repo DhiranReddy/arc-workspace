@@ -212,11 +212,11 @@ def deployment_report(config: Settings) -> DeploymentReport:
             blockers.append("DESKTOP_WINDOWS_URL must be an HTTPS .exe installer URL")
     if not _sentry_dsn(config.sentry_dsn):
         blockers.append("configure a complete HTTPS SENTRY_DSN for production error reporting")
+    if config.ai_enabled and config.model_provider == "nvidia" and not config.nvidia_api_key:
+        blockers.append("configure NVIDIA_API_KEY or deliberately disable hosted AI")
     if config.ai_enabled and config.model_provider == "anthropic" and not config.anthropic_api_key:
-        blockers.append(
-            "configure ANTHROPIC_API_KEY or deliberately select the local model provider"
-        )
-    if config.ai_enabled and config.model_provider == "anthropic":
+        blockers.append("configure ANTHROPIC_API_KEY or deliberately disable hosted AI")
+    if config.ai_enabled and config.model_provider in {"anthropic", "nvidia"}:
         if config.ai_provider_data_retention_days is None:
             blockers.append(
                 "record approved AI_PROVIDER_DATA_RETENTION_DAYS "

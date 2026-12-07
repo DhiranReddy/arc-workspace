@@ -1,4 +1,4 @@
-"""The Anthropic call itself: shape, and every way it can fail.
+"""Hosted model calls: request shapes, and every way they can fail.
 
 app/planner.py and app/narrator.py are tested elsewhere with the model stubbed
 out. This covers the part that stub replaces, so a wrong parameter or an
@@ -32,11 +32,83 @@ def fake_client(blocks=None, stop_reason='end_turn'):
 def call_ask(module, facts='{}', **kwargs):
     client = fake_client(**kwargs)
     with (
+        patch.object(model.settings, 'model_provider', 'anthropic'),
         patch.object(model.settings, 'anthropic_api_key', 'sk-ant-test'),
         patch('anthropic.Anthropic', return_value=client),
     ):
         result = module._ask(facts) if module is planner else module._generate(facts)
     return result, client
+
+
+def test_nvidia_uses_the_openai_compatible_chat_api_and_closes_the_client() -> None:
+    client = MagicMock()
+    client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                finish_reason="stop",
+                message=SimpleNamespace(content="NVIDIA answer"),
+            )
+        ]
+    )
+    with (
+        patch.object(model.settings, "nvidia_api_key", "nvapi-test"),
+        patch.object(model.settings, "nvidia_model", "nvidia/test-model"),
+        patch.object(model.settings, "model_timeout_seconds", 17.0),
+        patch.object(model.settings, "model_max_retries", 1),
+        patch("openai.OpenAI", return_value=client) as constructor,
+    ):
+        assert model._ask_nvidia("system", "prompt", 240) == "NVIDIA answer"
+
+    assert constructor.call_args.kwargs == {
+        "api_key": "nvapi-test",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "timeout": 17.0,
+        "max_retries": 1,
+    }
+    assert client.chat.completions.create.call_args.kwargs == {
+        "model": "nvidia/test-model",
+        "max_tokens": 240,
+        "messages": [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "prompt"},
+        ],
+    }
+    client.close.assert_called_once()
+
+
+def test_nvidia_requires_a_key_and_rejects_truncated_output() -> None:
+    with (
+        patch.object(model.settings, "nvidia_api_key", None),
+        patch("openai.OpenAI") as constructor,
+    ):
+        assert model._ask_nvidia("system", "prompt", 20) is None
+    constructor.assert_not_called()
+
+    client = MagicMock()
+    client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                finish_reason="length",
+                message=SimpleNamespace(content='{"partial":'),
+            )
+        ]
+    )
+    with (
+        patch.object(model.settings, "nvidia_api_key", "nvapi-test"),
+        patch("openai.OpenAI", return_value=client),
+    ):
+        assert model._ask_nvidia("system", "prompt", 20) is None
+
+
+def test_model_dispatches_to_nvidia_when_selected() -> None:
+    with (
+        patch.object(model.settings, "model_provider", "nvidia"),
+        patch.object(model.settings, "nvidia_api_key", "nvapi-test"),
+        patch.object(model, "_ask_nvidia", return_value="answer") as ask_nvidia,
+    ):
+        assert model.ask("system", "prompt", max_tokens=123) == "answer"
+
+    ask_nvidia.assert_called_once_with("system", "prompt", 123)
 
 
 # -- the request ---------------------------------------------------------
@@ -306,6 +378,11 @@ def test_the_narrative_is_asked_for_once_per_distinct_sprint_state() -> None:
 # -- which model answers -------------------------------------------------
 
 def test_the_provider_decides_who_answers_and_what_it_is_called() -> None:
+    with patch.object(model.settings, 'model_provider', 'nvidia'):
+        assert model.name() == model.settings.nvidia_model
+        with patch.object(model.settings, 'nvidia_api_key', None):
+            assert model.available() is False
+
     with patch.object(model.settings, 'model_provider', 'anthropic'):
         assert model.name() == 'claude-opus-5'
         with patch.object(model.settings, 'anthropic_api_key', None):

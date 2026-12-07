@@ -938,7 +938,7 @@ class SprintNarrative(BaseModel):
     headline: str
     narrative: str
     signals: list[Signal]
-    # "claude-opus-5" when written by the model, "rules" when it was unavailable.
+    # The configured model ID when written by a model; "rules" when unavailable.
     generated_by: str
 
 
@@ -997,7 +997,7 @@ class AssignmentPlan(BaseModel):
     revision: str = ""
     # The share of each person's hours the plan deliberately left free.
     headroom_percent: int
-    # "claude-opus-5" when the model estimated and matched, "rules" when the
+    # The configured model ID when it estimated and matched; "rules" when the
     # plan was balanced on capacity alone.
     generated_by: str
     hours_per_point: float

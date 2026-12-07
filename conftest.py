@@ -10,11 +10,12 @@ os.environ["DATABASE_URL"] = ""
 # Nothing in the suite should be posting to Slack or emailing on a timer.
 os.environ["SCHEDULER_ENABLED"] = "false"
 os.environ["SMTP_HOST"] = ""
-# No test may reach a real model -- not Anthropic, and not a local one a
-# developer has configured in their .env. Model behaviour is stubbed; anything
+# No test may reach a real model -- not NVIDIA or Anthropic, and not a local one
+# a developer has configured in their .env. Model behavior is stubbed; anything
 # that actually generated would be slow and would answer differently each run.
 os.environ["MODEL_PROVIDER"] = "anthropic"
 os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["NVIDIA_API_KEY"] = ""
 
 import pytest  # noqa: E402
 

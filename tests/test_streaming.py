@@ -16,6 +16,7 @@ from app.streaming import GenerationResponse
 def configured_stub_provider(monkeypatch):
     """Transport tests stub the provider and therefore need no real API key."""
     monkeypatch.setattr(model, "configured", lambda: True)
+    monkeypatch.setattr(model.settings, "model_provider", "anthropic")
 
 
 def test_chunks_are_bounded_and_completion_is_explicit():
@@ -104,6 +105,44 @@ def test_hosted_sdk_stream_is_closed_on_disconnect():
         assert finished.wait(1)
     answer.close.assert_called_once()
     assert client.close.called
+
+
+def test_nvidia_sdk_stream_is_closed_on_disconnect():
+    cancelled, entered, released, finished = (threading.Event() for _ in range(4))
+
+    class Answer:
+        def __iter__(self):
+            entered.set()
+            assert released.wait(2)
+            finished.set()
+            yield SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content="late text"))]
+            )
+
+        def close(self):
+            released.set()
+
+    answer = Answer()
+    client = MagicMock()
+    client.chat.completions.create.return_value = answer
+
+    def consume():
+        model.allow(True)
+        list(model.stream("system", "prompt", cancelled=cancelled))
+
+    with (
+        patch("openai.OpenAI", return_value=client),
+        patch.object(model.settings, "model_provider", "nvidia"),
+        patch.object(model.settings, "nvidia_api_key", "test-key"),
+    ):
+        consumer = threading.Thread(target=consume)
+        consumer.start()
+        assert entered.wait(1)
+        cancelled.set()
+        consumer.join(1)
+        assert not consumer.is_alive()
+        assert finished.wait(1)
+    client.close.assert_called()
 
 
 def test_closing_the_consumer_stops_a_backpressured_producer():

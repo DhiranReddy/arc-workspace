@@ -22,7 +22,8 @@ def configured(**changes) -> Settings:
         "sentry_dsn": "https://key@sentry.example.com/1",
         "log_format": "json",
         "app_version": "2026.10.25",
-        "anthropic_api_key": "configured",
+        "model_provider": "nvidia",
+        "nvidia_api_key": "configured",
         "ai_provider_data_retention_days": 0,
         "ai_data_owner": "privacy@arc.example.com",
         "receipt_scan_required": True,
@@ -87,6 +88,7 @@ def test_rules_only_production_does_not_require_a_model_provider_or_ai_approval_
     report = deployment_report(
         configured(
             ai_enabled=False,
+            nvidia_api_key=None,
             anthropic_api_key=None,
             ai_provider_data_retention_days=None,
             ai_data_owner="",
@@ -101,6 +103,12 @@ def test_hosted_ai_requires_approved_retention_and_a_monitored_owner() -> None:
 
     assert any("AI_PROVIDER_DATA_RETENTION_DAYS" in item for item in report.blockers)
     assert any("AI_DATA_OWNER" in item for item in report.blockers)
+
+
+def test_nvidia_hosted_ai_requires_its_api_key() -> None:
+    report = deployment_report(configured(nvidia_api_key=None))
+
+    assert any("NVIDIA_API_KEY" in item for item in report.blockers)
 
 
 def test_production_preflight_rejects_multiple_workers() -> None:
@@ -125,7 +133,7 @@ def test_report_rejects_unsafe_production_defaults_without_echoing_secrets() -> 
             sentry_dsn="",
             log_format="text",
             app_version="dev",
-            anthropic_api_key=None,
+            nvidia_api_key=None,
             google_client_id="id",
             google_client_secret=secret,
             calendar_encryption_key="invalid",

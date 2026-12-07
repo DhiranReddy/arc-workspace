@@ -1,4 +1,4 @@
-"""Where a model call goes: Anthropic, or a model running on this machine.
+"""Where a model call goes: NVIDIA, Anthropic, or a model running on this machine.
 
 One door for all four callers -- the planner, the narrator, the work memory and
 the reviews -- so a team can try the product with a local model and see real
@@ -222,6 +222,7 @@ def cached(maxsize: int):
                 generation = _cache_generation
             scope = (
                 settings.model_provider,
+                settings.nvidia_model,
                 settings.anthropic_model,
                 settings.local_model,
                 settings.model_max_input_chars,
@@ -252,14 +253,20 @@ def name() -> str:
     """What to attribute an answer to, for `generated_by`."""
     if settings.model_provider == "local":
         return f"{settings.local_model.split('/')[-1]} (local)"
+    if settings.model_provider == "nvidia":
+        return settings.nvidia_model
     return settings.anthropic_model
 
 
 def configured() -> bool:
     """Whether this server has a model at all, whatever a project chose."""
-    return settings.ai_enabled and (
-        settings.model_provider == "local" or bool(settings.anthropic_api_key)
-    )
+    if not settings.ai_enabled:
+        return False
+    if settings.model_provider == "local":
+        return True
+    if settings.model_provider == "nvidia":
+        return bool(settings.nvidia_api_key)
+    return bool(settings.anthropic_api_key)
 
 
 def available() -> bool:
@@ -286,8 +293,8 @@ def _output_budget(requested: int) -> int:
 def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | None:
     """One model call, or None when there is no model or it could not answer.
 
-    `options` are Anthropic's (thinking, output_config); the local provider
-    ignores them, since it has nothing to map them onto.
+    `options` are provider-specific; NVIDIA and the local provider ignore
+    Anthropic-only options they cannot map.
     """
     if not _allowed.get():
         return None
@@ -311,6 +318,8 @@ def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | No
             reserved = _reserve_scope_usage(scope, len(system) + len(prompt), max_tokens)
         if settings.model_provider == "local":
             answer = _ask_local(system, prompt, max_tokens)
+        elif settings.model_provider == "nvidia":
+            answer = _ask_nvidia(system, prompt, max_tokens)
         else:
             answer = _ask_anthropic(system, prompt, max_tokens, **options)
         return answer
@@ -321,6 +330,48 @@ def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | No
             _settle_scope_usage(scope, bool(answer), elapsed)
         if provider_configured:
             _release_scope_slot(scope)
+
+
+def _ask_nvidia(system: str, prompt: str, max_tokens: int) -> str | None:
+    if not settings.nvidia_api_key:
+        return None
+    try:
+        from openai import OpenAI
+    except ImportError:
+        logger.info("openai is not installed; answering from rules")
+        return None
+    try:
+        client = OpenAI(
+            api_key=settings.nvidia_api_key,
+            base_url="https://integrate.api.nvidia.com/v1",
+            timeout=settings.model_timeout_seconds,
+            max_retries=settings.model_max_retries,
+        )
+        try:
+            response = client.chat.completions.create(
+                model=settings.nvidia_model,
+                max_tokens=max_tokens,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+        finally:
+            client.close()
+        choices = getattr(response, "choices", [])
+        if not choices:
+            return None
+        choice = choices[0]
+        if getattr(choice, "finish_reason", None) == "length":
+            logger.warning("The NVIDIA model response reached its output limit")
+            return None
+        text = getattr(getattr(choice, "message", None), "content", None)
+        return text.strip() if isinstance(text, str) and text.strip() else None
+    except Exception as error:
+        logger.warning(
+            "The NVIDIA model call failed (%s); answering from rules", type(error).__name__
+        )
+        return None
 
 
 def _ask_anthropic(system: str, prompt: str, max_tokens: int, **options) -> str | None:
@@ -476,7 +527,12 @@ def stream(
         _record(project_id, False, time.monotonic() - started)
         return
     control = _StreamControl(started + settings.model_timeout_seconds, cancelled)
-    produce = _stream_local if settings.model_provider == "local" else _stream_anthropic
+    if settings.model_provider == "local":
+        produce = _stream_local
+    elif settings.model_provider == "nvidia":
+        produce = _stream_nvidia
+    else:
+        produce = _stream_anthropic
     pieces: queue.Queue = queue.Queue(maxsize=_STREAM_QUEUE_SIZE)
     completed = False
 
@@ -562,6 +618,57 @@ def stream(
         control.cancel()
         if outcome is not None:
             outcome["complete"] = completed
+
+
+def _stream_nvidia(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
+    if not settings.nvidia_api_key:
+        return
+    try:
+        from openai import OpenAI
+    except ImportError:
+        return
+    client = OpenAI(
+        api_key=settings.nvidia_api_key,
+        base_url="https://integrate.api.nvidia.com/v1",
+        timeout=settings.model_timeout_seconds,
+        max_retries=settings.model_max_retries,
+    )
+    control = _active_stream.get()
+    answer = None
+    try:
+        if control:
+            control.register(client.close)
+            if control.stopped():
+                return
+        answer = client.chat.completions.create(
+            model=settings.nvidia_model,
+            max_tokens=max_tokens,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            stream=True,
+        )
+        if control:
+            control.register(answer.close)
+            if control.stopped():
+                return
+        for chunk in answer:
+            if control and control.stopped():
+                return
+            choices = getattr(chunk, "choices", [])
+            if not choices:
+                continue
+            choice = choices[0]
+            if getattr(choice, "finish_reason", None) == "length":
+                raise RuntimeError("NVIDIA model stream reached its output limit")
+            content = getattr(getattr(choice, "delta", None), "content", None)
+            if isinstance(content, str) and content:
+                yield content
+    finally:
+        if answer is not None:
+            answer.close()
+        client.close()
 
 
 def _stream_anthropic(system: str, prompt: str, max_tokens: int) -> Iterator[str]:

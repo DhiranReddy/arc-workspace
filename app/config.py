@@ -62,9 +62,11 @@ class Settings(BaseSettings):
     # makes every project Rules mode even if its saved preference was AI mode,
     # so a web pilot cannot accidentally send data to a provider.
     ai_enabled: bool = True
-    # Which model answers when AI is enabled: "anthropic" (needs a key) or
-    # "local" (a Hugging Face model through MLX). Rules mode needs neither.
-    model_provider: Literal["anthropic", "local"] = "anthropic"
+    # NVIDIA's hosted OpenAI-compatible endpoint is the default. Anthropic and
+    # local MLX remain selectable alternatives; Rules mode needs no provider.
+    model_provider: Literal["nvidia", "anthropic", "local"] = "nvidia"
+    nvidia_api_key: str | None = None
+    nvidia_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5"
     # Keep model calls predictable in latency and spend. The provider SDK may
