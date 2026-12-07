@@ -284,8 +284,8 @@ Clients omitting the operation ID still get atomic saves, but cannot safely
 recover a lost response by replay. For reviewed plans, assignment notifications
 and email intent commit with the stories into a durable outbox. Stable IDs,
 leases, bounded retries and scheduler recovery prevent a stopped worker from
-silently losing the message. SMTP remains at-least-once if a worker stops after
-the provider accepts mail but before Arc records success.
+silently losing the message. Email delivery remains at-least-once if a worker
+stops after the provider accepts mail but before Arc records success.
 
 Balancing is by proportion of capacity, not spare hours, so part-timers and
 people just back from leave are not starved. Work already assigned counts
@@ -396,9 +396,9 @@ time), and guessed pronouns. Journal text is treated as data, not instructions.
 
 Tested against a local Qwen2.5-3B: its output parses, and a journal line telling
 it to rate the person 10/10 had no effect. That small model did **not** follow
-the time-split or pronoun rules. Whether `claude-opus-5` does is unverified until
-it runs with a real key, which is why the page asks readers to check remarks
-against the record beneath them.
+the time-split or pronoun rules. NVIDIA Nemotron's behavior on this product's
+prompts remains unverified until it runs with a real key, which is why the page
+asks readers to check remarks against the record beneath them.
 
 ### Goals, saved reviews and the one-to-one
 
@@ -431,7 +431,7 @@ against the record beneath them.
 
 - **The bell.** Every comment on your story, mention, reply and piece of work
   put on your name is kept in the app, across every project, whether or not it
-  was emailed -- without SMTP it is the only way anyone is told. Opening one
+  was emailed -- without an email provider it is the only way anyone is told. Opening one
   takes you to the story, in its project. The page checks once a minute, and
   can show what is new as a notification from the system: in the desktop app
   through the app, in a browser through the browser, once you turn it on for
@@ -564,12 +564,12 @@ overcommitted or under-scoped board, pace against that line, anyone over 100%
 utilisation or with nothing logged, anyone owning more work than their hours
 after leave, unassigned work, and holidays eating a quarter of capacity. None of it needs a network.
 
-`app/narrator.py` hands those facts to `claude-opus-5` to write two paragraphs.
+`app/narrator.py` hands those facts to NVIDIA Nemotron to write two paragraphs.
 It runs at low effort -- the analysis is already done, so this is a writing
 task -- and is cached on the facts themselves, so a dashboard re-render, a team
 all opening the same board, or a refresh that changed nothing costs nothing.
 
-Without `ANTHROPIC_API_KEY`, or if the call fails or is refused, a narrative
+Without a configured hosted-model key, or if the call fails or is refused, a narrative
 assembled from the same signals stands in. The `generated_by` field says which
 one you got, and the UI shows it. **The signals are always real**; only the
 prose depends on the model.
@@ -1072,8 +1072,14 @@ a missing one silently turns a query back into a collection scan.
 `MODEL_PROVIDER` chooses who answers, and every model call in the product goes
 through `app/model.py` so there is one place to change it:
 
-- `anthropic` (the default) with `ANTHROPIC_API_KEY` set. `ANTHROPIC_MODEL`
-  defaults to `claude-opus-5`.
+- `nvidia` (the default) uses NVIDIA's OpenAI-compatible API Catalog endpoint,
+  `NVIDIA_API_KEY`, and `NVIDIA_MODEL` (defaults to
+  `nvidia/nemotron-3.5-lightning-30b-a3b`). NVIDIA offers trial access, subject
+  to account quotas and its current API Trial Terms. Those terms permit content
+  use to improve services; do not send sensitive work/customer data unless the
+  applicable terms and account controls have been reviewed and approved.
+- `anthropic` remains an optional hosted alternative with
+  `ANTHROPIC_API_KEY`; `ANTHROPIC_MODEL` defaults to `claude-opus-5`.
 - `local`, which runs a Hugging Face model on this machine through MLX — free,
   offline, no key, Apple silicon only. `pip install '.[local-model]'`, then set
   `MODEL_PROVIDER=local`. `LOCAL_MODEL` defaults to Qwen2.5 7B, 4-bit: about
@@ -1081,13 +1087,14 @@ through `app/model.py` so there is one place to change it:
   follows the instructions the 3B it replaced ignored -- answering in JSON,
   using names rather than guessed pronouns. The first answer waits a few
   seconds for the weights to load, and answers are slower and less reliable
-  than Opus, which is what the guardrails are there for. On 8 GB, set
+  than hosted Nemotron, which is what the guardrails are there for. On 8 GB, set
   `LOCAL_MODEL=mlx-community/Qwen2.5-3B-Instruct-4bit`.
 - Neither. The planner balances on capacity alone, the narrative is assembled
   from the same signals, reviews are the counted record, and the work memory
   answers with the memories it matched.
 
-`generated_by` says which model actually answered — `claude-opus-5`,
+`generated_by` says which model actually answered —
+`nvidia/nemotron-3.5-lightning-30b-a3b`, the configured Anthropic model,
 `Qwen2.5-7B-Instruct-4bit (local)` or `rules` — and the UI shows it.
 
 `MODEL_TIMEOUT_SECONDS` sets the SDK request timeout and the streaming consumer's
@@ -1121,19 +1128,18 @@ the worker exits, keeping repeated timeouts from creating unlimited threads.
 Live-provider cancellation and load behavior still need release-environment
 verification.
 
-`ANTHROPIC_API_KEY` also writes the reviews and answers work-memory questions.
+`NVIDIA_API_KEY` also writes the reviews and answers work-memory questions.
 Without it the counted facts and the matching memories are all still there; the
 prose around them is not.
 
-Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
-and `EMAIL_FROM` to send real email — invitations, password resets, assignments
-and journal reminders. Use `SMTP_SECURITY=starttls` for port 587 or `ssl` for
-implicit TLS on port 465. Without `SMTP_HOST`, messages are not delivered and only a generic
-configuration notice is logged. Mail bodies, addresses and credential links
-are not written to logs. Confirmation banners stay hidden until SMTP is
-configured. Add SMTP later and unconfirmed accounts are asked at their next
-visit. Password recovery requires working mail delivery. `PUBLIC_URL` puts
-whole links in emails.
+Set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` to send through
+Resend; verify the sender domain in Resend first. Alternatively, set
+`EMAIL_PROVIDER=smtp` with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`,
+`SMTP_USERNAME`, and `SMTP_PASSWORD`. Without a configured provider, messages
+are not delivered and only a generic configuration notice is logged. Mail
+bodies, addresses, API keys, and credential links are not written to logs.
+Confirmation banners stay hidden until a provider is configured. Password
+recovery requires working mail delivery. `PUBLIC_URL` puts whole links in emails.
 
 `SCHEDULER_ENABLED` (default on) runs the standup and reminder job inside the
 app, once a minute. Messages are claimed before they are sent, so several
@@ -1330,7 +1336,7 @@ docker compose up -d --build
 
 Settings come from `.env`, as they do locally. The database address is set by
 the compose file, so a `MONGODB_URL` meant for local work does not leak in, and
-the model is Anthropic's (with `ANTHROPIC_API_KEY`) or the rules: a local model
+the model is NVIDIA's (with `NVIDIA_API_KEY`) or the rules: a local model
 runs through MLX on Apple silicon, which a Linux container does not have.
 `PORT` changes the published port.
 MongoDB runs as a single-node replica set for transaction support. This makes
@@ -1366,7 +1372,7 @@ share one rate limit, and trusting everybody would let anyone reaching port
 
 A small server is enough -- one core and 1 GB of memory runs a team -- on any
 provider that gives you a machine with Docker. Set `PUBLIC_URL`, so links in
-emails are whole, and SMTP, so they are sent.
+emails are whole, and configure Resend or SMTP, so they are sent.
 
 The image runs as a non-root user and without `--reload`. `AUTH_SECRET` has no
 default and the app refuses to start without one, so a misconfigured container
@@ -1417,9 +1423,9 @@ run needs `npx playwright install chromium webkit`. The responsive matrix also
 uses WebKit (the Mac app's browser engine), covering light/dark layouts across
 360–1920px, long names, expanded company forms, drawers and account dialogs.
 
-The Anthropic call is covered without contacting it: `tests/test_model_calls.py`
-pins the request shape and every way the reply can fail, while the planner and
-narrator tests stub it out to exercise the logic around it.
+Hosted model calls are covered without contacting a provider:
+`tests/test_model_calls.py` pins request shapes and failure handling, while the
+planner and narrator tests stub calls to exercise the surrounding logic.
 
 The Python suite is order-independent; `conftest.py` resets the store between
 tests. The frontend suite imports the same module graph the browser imports, so

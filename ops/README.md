@@ -86,13 +86,15 @@ authentication and AI rate limits, so trusting every sender makes them spoofable
 Use `SCHEDULER_ENABLED=true` in the single app instance. A future multi-instance
 deployment requires the shared-state work in `TOPOLOGY.md` first. Claims prevent
 repeated scheduled messages. Approved-plan assignment
-mail is committed to a durable, leased outbox with bounded retries. SMTP is
-still at-least-once: a process failure after SMTP accepts a message but before
-the sent marker commits can produce a duplicate, so mail must be written to be
-safe when repeated. Set `SMTP_SECURITY=starttls` for submission on port 587 or
-`ssl` for implicit TLS on port 465; both modes verify the server certificate.
+mail is committed to a durable, leased outbox with bounded retries. Email
+delivery is still at-least-once: a process failure after a provider accepts a
+message but before the sent marker commits can produce a duplicate, so mail must
+be safe when repeated. For Resend, set `EMAIL_PROVIDER=resend`,
+`RESEND_API_KEY`, and a sender address on a verified domain. For SMTP, set
+`EMAIL_PROVIDER=smtp` and use `SMTP_SECURITY=starttls` on port 587 or `ssl` on
+port 465; both modes verify the server certificate.
 
-If SMTP is not configured, assignment emails remain pending without consuming
+If the selected provider is not configured, assignment emails remain pending without consuming
 attempts. List exhausted assignment deliveries without exposing message text,
 then deliberately replay an item only after checking its state:
 
@@ -103,7 +105,7 @@ python -m ops.outbox retry DELIVERY_UUID --confirm-at-least-once
 
 The retry command resets that item's attempt budget and makes it due for the
 next scheduler tick. It requires an explicit at-least-once acknowledgement
-because a previous SMTP acceptance may have been followed by a lost response.
+because a previous provider acceptance may have been followed by a lost response.
 Use the runtime database credentials and never paste delivery IDs or database
 output into public logs or support channels.
 
@@ -114,7 +116,7 @@ customer data.
 
 - Landing page loads at `/`; **Sign in** reaches `/login`; returning sessions
   reach `/app`.
-- Create and verify an account through real SMTP; request and consume one
+- Create and verify an account through the configured email provider; request and consume one
   password-reset link.
 - Create a project, invite a second synthetic account, and verify scoped roles.
 - Create a sprint and stories, record member skills and leave, request an AI
@@ -149,7 +151,7 @@ Use `/health/live` only to decide whether the process should restart. Use
 - disk use above 75% and backup age beyond 26 hours;
 - Sentry errors grouped by `request_id` and `APP_VERSION`;
 - scheduler exceptions and absence of expected standup/reminder activity;
-- SMTP rejection or provider authentication failures;
+- Email provider rejection or authentication failures;
 - AI timeouts/fallback spikes, without recording prompts or answers;
 - TLS, domain and desktop-signing certificate expiry.
 

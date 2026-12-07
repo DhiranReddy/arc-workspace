@@ -14,7 +14,7 @@ modify an existing database.
 | Scheduler         | `SCHEDULER_ENABLED=true` in that single app process; no second scheduler service                           |
 | Realtime          | Process-local invalidations; clients reconnect and reread authorized state                                 |
 | Limits            | Process-local counters; shared by all requests in the one worker, reset on restart                         |
-| External services | Configure and test the SMTP, AI, scanner and OAuth/calendar services required by the enabled release scope |
+| External services | Configure and test the email provider, AI, scanner and OAuth/calendar services required by the enabled release scope |
 | Desktop           | Connects to the same HTTPS origin; a desktop binary does not run a separate backend                        |
 
 One worker can process multiple requests, but this architecture has no application
