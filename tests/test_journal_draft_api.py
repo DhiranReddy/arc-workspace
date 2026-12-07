@@ -72,7 +72,9 @@ def test_journal_batch_exact_retry_returns_original_entries():
     assert first.status_code == repeated.status_code == 201
     assert first.json() == repeated.json()
     assert changed.status_code == 409
-    assert len(client.get(path, headers=headers).json()) == 1
+    # The list defaults to the last 30 days; ask from the entry's day so the
+    # fixed date keeps passing as the calendar moves on.
+    assert len(client.get(f"{path}?since=2026-10-25", headers=headers).json()) == 1
 
 
 def test_journal_draft_write_rechecks_membership_inside_its_transaction(monkeypatch):
