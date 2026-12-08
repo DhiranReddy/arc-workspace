@@ -280,3 +280,24 @@ def test_holiday_listing_supports_bounded_pages_and_total_count() -> None:
     assert page.status_code == 200
     assert page.headers['x-total-count'] == '5'
     assert [holiday['reason'] for holiday in page.json()] == ['Holiday 2', 'Holiday 3']
+
+
+def test_project_timezones_validate_without_a_system_timezone_database(tmp_path):
+    """Slim container images ship no IANA database, or omit legacy aliases that
+    browsers still report. The bundled tzdata package must cover both, or every
+    stored project in such a zone fails to load."""
+    import subprocess
+    import sys
+
+    check = (
+        "from app.models import ProjectCreate\n"
+        "for zone in ('Asia/Calcutta', 'Asia/Kolkata', 'America/New_York'):\n"
+        "    ProjectCreate(name='Atlas', key='ATL', timezone=zone)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", check],
+        env={"PYTHONTZPATH": str(tmp_path), "AUTH_SECRET": "x" * 48, "PATH": ""},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr[-500:]

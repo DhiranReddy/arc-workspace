@@ -18,6 +18,9 @@ dependencies = [
     "psycopg[binary]>=3.2.0,<4.0.0",
     "cryptography>=44.0.0",
     "Pillow>=13.0.0,<14.0.0",
+    # Project timezones are validated with zoneinfo. Slim container images ship
+    # no IANA database (or omit legacy names such as Asia/Calcutta), so bundle it.
+    "tzdata>=2025.2",
 ]
 
 [project.optional-dependencies]
