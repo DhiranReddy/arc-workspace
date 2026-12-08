@@ -171,9 +171,10 @@ def deployment_report(config: Settings) -> DeploymentReport:
     trusted = [host.strip() for host in config.trusted_hosts.split(",") if host.strip()]
     if any(not _exact_host(host) for host in trusted):
         blockers.append("TRUSTED_HOSTS must contain comma-separated exact hostnames")
-    if not _exact_proxy_ips(config.forwarded_allow_ips):
+    if not config.client_ip_header and not _exact_proxy_ips(config.forwarded_allow_ips):
         blockers.append(
-            "FORWARDED_ALLOW_IPS must contain the exact IP address of each trusted proxy"
+            "FORWARDED_ALLOW_IPS must contain the exact IP address of each trusted proxy, "
+            "or set CLIENT_IP_HEADER where the platform edge overwrites it"
         )
     if not _strong_auth_secret(config.auth_secret):
         blockers.append("AUTH_SECRET must be a randomly generated value of at least 48 characters")

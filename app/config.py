@@ -1,3 +1,4 @@
+import os
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
@@ -114,6 +115,10 @@ class Settings(BaseSettings):
     # Exact reverse-proxy IPs allowed to set X-Forwarded-For. Uvicorn reads the
     # same FORWARDED_ALLOW_IPS variable before the request reaches the app.
     forwarded_allow_ips: str = ""
+    # Behind a platform whose edge overwrites a client-address header on every
+    # request (Render via Cloudflare), read the caller from that header instead
+    # of trusting proxy IPs that the platform does not publish.
+    client_ip_header: Literal["", "cf-connecting-ip"] = ""
     # The in-process job that posts standups and sends journal reminders. Off
     # for tests, and for every worker but one if you would rather not rely on
     # the sent-once record to keep them from doubling up.
@@ -152,7 +157,8 @@ class Settings(BaseSettings):
     log_format: Literal["text", "json"] = "text"
     # Deployment build identity (git SHA/tag), reported by /health and telemetry.
     # Backend/API semantic version lives in app.version; desktop versions independently.
-    app_version: str = "dev"
+    # Render provides the deployed commit; APP_VERSION still wins when set.
+    app_version: str = os.environ.get("RENDER_GIT_COMMIT", "dev")
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

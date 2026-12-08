@@ -138,3 +138,20 @@ def test_single_worker_restart_starts_a_fresh_local_window() -> None:
         ratelimit.authentication_attempt(request, "login", "restart@example.test", **options)
     ratelimit.reset()  # Mirrors the process-local window loss on a restart.
     ratelimit.authentication_attempt(request, "login", "restart@example.test", **options)
+
+
+def test_client_ip_header_names_the_caller_only_when_configured(monkeypatch):
+    def caller(header: bytes) -> Request:
+        return Request(
+            {
+                "type": "http",
+                "headers": [(b"cf-connecting-ip", header)],
+                "client": ("10.1.2.3", 443),
+            }
+        )
+
+    assert ratelimit.client_key(caller(b"203.0.113.9"), "login") == "ip:10.1.2.3|login"
+    monkeypatch.setattr(ratelimit.settings, "client_ip_header", "cf-connecting-ip")
+    assert ratelimit.client_key(caller(b" 203.0.113.9 "), "login") == "ip:203.0.113.9|login"
+    # A malformed header cannot inject separators into the key.
+    assert ratelimit.client_key(caller(b"1.1.1.1|x"), "login") == "ip:10.1.2.3|login"

@@ -249,6 +249,13 @@ def test_forwarded_headers_are_trusted_only_from_exact_proxy_ips() -> None:
     assert not any("FORWARDED_ALLOW_IPS" in item for item in report.blockers)
 
 
+def test_an_edge_client_ip_header_replaces_unpublished_proxy_ips() -> None:
+    report = deployment_report(
+        configured(forwarded_allow_ips="", client_ip_header="cf-connecting-ip")
+    )
+    assert not any("FORWARDED_ALLOW_IPS" in item for item in report.blockers)
+
+
 def test_calendar_providers_require_a_valid_encryption_key() -> None:
     report = deployment_report(
         configured(

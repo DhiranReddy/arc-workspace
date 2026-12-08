@@ -7,9 +7,12 @@ window into Redis when you run more than one.
 
 import time
 from collections import OrderedDict, deque
+from ipaddress import ip_address
 from threading import Lock
 
 from fastapi import HTTPException, Request
+
+from .config import settings
 
 _MAX_KEYS = 10_000
 _MAX_OVERFLOW_GROUPS = 64
@@ -122,6 +125,11 @@ def client_key(request: Request, *parts: str) -> str:
     whole office out by hammering from a shared IP.
     """
     host = request.client.host if request.client else "unknown"
+    if settings.client_ip_header:
+        try:
+            host = str(ip_address(request.headers.get(settings.client_ip_header, "").strip()))
+        except ValueError:
+            pass  # Header absent or malformed: keep the connection's address.
     family = parts[0] if parts else "general"
     return "|".join((f"ip:{host}", family, *parts[1:]))
 
