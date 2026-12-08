@@ -89,6 +89,8 @@ def start_error_reports() -> bool:
     sentry_sdk.init(
         dsn=settings.sentry_dsn,
         release=settings.app_version,
+        # Without this the SDK labels every event "production", local runs too.
+        environment=settings.environment,
         # People's names, emails and what they wrote stay out of error reports.
         send_default_pii=False,
         # Request bodies can contain story text, journals and credentials.

@@ -255,6 +255,7 @@ def test_errors_go_to_sentry_only_when_asked_and_without_personal_data() -> None
     options = fake.init.call_args.kwargs
     assert options["send_default_pii"] is False and options["release"] == "dev"
     assert options["max_request_body_size"] == "never"
+    assert options["environment"] == observability.settings.environment
 
 
 def test_sentry_events_drop_request_supplied_private_data() -> None:
