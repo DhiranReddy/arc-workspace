@@ -156,6 +156,9 @@ jobs:
               { echo "$name<<SECRET"; echo "${!name}"; echo "SECRET"; } >> "$GITHUB_ENV"
             fi
           done
+          # No certificate: sign ad hoc, which Apple silicon needs to launch the
+          # app at all. Tagged releases have already required a real identity.
+          if [ -z "$APPLE_SIGNING_IDENTITY" ]; then echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"; fi
 
       - name: Windows signing, where it is set up
         id: wincert

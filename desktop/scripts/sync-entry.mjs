@@ -21,7 +21,8 @@ for (const [from, to] of [
   ['fonts/PlusJakartaSans-OFL.txt', 'fonts/PlusJakartaSans-OFL.txt'],
 ])
   sync(to, readFileSync(new URL(from, source)));
-const css = readFileSync(new URL('portal.css', source), 'utf8');
+// Windows checkouts may convert line endings to CRLF.
+const css = readFileSync(new URL('portal.css', source), 'utf8').replace(/\r\n/g, '\n');
 const end = css.indexOf('\n*,\n*::before,');
 if (end < 0) throw new Error('Could not locate the shared design tokens in portal.css');
 sync('design-tokens.css', css.slice(0, end));
