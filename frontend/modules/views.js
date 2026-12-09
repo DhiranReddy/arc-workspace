@@ -17,6 +17,7 @@ import {
   state,
 } from './state.js';
 import {
+  dayLabel,
   html,
   initials,
   localDay,
@@ -365,7 +366,9 @@ const bell = () => {
       ? '<p class="inbox-empty" role="status">Loading notifications…</p>'
       : state.inboxError
         ? ''
-        : '<p class="inbox-empty">Nothing yet. Mentions, replies and work put on your name land here.</p>';
+        : state.workspaceData?.actions?.unread
+          ? `<p class="inbox-empty">No story notifications. ${state.workspaceData.actions.unread} new ${state.workspaceData.actions.unread === 1 ? 'item is' : 'items are'} waiting in your action inbox.</p>`
+          : '<p class="inbox-empty">Nothing yet. Mentions, replies and work put on your name land here.</p>';
   const panel = state.inboxOpen
     ? `<section class="inbox-panel" id="inbox-panel" aria-label="Notifications">
       <div class="inbox-head"><strong>Story notifications</strong>${storyUnread ? '<button type="button" class="link-quiet" id="inbox-read-all">Mark stories read</button>' : ''}</div>
@@ -457,7 +460,11 @@ const NAV = [
   ['General', [['settings', 'Settings', 'settings']]],
 ];
 
-const organizationMode = () => state.view === 'organization' && adminOrganizations().length;
+// Time & expenses and the Company hub opened from the organization sidebar
+// keep it, rather than swapping in the workspace's and losing your place.
+const ORGANIZATION_PAGES = ['organization', 'operations', 'company'];
+const organizationMode = () =>
+  ORGANIZATION_PAGES.includes(state.view) && state.organizationNav && adminOrganizations().length;
 const navigation = () =>
   organizationMode()
     ? [
@@ -481,8 +488,9 @@ const navigation = () =>
       ]
     : NAV;
 
+// Sections of the admin overview, reached like any other page.
 const orgShortcut = (target, name, symbol) =>
-  `<a class="side-link" href="#${target}">${icon(symbol, 20)}<span class="side-label">${name}</span></a>`;
+  `<button class="side-link" data-view="organization" data-then-scroll="#${target}">${icon(symbol, 20)}<span class="side-label">${name}</span></button>`;
 
 const navLink = ([key, label, view, tab]) => {
   if (view === 'organization' && !adminOrganizations().length) return '';
@@ -503,7 +511,7 @@ const mobileNavLink = ([key, label, view, tab]) => {
 
 const mobileNavigation = (sprint) => {
   if (organizationMode())
-    return `<nav class="mobile-tabbar" aria-label="Organization navigation">${mobileNavLink(['organization', 'Admin', 'organization'])}<a class="mobile-nav-link" href="#org-directory">${icon('team', 20)}<span>People</span></a><a class="mobile-nav-link" href="#org-events">${icon('calendar', 20)}<span>Events</span></a>${mobileNavLink(['overview', 'Work', 'overview'])}${mobileNavLink(['settings', 'Account', 'settings'])}</nav>`;
+    return `<nav class="mobile-tabbar" aria-label="Organization navigation">${mobileNavLink(['organization', 'Admin', 'organization'])}${mobileNavLink(['calendar', 'Time', 'operations'])}${mobileNavLink(['organization', 'Company', 'company'])}${mobileNavLink(['overview', 'Work', 'overview'])}${mobileNavLink(['person', 'Account', 'settings'])}</nav>`;
   const primary = [
     ['overview', 'Home', 'overview'],
     ['work', 'Sprint', 'work'],
@@ -584,7 +592,7 @@ export const appTemplate = () => {
     )
     .join(
       '',
-    )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" title="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd><span class="sr-only">Open the command palette</span></button><span class="topbar-gap"></span><button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" title="Account menu for ${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small>${html(me()?.title || roleName())}</small></span>${face(me() || state.user)}<span class="sr-only">Account menu</span>${icon('chevron', 18)}</button></header><main class="content" id="workspace-content" tabindex="-1" aria-busy="${initialWorkspaceLoad}"><p class="sr-only" id="workspace-sync-status" role="status" aria-live="polite" aria-atomic="true">${initialWorkspaceLoad ? 'Loading workspace data…' : ''}</p>${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
+    )}</nav><div class="side-bottom">${appCard()}${liveCard()}</div></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" title="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd><span class="sr-only">Open the command palette</span></button><span class="topbar-gap"></span>${topbarTimer()}<button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" title="Account menu for ${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small title="${html(me()?.title ? `${me().title} · ${roleName()}` : roleName())}">${html(roleName())}</small></span>${face(me() || state.user)}<span class="sr-only">Account menu</span>${icon('chevron', 18)}</button></header><main class="content" id="workspace-content" tabindex="-1" aria-busy="${initialWorkspaceLoad}"><p class="sr-only" id="workspace-sync-status" role="status" aria-live="polite" aria-atomic="true">${initialWorkspaceLoad ? 'Loading workspace data…' : ''}</p>${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
 };
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
@@ -710,7 +718,10 @@ const statCards = (sprint) => {
   const chanceWhy = chance
     ? `The team's ${chance.days_sampled} working days so far, replayed 2,000 times over the ${chance.days_left} left.${chance.likely_by ? ` Half the replays finish by ${shortDay(chance.likely_by)}` : ''}${chance.safe_by ? `, 85 in 100 by ${shortDay(chance.safe_by)}.` : '.'}`
     : '';
-  const remaining = Math.max(0, (sprint.commitment || 0) - done);
+  // What is on the board and not done: the commitment is a target, not work.
+  const remaining = state.issues
+    .filter((issue) => issue.status !== 'done')
+    .reduce((sum, issue) => sum + Number(issue.points || 0), 0);
   return `<div class="stat-cards">${[
     statCard({
       title: 'Sprint commitment',
@@ -897,6 +908,15 @@ export const timerSeconds = (timer = state.timer) =>
     ? timer.elapsed_seconds + (timer.running ? Math.floor((Date.now() - timer.readAt) / 1000) : 0)
     : 0;
 
+/** A running timer, wherever you are: what it times, its clock, and Stop. */
+const topbarTimer = () => {
+  const timer = state.timer;
+  if (typeof timer?.elapsed_seconds !== 'number') return '';
+  const key = timer.label?.match(/^[A-Z][A-Z0-9]*-\d+/)?.[0] || 'Timer';
+  const busy = state.timerBusy || state.timerRequest;
+  return `<div class="topbar-timer${timer.running ? ' running' : ''}" role="group" aria-label="Running timer"><button type="button" class="topbar-timer-open" data-view="overview" data-then-scroll=".timer-card" title="${html(timer.label || '')}"><i class="live-dot${timer.running ? ' on' : ''}"></i><b>${html(key)}</b><span class="topbar-timer-clock">${clock(timerSeconds(timer))}</span></button><button type="button" class="icon-button" id="topbar-timer-stop" aria-label="Stop the timer and log the time" title="Stop and log the time" ${busy ? 'disabled' : ''}>${icon('stop', 18)}</button></div>`;
+};
+
 /** Time on a story: started here or from its panel, stopped into the sprint's log. */
 const timerCard = () => {
   const timer = state.timer;
@@ -951,6 +971,10 @@ const sprintCommander = () => {
     return ['Inspect analytics', 'data-view="analytics"'];
   };
   const priorities = signals.filter((signal) => signal.level !== 'good').slice(0, 4);
+  // Called AI only when a model wrote it; the rules are labelled as the data.
+  const byModel = Boolean(
+    state.narrative?.generated_by && state.narrative.generated_by !== 'rules',
+  );
   const cards = priorities.length
     ? priorities
         .map((signal, index) => {
@@ -959,7 +983,7 @@ const sprintCommander = () => {
         })
         .join('')
     : `<div class="commander-clear">${icon('verified', 25)}<div><b>No intervention recommended.</b><p>The sprint has no current risk or watch signals. Arc will keep checking the verified facts.</p></div></div>`;
-  return `<section class="sprint-commander"><div class="commander-head"><div><p class="eyebrow">${spark(13)}AI SPRINT COMMANDER</p><h2>Today’s decisions, in order.</h2><p>${html(state.narrative?.narrative || 'Arc turns delivery signals into a focused review queue. Every action stays under human control.')}</p></div><span class="tag mint">${state.narrative?.generated_by && state.narrative.generated_by !== 'rules' ? html(state.narrative.generated_by) : 'Verified rules'}</span></div><div class="commander-actions">${cards}</div><footer><span>${priorities.length} ${priorities.length === 1 ? 'decision' : 'decisions'} surfaced</span><button type="button" class="link" data-view="analytics">See every signal and source →</button></footer></section>`;
+  return `<section class="sprint-commander"><div class="commander-head"><div><p class="eyebrow">${byModel ? `${spark(13)}AI SPRINT COMMANDER` : 'SPRINT COMMANDER'}</p><h2>Today’s decisions, in order.</h2><p>${html(state.narrative?.narrative || 'Arc turns delivery signals into a focused review queue. Every action stays under human control.')}</p></div><span class="tag${byModel ? ' mint' : ''}">${byModel ? html(state.narrative.generated_by) : 'From your data'}</span></div><div class="commander-actions">${cards}</div><footer><span>${priorities.length} ${priorities.length === 1 ? 'decision' : 'decisions'} surfaced</span><button type="button" class="link" data-view="analytics">See every signal and source →</button></footer></section>`;
 };
 
 /** Explainable early warnings from saved work, dependencies and the delivery replay. */
@@ -1390,7 +1414,7 @@ export const sprints = () => {
   const ledger = state.sprintLedger;
   const ledgerSprint = state.sprints.find((sprint) => sprint.id === ledger?.sprintId);
   const ledgerPanel = ledger
-    ? `<section class="card sprint-ledger-detail"><div class="card-head"><div><h2>${html(ledgerSprint?.name || 'Sprint')} story ledger</h2><p>Read-only record of delivered stories and retained split history. Carried work appears in its destination sprint or the backlog.</p></div><button type="button" class="icon-button" id="close-sprint-ledger" aria-label="Close story ledger">${icon('close', 20)}</button></div>${
+    ? `<section class="card sprint-ledger-detail"><div class="card-head"><div><h2>${html(ledgerSprint?.name || 'Sprint')} story ledger</h2><p>Read-only record of what this sprint delivered and what it carried over unfinished.</p></div><button type="button" class="icon-button" id="close-sprint-ledger" aria-label="Close story ledger">${icon('close', 20)}</button></div>${
         ledger.loading
           ? '<div class="chart-empty">Loading the story ledger…</div>'
           : ledger.error
@@ -1399,7 +1423,7 @@ export const sprints = () => {
               ? `<ul class="review-record">${ledger.issues
                   .map((issue) => {
                     const owner = state.members.find((member) => member.id === issue.assignee);
-                    return `<li><button type="button" class="link" data-open-story="${issue.id}">${html(state.project?.key || 'ARC')}-${issue.number} · ${html(issue.title)}</button><small>${issue.points} pts · ${html(issue.status === 'done' ? 'Delivered' : 'Retained history')}${issue.completedOn ? ` ${html(shortDate(issue.completedOn))}` : ''}${owner ? ` · ${html(owner.name)}` : ''}</small></li>`;
+                    return `<li><button type="button" class="link" data-open-story="${issue.id}">${html(state.project?.key || 'ARC')}-${issue.number} · ${html(issue.title)}</button><small>${issue.points} pts · ${html(issue.sprintId !== ledger.sprintId ? 'Carried over unfinished' : issue.status === 'done' ? 'Delivered' : 'Retained history')}${issue.completedOn && issue.sprintId === ledger.sprintId ? ` ${html(shortDate(issue.completedOn))}` : ''}${owner ? ` · ${html(owner.name)}` : ''}</small></li>`;
                   })
                   .join('')}</ul>`
               : '<div class="chart-empty">No stories were recorded in this sprint.</div>'
@@ -1428,12 +1452,12 @@ export const sprints = () => {
       <div class="sprint-figures">
         <span>${icon('check_circle', 16)}Delivered: ${delivered}/${sprint.commitment} pts (${share}%)</span>
         <span>${icon('task_alt', 16)}${totals.done_stories} of ${totals.stories} stories</span>
-        ${open ? `<span>${icon('pending', 16)}${open} open ${open === 1 ? 'story' : 'stories'}</span>` : ''}
+        ${open ? `<span>${icon('pending', 16)}${open} ${isClosed ? 'carried over' : `open ${open === 1 ? 'story' : 'stories'}`}</span>` : ''}
       </div>
       <div class="sprint-card-actions">
         ${isClosed ? `<button class="button" data-sprint-ledger="${sprint.id}">${icon('inventory_2', 16)}View story ledger</button>` : ''}
         <button class="button" data-sprint-review="${sprint.id}">${icon('fact_check', 16)}Review story</button>
-        <button class="button${isClosed ? ' dark' : ' ai-outline'}" data-retro="${sprint.id}">${spark(13)}${isClosed ? 'Retrospective' : 'Draft retrospective'}</button>
+        ${retroReady(sprint) ? `<button class="button${isClosed ? ' dark' : ' ai-outline'}" data-retro="${sprint.id}">${spark(13)}${isClosed ? 'Retrospective' : 'Draft retrospective'}</button>` : ''}
         ${
           isClosed
             ? '<span class="sprint-note">Closed. Kept as history.</span>'
@@ -1455,7 +1479,7 @@ export const sprints = () => {
     'Sprint History',
     'Sprint history',
     'Every sprint this team has run: committed against delivered, and the retrospectives kept in memory.',
-    `${current.id && !current.closed_at ? `<button class="button ai-outline" type="button" data-retro="${html(current.id)}">${spark(16)}Draft retrospective</button>` : ''}<button class="button dark" id="new-sprint">${icon('add', 18)}New sprint</button>`,
+    `${current.id && !current.closed_at && retroReady(current) ? `<button class="button ai-outline" type="button" data-retro="${html(current.id)}">${spark(16)}Draft retrospective</button>` : ''}<button class="button dark" id="new-sprint">${icon('add', 18)}New sprint</button>`,
     { eyebrow: 'Closed cycles · Sprint performance &amp; knowledge' },
   )}
     <div class="stat-cards titled">${[
@@ -1750,7 +1774,7 @@ const workCalendar = () => {
     }),
     statCard({
       title: 'Net Capacity Impact',
-      value: `−${Math.round(lostHours)}`,
+      value: Math.round(lostHours) ? `−${Math.round(lostHours)}` : '0',
       unit: 'hrs',
       chip: `${netShare}% available`,
       note: sprint.start ? `in ${html(sprint.name)}` : 'No sprint running',
@@ -2117,8 +2141,9 @@ export const team = () => {
         .map(
           (invite) => `<div class="invite-row">
         <i class="avatar">${initials(invite.email)}</i>
-        <div class="invite-who"><strong>${html(invite.email)}</strong><small>Invitation expires ${html((invite.expires_at || '').slice(0, 10))}</small></div>
-        <button class="link-danger" data-cancel-invite="${invite.id}">Cancel</button>
+        <div class="invite-who"><strong>${html(invite.email)}</strong><small>Invitation expires ${html(dayLabel(invite.expires_at))}</small></div>
+        <button class="button small" type="button" data-copy-invite="${html(invite.acceptance_path || `/invitations/${invite.id}/accept`)}">${icon('content_copy', 16)}Copy link</button>
+        <button class="button small danger" type="button" data-cancel-invite="${invite.id}" data-email="${html(invite.email)}">Cancel</button>
       </div>`,
         )
         .join('')}</div>
@@ -2382,7 +2407,9 @@ export const settings = () => {
     'Settings &amp; Integrations',
     'Settings',
     'The project’s timezone and rituals, its connections to Slack, GitHub and Sentry, and your own sign-in.',
-    `<button class="button" type="button" id="export-my-data">${icon('download', 18)}Export my data</button>${lead ? `<button class="button dark" type="submit" form="project-settings">${icon('save', 18)}Save all changes</button>` : ''}`,
+    lead
+      ? `<button class="button dark" type="submit" form="project-settings">${icon('save', 18)}Save all changes</button>`
+      : '',
     { eyebrow: 'Configuration &amp; platform · Project admin' },
   )}
   ${cards}
@@ -2670,12 +2697,14 @@ export const work = () => {
   )}`;
 
   return `${head(
-    'Active Sprint Board',
+    sprint.closed_at ? 'Last Sprint Board' : 'Active Sprint Board',
     'Sprint work',
-    state.sprints.length
-      ? `${html(sprint.name)} • ${sprint.end ? `Ends in ${left} ${left === 1 ? 'day' : 'days'} (${html(shortDate(sprint.end))})` : 'No end date'} • ${committed} total points`
-      : 'Create a sprint, then add the work it commits to.',
-    `${filters}${sprint.closed_at ? `<button class="button dark" id="new-sprint">${icon('add', 18)}Create next sprint</button>` : `${state.sprints.length ? `<button class="button ai-outline" id="rebalance" type="button" title="Put owned, unfinished work back in the pot and share it out around current leave">${icon('autorenew', 18)}Auto-rebalance (AI)</button>` : ''}<button class="button dark" id="new-issue">${icon('add', 18)}Add story</button>`}`,
+    !state.sprints.length
+      ? 'Create a sprint, then add the work it commits to.'
+      : sprint.closed_at
+        ? `${html(sprint.name)} • Closed ${html(shortDate(sprint.closed_at.slice(0, 10)))} • No sprint is running. Create the next one to keep planning.`
+        : `${html(sprint.name)} • ${sprint.end ? `Ends in ${left} ${left === 1 ? 'day' : 'days'} (${html(shortDate(sprint.end))})` : 'No end date'} • ${committed} total points`,
+    `${filters}${sprint.closed_at ? `<button class="button dark" id="new-sprint">${icon('add', 18)}Create next sprint</button>` : `${state.sprints.length ? `<button class="button ai-outline" id="rebalance" type="button" title="Put owned, unfinished work back in the pot and share it out around current leave">${icon('autorenew', 18)}Auto-rebalance (AI)</button>` : ''}${state.sprints.length && (state.project?.access_policy !== 2 || isLead()) ? `<button class="button" type="button" data-close-sprint="${sprint.id}">${icon('archive', 18)}Close sprint</button>` : ''}<button class="button dark" id="new-issue">${icon('add', 18)}Add story</button>`}`,
     {
       tag: sprint.closed_at ? 'Closed · Read-only' : state.sprints.length ? html(sprint.name) : '',
     },
@@ -2720,8 +2749,8 @@ export const work = () => {
 /** The sprint's written read, as a banner under the board, until closed. */
 const boardBanner = () => {
   const narrative = state.narrative;
-  if (!narrative || state.bannerClosed) return '';
-  return `<section class="intel-banner"><i class="tile">${icon('psychology', 24)}</i><div><p class="intel-title"><b>Scrum Master brief</b><span class="tag">${html(narrative.headline)}</span></p><p>${html(narrative.narrative)}</p></div><button type="button" class="button" data-view="overview">Review recommendations</button><button type="button" class="intel-close" id="banner-close" aria-label="Close">${icon('close', 20)}</button></section>`;
+  if (!narrative || state.bannerClosed || activeSprint().closed_at) return '';
+  return `<section class="intel-banner"><i class="tile">${icon('psychology', 24)}</i><div><p class="intel-title"><b>Scrum Master brief</b><span class="tag">${html(narrative.headline)}</span></p><p>${html(narrative.narrative)}</p></div><button type="button" class="button" data-view="overview" data-then-scroll=".sprint-commander, .panel.insight">Review recommendations</button><button type="button" class="intel-close" id="banner-close" aria-label="Close">${icon('close', 20)}</button></section>`;
 };
 
 /** The open story, as a side panel. Nothing else on the board moves. */
@@ -2783,6 +2812,10 @@ export const mentionPicks = () => {
  * change and what to do next are ticked to keep, and saved to the team's
  * memory, where the assistant and the planner will find them.
  */
+// A retrospective looks back, so it opens on the sprint's last day or once closed.
+const retroReady = (sprint) =>
+  Boolean(sprint.closed_at || (sprint.end && sprint.end <= projectDay()));
+
 const retroPanel = () => {
   const retro = state.retro;
   if (!retro) return '';
@@ -3090,7 +3123,7 @@ export const issuePanel = () => {
         // Time can only be logged against a sprint, so backlog stories have no timer.
         !closed && !reviewingSplit && issue.sprintId && issue.status !== 'done'
           ? state.timer?.issue_id === issue.id
-            ? '<span class="timing">Being timed</span>'
+            ? '<span class="timing">Being timed</span><button class="button" id="drawer-timer-stop" type="button">Stop timer</button>'
             : `<button class="button" id="time-issue" data-issue="${issue.id}">▶ Start timer</button>`
           : ''
       }
@@ -3348,6 +3381,8 @@ export const plan = () => {
   const proposal = state.plan?.sprint_id === sprint.id ? reviewPlan(state.plan) : null;
   if (proposal && !proposal.revision)
     proposal.staleReason ||= 'Refresh this saved draft before assigning work.';
+  if (!state.sprints.length)
+    return `${head('Plan Sprint', 'Plan sprint', 'There is no sprint to plan yet. Create one with its dates and commitment, then plan the backlog into it.', `<button class="button dark" id="new-sprint">${icon('add', 18)}Create a sprint</button>`)}<p class="chart-empty">Planning places backlog stories into a sprint against who is available.</p>`;
   if (sprint.closed_at)
     return `${head('Plan Sprint', 'Plan sprint', 'This sprint is closed. Create the next sprint to plan new work.', `<button class="button dark" id="new-sprint">${icon('add', 18)}Create next sprint</button>`)}<p class="chart-empty">Closed sprint records are read-only.</p>`;
   const action =
@@ -3426,7 +3461,7 @@ export const plan = () => {
       ${readinessItem(!blockedWork, 'Dependencies', blockedWork ? `${blockedWork} ${blockedWork === 1 ? 'story has' : 'stories have'} an unfinished in-scope blocker` : 'No unfinished linked dependency blocks this scope', blockedWork ? '<button type="button" data-view="work">Open board</button>' : '')}
       ${readinessItem(!missingSkillProfiles, 'Skill evidence', missingSkillProfiles ? `${missingSkillProfiles} ${missingSkillProfiles === 1 ? 'teammate has' : 'teammates have'} no declared skills` : 'Every teammate has declared skills', missingSkillProfiles ? '<button type="button" data-view="team">Review team</button>' : '')}
     </ul>
-    <p class="muted-note">Warnings do not block planning. They show where recommendations will rely on weaker evidence.</p>
+    <p class="muted-note">You can plan with warnings showing. A story that matches nobody's recorded skills or finished work stays unassigned for you to place by hand.</p>
   </section>`;
   const available = proposal
     ? proposal.workload.reduce((sum, row) => sum + Number(row.available_hours || 0), 0)
@@ -3776,9 +3811,10 @@ export const plan = () => {
   );
   const goalCoverage =
     goalWords.size && assignedPoints ? Math.round((goalPoints / assignedPoints) * 100) : null;
-  const goalSignal =
-    goalCoverage === null
-      ? 'Add a concrete sprint goal to measure alignment.'
+  const goalSignal = !goalWords.size
+    ? 'Add a concrete sprint goal to measure alignment.'
+    : goalCoverage === null
+      ? 'No story is placed yet, so there is nothing to compare with the goal.'
       : `${goalCoverage}% of proposed points have text matching the sprint goal. Review the rest for necessary support work or distraction.`;
   const storyAlignment = assignedStories.map(({ row, story }) => {
     const text = `${story.title} ${story.description || ''}`.toLowerCase();
@@ -3800,7 +3836,7 @@ export const plan = () => {
       .map((memory) => ({ story, memory }));
   });
   const alignmentPanel = `<section class="card goal-intelligence">
-    <div class="card-head"><div class="card-title"><i class="tile soft">${icon('flag', 20)}</i><div><h2>Goal &amp; decision alignment</h2><p>Why this work belongs in the sprint—and what needs review</p></div></div><span class="tag ${goalCoverage === null ? '' : goalCoverage >= 70 ? 'mint' : 'watch'}">${goalCoverage === null ? 'Goal needed' : `${goalCoverage}% aligned points`}</span></div>
+    <div class="card-head"><div class="card-title"><i class="tile soft">${icon('flag', 20)}</i><div><h2>Goal &amp; decision alignment</h2><p>Why this work belongs in the sprint—and what needs review</p></div></div><span class="tag ${goalCoverage === null ? '' : goalCoverage >= 70 ? 'mint' : 'watch'}">${!goalWords.size ? 'Goal needed' : goalCoverage === null ? 'Nothing placed' : `${goalCoverage}% aligned points`}</span></div>
     ${
       goalWords.size
         ? `<div class="goal-statement"><span>Sprint goal</span><b>${html(sprint.goal)}</b></div><div class="alignment-stories">${storyAlignment
@@ -3909,7 +3945,12 @@ const tidyPanel = () => {
       : tidy.reviewError
         ? 'Backlog check unavailable'
         : 'Looking over the backlog…'
-  }</h2></div><button type="button" class="drawer-close" id="tidy-close" aria-label="Close">✕</button></div>`;
+  }</h2>${
+    // Backlog edits after the check make it stale: say when it ran, and offer it again.
+    tidy.review && tidy.checkedAt
+      ? `<p class="muted-note">Checked at ${html(new Date(tidy.checkedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))} · <button type="button" class="link" id="tidy-retry">Check again</button></p>`
+      : ''
+  }</div><button type="button" class="drawer-close" id="tidy-close" aria-label="Close">✕</button></div>`;
   if (!tidy.review) {
     const stateContent = tidy.reviewError
       ? `<div class="business-notice" role="alert"><p>${html(tidy.reviewError)}</p><button type="button" class="button small" id="tidy-retry"${tidy.reviewLoading ? ' disabled' : ''}>Retry backlog check</button></div>`
@@ -4277,16 +4318,20 @@ export const backlog = () => {
   const nearby = Array.from({ length: pages }, (_, n) => n).filter(
     (n) => Math.abs(n - page) <= 2 || n === 0 || n === pages - 1,
   );
-  const more = `<nav class="pager" aria-label="Backlog pages"><button class="pager-button" data-backlog-page="${page - 1}"${page ? '' : ' disabled'} aria-label="Previous page">${icon('chevron_left', 18)}</button>${nearby
-    .map(
-      (n, index) =>
-        `${index && n - nearby[index - 1] > 1 ? '<span class="pager-gap">…</span>' : ''}<button class="pager-button${n === page ? ' active' : ''}" data-backlog-page="${n}"${n === page ? ' aria-current="page"' : ''}>${n + 1}</button>`,
-    )
-    .join('')}${
-    page === pages - 1 && shown < total
-      ? `<button class="pager-button" id="backlog-more" aria-label="Load the next ${Math.min(BACKLOG_PAGE, total - shown)} stories">${icon('chevron_right', 18)}</button>`
-      : `<button class="pager-button" data-backlog-page="${page + 1}"${page < pages - 1 ? '' : ' disabled'} aria-label="Next page">${icon('chevron_right', 18)}</button>`
-  }</nav>`;
+  // One page of stories needs no pager, and none needs one even less.
+  const more =
+    pages <= 1 && shown >= total
+      ? ''
+      : `<nav class="pager" aria-label="Backlog pages"><button class="pager-button" data-backlog-page="${page - 1}"${page ? '' : ' disabled'} aria-label="Previous page">${icon('chevron_left', 18)}</button>${nearby
+          .map(
+            (n, index) =>
+              `${index && n - nearby[index - 1] > 1 ? '<span class="pager-gap">…</span>' : ''}<button class="pager-button${n === page ? ' active' : ''}" data-backlog-page="${n}"${n === page ? ' aria-current="page"' : ''}>${n + 1}</button>`,
+          )
+          .join('')}${
+          page === pages - 1 && shown < total
+            ? `<button class="pager-button" id="backlog-more" aria-label="Load the next ${Math.min(BACKLOG_PAGE, total - shown)} stories">${icon('chevron_right', 18)}</button>`
+            : `<button class="pager-button" data-backlog-page="${page + 1}"${page < pages - 1 ? '' : ' disabled'} aria-label="Next page">${icon('chevron_right', 18)}</button>`
+        }</nav>`;
   const stats = `<div class="stat-cards titled">${[
     statCard({
       title: 'Total backlog work',
@@ -4300,10 +4345,11 @@ export const backlog = () => {
     }),
     statCard({
       title: 'Estimated Stories',
-      value: `${coverage}%`,
-      unit: 'coverage',
-      sub:
-        shown - estimated
+      value: shown ? `${coverage}%` : '—',
+      unit: shown ? 'coverage' : '',
+      sub: !shown
+        ? 'No stories in the backlog yet'
+        : shown - estimated
           ? `Only ${shown - estimated} unestimated ${shown - estimated === 1 ? 'story' : 'stories'} left`
           : 'Every story has an estimate',
       extra: `<p class="card-meter"><span class="bar"><i data-width="${coverage}%"></i></span><b>${estimated}/${shown}</b></p>`,
@@ -4428,14 +4474,6 @@ const shortDay = (day) =>
   new Date(`${day}T00:00:00`)
     .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
     .replace(',', '');
-
-const dayLabel = (day) =>
-  new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
 
 /** Review periods worth offering: this and recent quarters, halves and years. */
 export const periodOptions = (now = new Date()) => {
@@ -4672,12 +4710,14 @@ const journal = (tabs) => {
         <div class="card-head"><div class="card-title"><i class="tile soft">${icon('edit_note', 20)}</i><h2>Quick work entry</h2></div><span class="tag">Markdown supported</span></div>
         <form id="journal-form" class="journal-form">
           <textarea id="journal-text" rows="4" maxlength="12000" aria-label="What you got done, one thing per line" placeholder="One thing per line&#10;Fixed the flaky checkout test&#10;Reviewed Grace's billing PR">${html(state.journalDraft)}</textarea>
-          <div id="journal-draft-status">${journalDraftNotice()}</div>
           <div class="journal-row">
             <label class="journal-share"><input type="checkbox" id="journal-shared"${state.journalShared ? ' checked' : ''} /> Share to team standup <small>(untick for 1-on-1 only)</small></label>
             <label class="journal-day-field"><span class="sr-only">Day</span><input type="date" id="journal-day" value="${state.journalDay || today}" max="${today}" required /></label>
             <button class="button dark small" type="submit" ${state.journalSaving ? 'disabled' : ''}>${icon('send', 16)}${state.journalSaving ? 'Saving…' : 'Post entry'}</button>
           </div>
+          <!-- Below the actions, so a draft notice appearing mid-typing never
+               moves Post or puts Discard where Post was. -->
+          <div id="journal-draft-status">${journalDraftNotice()}</div>
         </form>
       </section>
       ${
@@ -5354,7 +5394,7 @@ export const standup = () => {
     </div>
     <div class="standup-cols">
       <div>
-        <span class="standup-label done">${icon('check_circle', 16)}Finished yesterday</span>
+        <span class="standup-label done">${icon('check_circle', 16)}Done since last standup</span>
         ${row.finished.length ? `<ul>${list(row.finished)}</ul>` : row.noted?.length ? '' : '<p class="muted-note">Nothing yet.</p>'}
         ${row.noted?.length ? `<span class="standup-label">${icon('edit_note', 16)}From their journal</span><ul class="standup-noted">${list(row.noted)}</ul>` : ''}
       </div>
@@ -5384,7 +5424,7 @@ export const standup = () => {
     : report.points_left;
 
   return `${intro(
-    `Facts read off the board, pull requests and work journals, since ${html(report.since)}. ${report.days_left} working ${report.days_left === 1 ? 'day' : 'days'} and ${report.points_left} points left in ${html(sprint.name)}.`,
+    `Facts read off the board, pull requests and work journals, since ${html(dayLabel(report.since))}. ${report.days_left} working ${report.days_left === 1 ? 'day' : 'days'} and ${report.points_left} points left in ${html(sprint.name)}.`,
     `<span class="day-nav">${icon('calendar_today', 18)}<b>${state.standupDay ? html(shortDay(state.standupDay)) : `Today: ${html(todayName)}`}</b><button type="button" class="icon-button" id="standup-prev" aria-label="The morning before"${earlier ? '' : ' disabled'}>${icon('chevron_left', 18)}</button><button type="button" class="icon-button" id="standup-next" aria-label="The morning after"${state.standupDay ? '' : ' disabled'}>${icon('chevron_right', 18)}</button></span><button type="button" class="button" data-scroll="slack-preview">${icon('visibility', 18)}Preview Slack</button>${slackAction('Broadcast to Slack', 'slack-post')}`,
   )}
   <div class="stat-cards">${[
@@ -5393,7 +5433,7 @@ export const standup = () => {
       value: `${active}/${people.length}`,
       unit: `${people.length ? Math.round((active / people.length) * 100) : 0}% active`,
       chip: active === people.length ? `${icon('check', 14)}Full turnout` : '',
-      note: `Since ${html(report.since)}`,
+      note: `Since ${html(dayLabel(report.since))}`,
       hero: true,
     }),
     statCard({

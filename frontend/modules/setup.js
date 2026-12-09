@@ -12,6 +12,9 @@ import { isLead, pendingInvites, state } from './state.js';
 export const setupSteps = () => {
   const me = state.members.find((member) => member.id === state.user?.id);
   const assigned = state.issues.filter((issue) => issue.assignee).length;
+  // A closed sprint means the loop has run once: the steps it needed stay
+  // done, rather than the list going backwards while the next sprint is set up.
+  const ranOne = state.sprints.some((sprint) => sprint.closed_at);
   if (state.project?.access_policy === 2 && !isLead()) {
     return [
       {
@@ -71,7 +74,7 @@ export const setupSteps = () => {
       id: 'sprint',
       label: 'Start a sprint',
       hint: 'Set the dates and what you are committing to.',
-      done: state.sprints.some((sprint) => !sprint.closed_at),
+      done: state.sprints.length > 0,
       action: 'new-sprint',
       cta: 'Start one',
     },
@@ -79,7 +82,7 @@ export const setupSteps = () => {
       id: 'stories',
       label: 'Add the work',
       hint: 'Describe each story. Points can wait.',
-      done: state.issues.length + state.backlog.length > 0,
+      done: ranOne || state.issues.length + state.backlog.length > 0,
       action: 'new-issue',
       cta: 'Add a story',
     },
@@ -87,7 +90,7 @@ export const setupSteps = () => {
       id: 'plan',
       label: 'Let it assign the work',
       hint: 'Estimates and owners, against real availability.',
-      done: state.issues.length > 0 && assigned === state.issues.length,
+      done: ranOne || (state.issues.length > 0 && assigned === state.issues.length),
       action: 'go-plan',
       cta: 'Plan the sprint',
     },

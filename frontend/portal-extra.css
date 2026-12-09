@@ -4220,6 +4220,9 @@ button.backlog-title:hover strong {
 }
 .commander-head > div > p:last-child {
   max-width: 780px;
+  /* Room for the brief before it arrives, so the cards below (and the timer
+     under them) do not jump while someone is reaching for them. */
+  min-height: 4.5em;
   margin: 0;
   color: var(--text-2);
 }

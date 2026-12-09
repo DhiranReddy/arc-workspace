@@ -501,6 +501,8 @@ const render = ({ keepTyped = false } = {}) => {
     return;
   }
   dragRefresh = false;
+  if (state.view === 'organization') state.organizationNav = true;
+  else if (!['operations', 'company'].includes(state.view)) state.organizationNav = false;
   restoreJournalDraft();
   restoreCommentDraft();
   if (state.split && state.split.issueId !== state.openIssue) state.split = null;
@@ -526,6 +528,11 @@ const render = ({ keepTyped = false } = {}) => {
     : [];
   const retainedDrawer =
     keepTyped && sameWorkspace ? document.getElementById('issue-drawer') : null;
+  // A repaint of the same story (a posted comment, a teammate's edit) keeps
+  // the reader where they were instead of jumping the drawer to the top.
+  const drawerBefore = document.getElementById('issue-drawer');
+  const drawerScroll =
+    sameWorkspace && drawerBefore?.arcIssueId === state.openIssue ? drawerBefore.scrollTop : 0;
   const captured = sameWorkspace ? captureFocus() : null;
   const typed = keepTyped && sameWorkspace ? typedFields() : [];
   const expanded =
@@ -554,11 +561,18 @@ const render = ({ keepTyped = false } = {}) => {
   // Dialogs open over the page -- a form, the palette, the project picker --
   // are not part of the view, so a repaint keeps them. It closed the form
   // someone was halfway through whenever a teammate changed something.
+  // A confirmation asks about the page it was raised on. Moving to another
+  // page drops it, which answers it "no", rather than leaving "Start a new
+  // claim?" floating over the Dashboard.
+  const samePage = renderedView === state.view;
   const overlays =
     state.user && renderedEpoch === state.workspaceEpoch
-      ? [...document.querySelectorAll('body > .modal-backdrop, body > .palette-backdrop')]
+      ? [...document.querySelectorAll('body > .modal-backdrop, body > .palette-backdrop')].filter(
+          (overlay) => samePage || !overlay.classList.contains('confirmation-backdrop'),
+        )
       : [];
   renderedEpoch = state.workspaceEpoch;
+  renderedView = state.view;
   document.body.innerHTML = state.resetToken
     ? authTemplate('reset')
     : state.user
@@ -580,6 +594,7 @@ const render = ({ keepTyped = false } = {}) => {
       drawnDrawer.classList.add('is-retained');
     }
     drawnDrawer.arcSourceVersion = open?.version;
+    drawnDrawer.arcIssueId = state.openIssue;
     if (
       retainedDrawer?.arcSourceVersion === open?.version &&
       drawerContent(retainedDrawer) === drawerContent(drawnDrawer)
@@ -587,7 +602,7 @@ const render = ({ keepTyped = false } = {}) => {
       // Bind the newly rendered shell first; the retained drawer already has
       // its own handlers. Rebinding it would duplicate posts and mutations.
       drawnDrawer.replaceWith(retainedDrawer);
-    }
+    } else if (drawerScroll) drawnDrawer.scrollTop = drawerScroll;
   }
   bindOrganization(render);
   bindWorkspace(render);
@@ -795,6 +810,15 @@ const openPalette = () => {
       if (question) askAssistant(question);
       else render();
     },
+    openPerson: (id) => {
+      state.view = 'team';
+      persist();
+      render();
+      const row = document.querySelector(`[data-member="${CSS.escape(id)}"]`);
+      row?.scrollIntoView({ block: 'center' });
+      row?.setAttribute('tabindex', '-1');
+      row?.focus();
+    },
     openIssue: (id) => {
       // Land on the screen the story belongs on: the backlog for one with no
       // sprint, the board for the rest -- a closed sprint's included, which
@@ -924,7 +948,7 @@ const projectPicker = () => {
   const opener = document.activeElement;
   document.body.insertAdjacentHTML(
     'beforeend',
-    `<div class="modal-backdrop" id="project-picker"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="project-picker-title"><p class="eyebrow">Workspace</p><h2 id="project-picker-title">Switch project.</h2><p>Choose a workspace or create a new one.</p><div class="project-list" id="project-picker-list"></div><div id="project-picker-status" aria-live="polite" tabindex="-1"></div><div class="modal-actions"><button type="button" class="close" id="close-project-picker">Cancel</button><button type="button" class="button dark" id="new-project-from-picker">+ New project</button></div></div></div>`,
+    `<div class="modal-backdrop" id="project-picker"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="project-picker-title"><p class="eyebrow">Workspace</p><h2 id="project-picker-title">Switch project</h2><p>Choose a workspace or create a new one.</p><div class="project-list" id="project-picker-list"></div><div id="project-picker-status" aria-live="polite" tabindex="-1"></div><div class="modal-actions"><button type="button" class="close" id="close-project-picker">Cancel</button><button type="button" class="button dark" id="new-project-from-picker">+ New project</button></div></div></div>`,
   );
   const backdrop = document.querySelector('#project-picker');
   const projectList = backdrop.querySelector('#project-picker-list');
@@ -1496,7 +1520,7 @@ const MODALS = {
       <section class="account-section account-utilities" aria-labelledby="account-utilities-heading">
         <div class="account-section-head"><div><p class="account-section-title" id="account-utilities-heading">Data and sessions</p><p>Export your information or manage where you are signed in.</p></div></div>
         <div class="account-actions">
-          <button type="button" class="button" id="export-data">${icon('download', 16)}Download data</button>
+          <button type="button" class="button" id="export-data">${icon('download', 16)}Export my data</button>
           <a class="button" href="${apiUrl('/docs')}" target="_blank" rel="noopener">API docs</a>
           <button type="button" class="button" id="logout">Sign out</button>
           <button type="button" class="button" id="logout-everywhere" title="Every browser and device this account is signed in on">Sign out everywhere</button>
@@ -1608,9 +1632,12 @@ const MODALS = {
           return;
         }
         if (
-          !window.confirm(
-            'Delete your account and everything personal to you? This cannot be undone.',
-          )
+          !(await confirmAction({
+            title: 'Delete your account?',
+            description: 'Everything personal to you is deleted. This cannot be undone.',
+            confirmLabel: 'Delete account',
+            danger: true,
+          }))
         ) {
           return;
         }
@@ -1637,8 +1664,8 @@ const MODALS = {
     submit: 'Create project',
     fields: () => `
       <label>Project name<input name="name" required maxlength="120" pattern=".*\\S.*" title="Enter a project name containing more than spaces" placeholder="Atlas launch" /></label>
-      <label>Project key<input name="key" required minlength="2" maxlength="10" pattern="[A-Za-z0-9]{2,10}" title="Use 2–10 letters or numbers" aria-describedby="project-key-hint" autocapitalize="characters" spellcheck="false" placeholder="ATL" /></label>
-      <p class="muted-note" id="project-key-hint">2–10 letters or numbers. This becomes the prefix of your story keys, such as ATL-1.</p>
+      <label>Project key<input name="key" required minlength="2" maxlength="10" pattern="[A-Za-z0-9]{2,10}" title="Use 2–10 letters or numbers" aria-describedby="project-key-hint" autocapitalize="characters" spellcheck="false" placeholder="KEY" /></label>
+      <p class="muted-note" id="project-key-hint">2–10 letters or numbers, suggested from the name. It becomes the prefix of your story keys, such as KEY-1.</p>
       <button type="button" class="link-quiet" id="open-demo">or open a demo workspace to look around</button>`,
     run: async (data) => {
       const here = workspaceContext();
@@ -1664,6 +1691,18 @@ const MODALS = {
       return `${state.project.name} created. You are project lead.`;
     },
     bind: (close) => {
+      // Suggest a key from the name (initials, or the first letters of one word) until the user types their own.
+      const name = document.querySelector('#modal-form [name="name"]');
+      const key = document.querySelector('#modal-form [name="key"]');
+      let typed = false;
+      key?.addEventListener('input', () => (typed = Boolean(key.value)));
+      name?.addEventListener('input', () => {
+        if (typed) return;
+        const words = name.value.toUpperCase().match(/[A-Z0-9]+/g) || [];
+        key.value = (
+          words.length > 1 ? words.map((word) => word[0]).join('') : words[0] || ''
+        ).slice(0, 4);
+      });
       document.querySelector('#open-demo').onclick = async (event) => {
         const here = workspaceContext();
         event.target.disabled = true;
@@ -1797,7 +1836,7 @@ const MODALS = {
     fields: (options = {}) => {
       const start = options.start || localDay();
       return `
-      ${state.project?.access_policy === 2 && !isOrgAdmin() ? `<input name="member_id" type="hidden" value="${html(state.user?.id)}" /><p class="muted-note">Request your own leave. It changes capacity only after your manager approves it.</p>` : `<label>Person<select name="member_id"><option value="">Everyone (a team holiday)</option>${people(state.user?.id)}</select></label>`}
+      ${state.project?.access_policy === 2 && !isOrgAdmin() ? `<input name="member_id" type="hidden" value="${html(state.user?.id)}" /><p class="muted-note">Request your own leave. It changes capacity only after your manager approves it.</p>` : `<label>Person<select name="member_id"><option value="">Everyone (a team holiday)</option>${people(state.user?.id)}</select></label>${state.project?.access_policy === 2 ? '<p class="muted-note">As an organization admin you book this directly; it skips leave approval.</p>' : ''}`}
       <label>First day<input name="start_date" type="date" required value="${start}" /></label>
       <label>Last day<input name="end_date" type="date" required value="${start}" /></label>
       <label class="check"><input type="checkbox" name="half_day" /> Only half of the first day</label>
@@ -2026,7 +2065,8 @@ const MODALS = {
             return;
           }
           if (draft.generated_by === 'rules') {
-            note.textContent = 'Writing a story needs a model.';
+            note.textContent =
+              'Writing a story needs a model, and none answered. Nothing was written. Try again.';
             return;
           }
           fields.title.value = draft.title;
@@ -2239,19 +2279,28 @@ const MODALS = {
   invite: {
     eyebrow: 'Grow the team',
     title: 'Invite a teammate',
-    blurb: 'They get a link to join this workspace.',
+    blurb: 'We email them a link to join. You can also copy the link and send it yourself.',
     submit: 'Send invite',
     fields: () => `
       <label>Work email<input name="email" type="email" required placeholder="teammate@company.com" /></label>`,
     run: async (data) => {
-      state.invites.push(
-        await apiRequest(
-          `/projects/${state.project.id}/invitations`,
-          { method: 'POST', body: JSON.stringify({ email: data.email }) },
-          state.token,
-        ),
+      const invitation = await apiRequest(
+        `/projects/${state.project.id}/invitations`,
+        { method: 'POST', body: JSON.stringify({ email: data.email }) },
+        state.token,
       );
-      return `Invitation sent to ${data.email}.`;
+      state.invites.push(invitation);
+      // The email may never arrive (no mail server, a spam folder), so the
+      // link itself is handed over too.
+      const copied = await navigator.clipboard
+        ?.writeText(`${location.origin}${invitation.acceptance_path}`)
+        .then(
+          () => true,
+          () => false,
+        );
+      return copied
+        ? `Invitation sent to ${data.email}. Its link is copied, if you'd rather send it yourself.`
+        : `Invitation sent to ${data.email}. Copy its link from Members & Capacity.`;
     },
   },
 };
@@ -2785,9 +2834,10 @@ const bind = () => {
       applyProposal(turn, at);
     };
   });
-  // The newest answer in view, without the reader scrolling for it.
+  // The newest answer in view, without the reader scrolling for it. An empty
+  // thread is the welcome and its starters, read from the top.
   const thread = document.querySelector('#ask-thread');
-  if (thread) thread.scrollTop = thread.scrollHeight;
+  if (thread && state.askThread.length) thread.scrollTop = thread.scrollHeight;
   document.querySelector('#inbox')?.addEventListener('click', () => {
     state.inboxOpen = !state.inboxOpen;
     if (state.inboxOpen) state.askOpen = false;
@@ -2842,6 +2892,9 @@ const bind = () => {
         }
         persist();
         render();
+        // A link to one part of a page lands on that part, not the top.
+        const target = button.dataset.thenScroll;
+        if (target) document.querySelector(target)?.scrollIntoView({ block: 'start' });
       }),
   );
   document.querySelector('#project-switch')?.addEventListener('click', () => modal('project'));
@@ -2996,7 +3049,13 @@ const bind = () => {
   document.querySelectorAll('[data-delete-sprint]').forEach((button) => {
     button.onclick = async () => {
       const sprint = state.sprints.find((item) => item.id === button.dataset.deleteSprint);
-      if (!window.confirm(`Delete ${sprint?.name || 'this sprint'}? It holds no stories.`)) return;
+      const approved = await confirmAction({
+        title: `Delete ${sprint?.name || 'this sprint'}?`,
+        description: 'It holds no stories. This cannot be undone.',
+        confirmLabel: 'Delete sprint',
+        danger: true,
+      });
+      if (!approved) return;
       try {
         await apiRequest(
           `/projects/${state.project.id}/sprints/${button.dataset.deleteSprint}`,
@@ -3133,6 +3192,7 @@ const bind = () => {
       );
       if (!here() || !state.tidy) return;
       state.tidy.review = review;
+      state.tidy.checkedAt = new Date().toISOString();
     } catch (error) {
       if (!here() || !state.tidy) return;
       state.tidy.reviewError = error.message || 'Could not check the backlog.';
@@ -3144,6 +3204,8 @@ const bind = () => {
   document.querySelector('#tidy-backlog')?.addEventListener('click', () => {
     state.tidy = {};
     checkBacklog();
+    // The result opens above the list; bring it to where the button was pressed.
+    document.querySelector('.panel.tidy')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
   document.querySelector('#tidy-retry')?.addEventListener('click', checkBacklog);
   document.querySelector('#tidy-close')?.addEventListener('click', () => {
@@ -3394,14 +3456,15 @@ const bind = () => {
   document.querySelectorAll('[data-remove-member]').forEach((button) => {
     button.onclick = async () => {
       const member = state.members.find((item) => item.id === button.dataset.removeMember);
-      if (
-        !window.confirm(
-          `Take ${member?.name || 'this person'} off ${state.project.name}? ` +
-            'Work they finished keeps their name. Anything still open loses its owner ' +
-            'and shows as needing one.',
-        )
-      )
-        return;
+      const approved = await confirmAction({
+        title: `Take ${member?.name || 'this person'} off ${state.project.name}?`,
+        description:
+          'Work they finished keeps their name. Anything still open loses its owner ' +
+          'and shows as needing one.',
+        confirmLabel: 'Remove from project',
+        danger: true,
+      });
+      if (!approved) return;
       try {
         await apiRequest(
           `/projects/${state.project.id}/members/${button.dataset.removeMember}`,
@@ -3415,8 +3478,26 @@ const bind = () => {
       }
     };
   });
+  document.querySelectorAll('[data-copy-invite]').forEach((button) => {
+    button.onclick = async () => {
+      const link = `${location.origin}${button.dataset.copyInvite}`;
+      const copied = await navigator.clipboard?.writeText(link).then(
+        () => true,
+        () => false,
+      );
+      notify(copied ? 'Invitation link copied.' : `Copy this link: ${link}`);
+    };
+  });
   document.querySelectorAll('[data-cancel-invite]').forEach((button) => {
     button.onclick = async () => {
+      const approved = await confirmAction({
+        title: 'Cancel this invitation?',
+        description: `${button.dataset.email} will not be able to join with the link they were sent.`,
+        confirmLabel: 'Cancel invitation',
+        cancelLabel: 'Keep it',
+        danger: true,
+      });
+      if (!approved) return;
       try {
         await apiRequest(
           `/projects/${state.project.id}/invitations/${button.dataset.cancelInvite}`,
@@ -3946,7 +4027,12 @@ const bind = () => {
     const select = document.querySelector('#transfer-to');
     const password = document.querySelector('#transfer-project-password')?.value || '';
     const name = select.selectedOptions[0]?.textContent;
-    if (!window.confirm(`Hand ${state.project.name} to ${name}? You stay on as a lead.`)) return;
+    const approved = await confirmAction({
+      title: `Hand ${state.project.name} to ${name}?`,
+      description: 'They become the owner. You stay on as a lead.',
+      confirmLabel: 'Transfer ownership',
+    });
+    if (!approved) return;
     try {
       state.project = await apiRequest(
         `/projects/${state.project.id}/transfer`,
@@ -5190,7 +5276,7 @@ const bind = () => {
       render();
       try {
         const issues = await apiRequest(
-          `/projects/${state.project.id}/sprints/${sprintId}/issues`,
+          `/projects/${state.project.id}/sprints/${sprintId}/issues?include_carried=true`,
           {},
           state.token,
         );
@@ -5258,8 +5344,12 @@ const bind = () => {
     }
   });
   const requestSplit = async () => {
-    if (document.querySelector('#issue-drawer')?.classList.contains('has-unsaved'))
-      return notify('Save your story changes before requesting a split.');
+    if (document.querySelector('#issue-drawer')?.classList.contains('has-unsaved')) {
+      // Said beside the button too: a toast alone read as Split doing nothing.
+      notify('Save your story changes before requesting a split.');
+      document.querySelector('#save-issue')?.focus();
+      return;
+    }
     const issueId = state.openIssue;
     const saved = getReviewDraft(journalScope(), 'split', issueId);
     if (saved) return resumeReview(saved.record);
@@ -5733,7 +5823,13 @@ const bind = () => {
     const drawer = document.querySelector('#issue-drawer');
     if (
       drawer?.classList.contains('has-unsaved') &&
-      !window.confirm('Discard the unsaved changes to this story?')
+      !(await confirmAction({
+        title: 'Discard your changes?',
+        description: 'The unsaved changes to this story will be lost.',
+        confirmLabel: 'Discard changes',
+        cancelLabel: 'Keep editing',
+        danger: true,
+      }))
     )
       return;
     const issueId = state.openIssue;
@@ -5927,8 +6023,14 @@ const bind = () => {
     .forEach((field) => field.addEventListener('paste', pasteImage));
   document.querySelector('#close-issue')?.addEventListener('click', closeIssue);
   document.querySelector('#cancel-issue')?.addEventListener('click', closeIssue);
-  document.querySelector('#issue-use-latest')?.addEventListener('click', () => {
-    if (!window.confirm('Replace your unsaved draft with the latest saved story?')) return;
+  document.querySelector('#issue-use-latest')?.addEventListener('click', async () => {
+    const approved = await confirmAction({
+      title: 'Use the latest saved story?',
+      description: 'Your unsaved draft is replaced by the version saved since.',
+      confirmLabel: 'Use latest',
+      cancelLabel: 'Keep my draft',
+    });
+    if (!approved) return;
     state.issueEdit = null;
     render();
   });
@@ -6084,7 +6186,11 @@ const bind = () => {
       path === '' &&
       state.timer &&
       state.timer.issue_id !== body?.issue_id &&
-      !window.confirm(`Stop and log ${state.timer.label} before timing another story?`)
+      !(await confirmAction({
+        title: 'Switch the timer?',
+        description: `${state.timer.label} is stopped and its time logged before the new story starts.`,
+        confirmLabel: 'Stop and switch',
+      }))
     )
       return;
     const here = workspaceContext();
@@ -6168,7 +6274,9 @@ const bind = () => {
   document
     .querySelector('#timer-toggle')
     ?.addEventListener('click', () => timerAction(state.timer?.running ? '/pause' : '/resume'));
-  document.querySelector('#timer-stop')?.addEventListener('click', () => timerAction('/stop'));
+  document
+    .querySelectorAll('#timer-stop, #topbar-timer-stop, #drawer-timer-stop')
+    .forEach((button) => button.addEventListener('click', () => timerAction('/stop')));
   // The calendar as a feed to subscribe to.
   const showFeed = async (reset = false) => {
     try {
@@ -6210,7 +6318,6 @@ const bind = () => {
   });
   document.querySelector('#side-logout')?.addEventListener('click', () => requestSignOut());
   document.querySelector('#open-account')?.addEventListener('click', () => modal('account'));
-  document.querySelector('#export-my-data')?.addEventListener('click', exportMyData);
   document.querySelector('#ai-status-retry')?.addEventListener('click', () => {
     state.aiError = '';
     state.ai = undefined;
@@ -7109,13 +7216,14 @@ const sessionClockInterval = setInterval(() => {
 sessionClockInterval?.unref?.();
 const storyClockInterval = setInterval(() => {
   if (typeof document === 'undefined') return clearInterval(storyClockInterval);
-  const face = document.querySelector('#timer-clock');
-  if (face && state.timer?.running) {
-    const seconds = timerSeconds();
-    face.textContent = [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
-      .map((part) => String(part).padStart(2, '0'))
-      .join(':');
-  }
+  if (!state.timer?.running) return;
+  const seconds = timerSeconds();
+  const text = [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+  document
+    .querySelectorAll('#timer-clock, .topbar-timer-clock')
+    .forEach((face) => (face.textContent = text));
 }, 1000);
 storyClockInterval?.unref?.();
 // The browser's own offer to install the app, kept for the sidebar's button.

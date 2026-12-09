@@ -41,6 +41,7 @@ beforeEach(() => {
   state.token = crypto.randomUUID();
   state.project = null;
   state.view = 'organization';
+  state.organizationNav = true;
   state.organizations = [{ id: 'org1', name: 'Northstar', admin: true }];
   state.organizationId = 'org1';
   state.organizationData = data();
@@ -54,7 +55,7 @@ test('the org dashboard is independent of project membership and work dashboard 
   expect(document.querySelector('#org-event-form')).not.toBeNull();
   expect(document.querySelector('[data-view="overview"]')).not.toBeNull();
   expect(document.querySelector('.side-nav [data-view="work"]')).toBeNull();
-  expect(document.querySelector('.side-nav [href="#org-directory"]')).not.toBeNull();
+  expect(document.querySelector('.side-nav [data-then-scroll="#org-directory"]')).not.toBeNull();
   state.organizations[0].admin = false;
   expect(organizationDashboard()).toContain('Organization admin access required');
   expect(organizationDashboard()).not.toContain('ada@example.com');

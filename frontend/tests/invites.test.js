@@ -62,8 +62,12 @@ test('only the invitations still worth chasing are listed', () => {
   expect(document.body.textContent).toContain('1 pending invitation');
 });
 
-test('cancelling one asks the server to delete it', async () => {
+test('cancelling one asks the server to delete it, once confirmed', async () => {
   document.querySelector('[data-cancel-invite="v1"]').click();
+  await settle();
+  const pending = globalThis.fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+  expect(pending).toEqual([]);
+  document.querySelector('#confirmation-accept').click();
   await settle();
 
   const deletes = globalThis.fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE');

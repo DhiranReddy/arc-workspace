@@ -132,6 +132,17 @@ export const commands = (actions) => {
     },
   );
 
+  // People, so "search people" finds the person and not only their stories.
+  for (const member of state.members) {
+    list.push({
+      id: `person:${member.id}`,
+      group: 'People',
+      label: member.name,
+      hint: member.title || member.skills || 'Members & capacity',
+      run: () => actions.openPerson(member.id),
+    });
+  }
+
   // What the server found for this search first, then what the page holds --
   // the backlog too, since a story waiting to be scheduled is the one people
   // most often go looking for by name.
@@ -197,7 +208,7 @@ export const paletteTemplate = (matches, active) => {
       const header =
         command.group === lastGroup ? '' : `<p class="palette-group">${html(command.group)}</p>`;
       lastGroup = command.group;
-      const avatar = command.id.startsWith('issue:')
+      const avatar = /^(issue|person):/.test(command.id)
         ? `<i class="avatar">${initials(command.label)}</i>`
         : '';
       return `${header}<button class="palette-item${index === active ? ' active' : ''}" data-command="${html(command.id)}" data-index="${index}">

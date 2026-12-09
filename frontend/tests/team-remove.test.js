@@ -57,17 +57,19 @@ test('a lead who is not the owner gets no remove button', async () => {
 });
 
 test('removing asks first, and does nothing if the answer is no', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(false);
   document.querySelector('[data-remove-member="u2"]').click();
   await settle();
 
-  expect(window.confirm).toHaveBeenCalled();
+  expect(document.querySelector('#confirmation-title').textContent).toContain('Take');
+  document.querySelector('#confirmation-cancel').click();
+  await settle();
   expect(globalThis.fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toEqual([]);
 });
 
 test('confirming sends the delete for that person', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   document.querySelector('[data-remove-member="u2"]').click();
+  await settle();
+  document.querySelector('#confirmation-accept').click();
   await settle();
 
   const deletes = globalThis.fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE');

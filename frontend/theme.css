@@ -7524,6 +7524,14 @@ svg text {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
+/* A checkbox's label is content someone wrote, not a field caption. */
+.drawer label.check {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
 .drawer .drawer-title input {
   font-size: 16px;
   font-weight: 600;
@@ -9735,7 +9743,8 @@ body {
   }
 
   .content {
-    padding: calc(var(--topbar-h) + 18px) 20px calc(98px + env(safe-area-inset-bottom));
+    /* The top bar sits in the flow here (sticky), so it needs no room kept for it. */
+    padding: 16px 20px calc(98px + env(safe-area-inset-bottom));
   }
 
   .page-head {
@@ -10477,5 +10486,58 @@ body {
   }
   .pulse-metrics {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* A running timer in the top bar: visible from every page, with Stop beside it. */
+.topbar-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 2px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.topbar-timer.running {
+  border-color: var(--mint-2);
+  background: var(--mint-soft);
+}
+.topbar-timer-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  box-shadow: none;
+  cursor: pointer;
+}
+.topbar-timer-open:hover {
+  background: var(--surface-2);
+}
+.topbar-timer.running .live-dot {
+  background: var(--accent-2);
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+.topbar-timer-clock {
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.topbar-timer .icon-button {
+  width: 30px;
+  height: 30px;
+  color: var(--risk);
+}
+@media (max-width: 640px) {
+  .topbar-timer-clock {
+    display: none;
   }
 }

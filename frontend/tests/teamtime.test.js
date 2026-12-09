@@ -195,9 +195,10 @@ test('the account menu turns emails off, and deleting needs the password', async
   expect(document.querySelector('#modal-error').textContent).toContain('password');
   expect(globalThis.fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
 
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   document.querySelector('#delete-password').value = 'correct horse battery staple';
   document.querySelector('#delete-account').click();
+  await settle();
+  document.querySelector('#confirmation-accept').click();
   await settle();
   const deletion = globalThis.fetch.mock.calls.find(([, init]) => init?.method === 'DELETE');
   expect(deletion[0]).toBe('/auth/me');

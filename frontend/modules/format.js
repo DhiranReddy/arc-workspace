@@ -7,6 +7,30 @@
  * every day in most of the world: the calendar marked the wrong "today", and a
  * sprint could read as finished in the evening before it had.
  */
+/**
+ * The two ways a date is shown anywhere in Arc: "Wed, 9 Dec" for a day and
+ * "Wed, 9 Dec, 18:49" for a moment. The year appears only when it is not this
+ * one. Raw 2026-12-09 and seconds-precision stamps read as system output.
+ */
+const sameYear = (date) => date.getFullYear() === new Date().getFullYear();
+export const dayLabel = (value) => {
+  if (!value) return '';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00`) : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear(date) ? {} : { year: 'numeric' }),
+  });
+};
+export const momentLabel = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return `${dayLabel(value)}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+};
+
 export const localDay = (at = new Date(), timeZone = '') => {
   if (timeZone) {
     try {

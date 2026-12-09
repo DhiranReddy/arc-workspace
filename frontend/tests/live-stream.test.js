@@ -100,3 +100,39 @@ test('a connected stream that stops sending data is aborted and marked offline',
   lifecycle.abort();
   await listening;
 });
+
+test('the planned 30-second reconnect does not flicker the live indicator', async () => {
+  vi.useFakeTimers();
+  const lifecycle = new AbortController();
+  const connected = vi.fn();
+  let calls = 0;
+  const fetchImpl = vi.fn(async () => {
+    calls += 1;
+    return {
+      ok: true,
+      body: new ReadableStream({
+        start(controller) {
+          // The first stream ends cleanly, as the server ends every one.
+          if (calls === 1) controller.close();
+        },
+      }),
+    };
+  });
+  const listening = listenToProjectEvents({
+    projectId: 'p1',
+    token: 't',
+    signal: lifecycle.signal,
+    onChange: () => {},
+    onConnected: connected,
+    fetchImpl,
+  });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  // Live once, never "Connecting…" between the two streams.
+  expect(connected.mock.calls).toEqual([[true]]);
+  lifecycle.abort();
+  // A real fetch body rejects on abort; this stand-in waits for the idle deadline.
+  await vi.advanceTimersByTimeAsync(LIVE_IDLE_TIMEOUT_MS);
+  await listening;
+  expect(connected.mock.calls).toEqual([[true], [false]]);
+});

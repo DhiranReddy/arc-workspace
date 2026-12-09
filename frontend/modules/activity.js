@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { html } from './format.js';
+import { html, momentLabel } from './format.js';
 import { apiRequest } from './api.js';
 
 const labels = {
@@ -109,7 +109,7 @@ export const activityPanel = (personal = false) => {
                       ? 'You'
                       : state.organizationData?.people?.find((p) => p.id === event.actor_id)
                           ?.name || (event.actor_id ? 'A team member' : 'System or former member');
-                  return `<article><h3>${html(labels[event.collection] || 'Record')} ${html(event.operation)}</h3><p>${html(person)} · <time datetime="${html(event.at)}">${html(new Date(event.at).toLocaleString())}</time></p>${event.changed_fields?.length ? `<small>Fields changed: ${html(event.changed_fields.map(fieldLabel).join(', '))}</small>` : ''}<details><summary>Record details</summary><p>Record: <code>${html(event.target_id || 'Removed identity')}</code></p>${event.request_id ? `<p>Request: <code>${html(event.request_id)}</code></p>` : ''}</details></article>`;
+                  return `<article><h3>${html(labels[event.collection] || 'Record')} ${html(event.operation)}</h3><p>${html(person)} · <time datetime="${html(event.at)}">${html(momentLabel(event.at))}</time></p>${event.changed_fields?.length ? `<small>Fields changed: ${html(event.changed_fields.map(fieldLabel).join(', '))}</small>` : ''}<details><summary>Record details</summary><p>Record: <code>${html(event.target_id || 'Removed identity')}</code></p>${event.request_id ? `<p>Request: <code>${html(event.request_id)}</code></p>` : ''}</details></article>`;
                 })
                 .join('') ||
               '<p class="org-empty">No matching changes recorded yet. History starts when database auditing is enabled.</p>'

@@ -45,13 +45,21 @@ export const listenToProjectEvents = async ({
   onConnected = () => {},
   fetchImpl = globalThis.fetch,
 }) => {
+  // The server ends every stream after 30 seconds and the page reconnects at
+  // once. Reporting each of those as a disconnect flickered "Connecting…"
+  // twice a minute, so only a change in state is reported.
+  let shown = false;
+  const show = (live) => {
+    if (live === shown) return;
+    shown = live;
+    onConnected(live);
+  };
   while (!signal.aborted) {
     const requestController = new AbortController();
     const stopRequest = () => requestController.abort();
     signal.addEventListener('abort', stopRequest, { once: true });
     let headerTimer;
     let reader;
-    let connected = false;
     let ended = false;
     let retryDelay = 5_000;
 
@@ -72,8 +80,7 @@ export const listenToProjectEvents = async ({
       reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      connected = true;
-      onConnected(true);
+      show(true);
       while (!signal.aborted) {
         const { value, done } = await nextChunk(reader, requestController);
         if (done) {
@@ -100,7 +107,8 @@ export const listenToProjectEvents = async ({
           // The request may already have closed its body.
         }
       }
-      if (connected) onConnected(false);
+      // A clean end is the planned reconnect: stay shown as live through it.
+      if (!ended || signal.aborted) show(false);
     }
 
     if (signal.aborted) return;

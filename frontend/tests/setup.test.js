@@ -64,6 +64,14 @@ test('an empty board does not count as a planned sprint', () => {
   expect(done('plan')).toBe(false);
 });
 
+test('closing a sprint does not send the checklist backwards', () => {
+  state.sprints = [{ id: 's1', closed_at: '2026-12-01T00:00:00Z' }];
+  state.issues = [];
+  expect(done('sprint')).toBe(true);
+  expect(done('stories')).toBe(true);
+  expect(done('plan')).toBe(true);
+});
+
 test('the checklist goes away when finished', () => {
   Object.assign(state, {
     project: { id: 'p1' },

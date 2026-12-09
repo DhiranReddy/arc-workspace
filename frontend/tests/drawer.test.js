@@ -193,17 +193,21 @@ test('clearing the owner is sent, not treated as no change', async () => {
 });
 
 test('closing warns before discarding unsaved story edits', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const title = document.querySelector('#issue-title');
   title.value = 'Still drafting';
   title.dispatchEvent(new Event('input', { bubbles: true }));
 
   expect(document.querySelector('.drawer-save-state').textContent).toBe('Unsaved changes');
   document.querySelector('#close-issue').click();
-  expect(confirm).toHaveBeenCalledWith('Discard the unsaved changes to this story?');
+  await settle();
+  expect(document.querySelector('#confirmation-title').textContent).toBe('Discard your changes?');
+  document.querySelector('#confirmation-cancel').click();
+  await settle();
   expect(document.querySelector('#issue-drawer')).not.toBeNull();
 
-  confirm.mockReturnValue(true);
   document.querySelector('#close-issue').click();
+  await settle();
+  document.querySelector('#confirmation-accept').click();
+  await settle();
   expect(document.querySelector('#issue-drawer')).toBeNull();
 });

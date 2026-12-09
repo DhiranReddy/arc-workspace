@@ -320,7 +320,7 @@ test('readiness exposes weak planning inputs without blocking a preview', async 
   const readiness = document.querySelector('.sprint-readiness');
   expect(readiness.textContent).toContain('Needs review');
   expect(readiness.textContent).toContain('Stabilize checkout payments');
-  expect(readiness.textContent).toContain('Warnings do not block planning');
+  expect(readiness.textContent).toContain('You can plan with warnings showing');
   expect(document.querySelector('#make-plan')).not.toBeNull();
 });
 

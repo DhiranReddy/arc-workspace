@@ -28,7 +28,7 @@ beforeEach(async () => {
   let ledgerRead = 0;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
     const url = String(path);
-    if (url === '/projects/p1/sprints/s1/issues') {
+    if (url.startsWith('/projects/p1/sprints/s1/issues')) {
       ledgerRead += 1;
       if (ledgerRead === 2) {
         return { ok: false, status: 503, json: async () => ({ detail: 'Unavailable' }) };
@@ -42,6 +42,7 @@ beforeEach(async () => {
             number: 1,
             title: 'Delivered story',
             status: 'done',
+            sprint_id: 's1',
             points: 3,
             assignee_id: 'u1',
           },
@@ -84,10 +85,13 @@ test('a failed sprint ledger read can be retried in place', async () => {
   error.querySelector('[data-sprint-ledger="s1"]').click();
   await settle();
 
-  expect(document.querySelector('.sprint-ledger-detail').textContent).toContain(
-    'ATL-1 · Delivered story',
+  const ledger = document.querySelector('.sprint-ledger-detail').textContent;
+  expect(ledger).toContain('ATL-1 · Delivered story');
+  expect(ledger).toContain('Delivered');
+  expect(fetch.mock.calls.map(([path]) => String(path))).toContain(
+    '/projects/p1/sprints/s1/issues?include_carried=true',
   );
   expect(
-    fetch.mock.calls.filter(([path]) => String(path) === '/projects/p1/sprints/s1/issues'),
+    fetch.mock.calls.filter(([path]) => String(path).startsWith('/projects/p1/sprints/s1/issues')),
   ).toHaveLength(3);
 });

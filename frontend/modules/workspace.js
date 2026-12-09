@@ -1,7 +1,7 @@
 import { state } from './state.js';
 import { apiRequest } from './api.js';
 import { requestBlob } from './request.js';
-import { html, localDay, notify } from './format.js';
+import { html, localDay, momentLabel, notify } from './format.js';
 import { confirmAction } from './dialogs.js';
 import {
   activityScope,
@@ -165,7 +165,7 @@ const workspaceNotice = (monthScoped = false) => {
     return `<section class="card business-notice" role="alert"><p>${html(state.workspaceError)} Your last loaded information is still shown.</p><button type="button" class="button small" data-workspace-refresh>Retry refresh</button></section>`;
   return '';
 };
-const date = (value) => (value ? new Date(value).toLocaleString() : '');
+const date = momentLabel;
 
 export const actionDashboard = () => {
   let top = heading('Action inbox', 'Less chasing. A clear place for what needs you.');
@@ -202,7 +202,10 @@ const rhythmDashboard = () => {
   if (!data?.workspace) return top + unavailable();
   top += workspaceNotice();
   const p = data.workspace.preferences;
-  return `${top}<div class="org-grid"><section class="card"><h2>Make Arc yours</h2><form id="work-preferences"><label>Timezone<input id="work-timezone" required value="${html(p.timezone)}" placeholder="Asia/Kolkata" /></label><label>Workday starts at (0–23)<input id="work-start" type="number" min="0" max="23" required value="${p.workday_start}" /></label><div class="org-form-pair"><label>Quiet hours begin<input id="quiet-start" type="number" min="0" max="23" required value="${p.quiet_start}" /></label><label>Quiet hours end<input id="quiet-end" type="number" min="0" max="23" required value="${p.quiet_end}" /></label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Opt-in only. Requires verified email, configured mail and the scheduler. Equal quiet start/end means quiet all day.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
+  // Never saved: suggest this device's timezone rather than the server's UTC.
+  const saved = data.workspace.onboarding?.find((step) => step.view === 'personal')?.complete;
+  const timezone = saved ? p.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return `${top}<div class="org-grid"><section class="card"><h2>Make Arc yours</h2><form id="work-preferences"><label>Timezone<input id="work-timezone" required value="${html(timezone)}" placeholder="Asia/Kolkata" /></label><label>Workday starts at (0–23)<input id="work-start" type="number" min="0" max="23" required value="${p.workday_start}" /></label><div class="org-form-pair"><label>Quiet hours begin<input id="quiet-start" type="number" min="0" max="23" required value="${p.quiet_start}" /></label><label>Quiet hours end<input id="quiet-end" type="number" min="0" max="23" required value="${p.quiet_end}" /></label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Opt-in only. Requires verified email, configured mail and the scheduler. Equal quiet start/end means quiet all day.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
     .filter((b) => new Date(b.ends_at) > new Date())
     .map(
       (b) =>
@@ -286,6 +289,14 @@ export const bindWorkspace = (render) => {
         (input) => input.value,
       ),
     };
+    // Old answers are for another question: clear them before asking again.
+    state.timeSuggestions = null;
+    if (!body.attendee_ids.length) {
+      render();
+      notify('Tick at least one person who needs to be there.');
+      document.querySelector('[name="suggestion-attendee"]')?.focus();
+      return;
+    }
     run(e.submitter, async (t) => {
       const result = await request(`/organizations/${org}/available-times`, 'POST', body, t);
       if (state.token === token && state.organizationId === org)
