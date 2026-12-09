@@ -94,3 +94,24 @@ test('signing out still ends the session when the revoke call fails', async () =
   expect(localStorage.getItem('aas_token')).toBeNull();
   expect(document.querySelector('#auth-form')).not.toBeNull();
 });
+
+test('the page is in the address, so Back, refresh and links land on it', async () => {
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada Lovelace' }));
+  localStorage.setItem('aas_token', 'token');
+  localStorage.setItem('aas_project', JSON.stringify({ id: 'p1', name: 'Atlas', key: 'ATL' }));
+  window.history.pushState({}, '', '/login#backlog');
+  await freshShell();
+
+  // A link to a page opens that page, under the workspace's own address.
+  expect(location.pathname).toBe('/app');
+  expect(location.hash).toBe('#backlog');
+  document.querySelector('.side-nav [data-view="team"]').click();
+  expect(location.hash).toBe('#team');
+
+  window.history.back();
+  await new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+  expect(location.hash).toBe('#backlog');
+  expect(
+    document.querySelector('.side-nav [data-view="backlog"]').getAttribute('aria-current'),
+  ).toBe('page');
+});

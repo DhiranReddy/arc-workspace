@@ -76,7 +76,7 @@ test('the confirmation link confirms, and the banner asking for it goes', async 
   await boot('/verify-email?token=xyz');
 
   expect(posted('/auth/verify-email')).toEqual([{ token: 'xyz' }]);
-  expect(window.location.pathname).toBe('/');
+  expect(window.location.pathname).toBe('/app'); // the workspace's own address, not the homepage
   expect(document.querySelector('.verify-banner')).toBeNull();
 });
 

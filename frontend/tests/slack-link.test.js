@@ -20,6 +20,6 @@ test('the link is used once and taken out of the address', async () => {
   for (let turn = 0; turn < 8; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 
   expect(linked).toEqual([{ token: 'the-token' }]);
-  expect(location.pathname).toBe('/');
+  expect(location.pathname).toBe('/app'); // the workspace's own address, not the homepage
   expect(document.querySelector('#toasts').textContent).toContain('Slack is linked for Atlas');
 });

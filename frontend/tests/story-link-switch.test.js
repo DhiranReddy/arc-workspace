@@ -54,7 +54,7 @@ test('the link opens the other project, its story, and nothing of the first', as
   await wait(200);
   await settle();
 
-  expect(window.location.pathname).toBe('/');
+  expect(window.location.pathname).toBe('/app'); // the workspace's own address, not the homepage
   expect(document.querySelector('.project-select').textContent).toContain('Borealis');
   expect(document.querySelector('#issue-title').value).toBe('Ledger reconciliation');
   const { state } = await import('../modules/state.js');

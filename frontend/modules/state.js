@@ -22,6 +22,31 @@ const emailedToken = (path) =>
 
 // The workspace model: what is on screen, how it is cached, and the reads
 // derived from it. Views read this; only actions and sync write to it.
+/** Every page the workspace can show; the address names one as /app#<page>. */
+export const VIEWS = [
+  'overview',
+  'work',
+  'standup',
+  'backlog',
+  'plan',
+  'memory',
+  'analytics',
+  'sprints',
+  'calendar',
+  'team',
+  'settings',
+  'organization',
+  'operations',
+  'company',
+  'actions',
+  'impact',
+  'personal',
+];
+export const viewInAddress = () => {
+  const name = location.hash.slice(1);
+  return VIEWS.includes(name) ? name : '';
+};
+
 export const state = {
   user: storage('user', null),
   token: rawStorage('token'),
@@ -149,8 +174,8 @@ export const state = {
   memories: storage('memories', []),
   journal: storage('journal', []),
   activities: storage('activities', []),
-  // Remembered so a reload does not throw you back to the overview.
-  view: storage('view', 'overview'),
+  // From the address first (a shared or bookmarked link), then the last page.
+  view: viewInAddress() || storage('view', 'overview'),
   setupDismissed: storage('setupDismissed', false),
   // The month the calendar is showing, as YYYY-MM.
   month: storage('month', localDay().slice(0, 7)),

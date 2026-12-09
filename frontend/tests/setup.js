@@ -66,3 +66,9 @@ afterEach(() => {
   }
   for (const id of intervals.splice(0)) clearInterval(id);
 });
+
+// The app keeps its page in the address (/app#work). One test's page must not
+// become the next test's starting page.
+afterEach(() => {
+  if (location.hash || location.pathname === '/app') history.replaceState(null, '', '/');
+});

@@ -23,5 +23,5 @@ test('declining stops showing the invitation and cleans the url', async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   expect(document.querySelector('#accept-invite')).toBeNull();
-  expect(window.location.pathname).toBe('/');
+  expect(window.location.pathname).toBe('/app'); // the workspace's own address, not the homepage
 });

@@ -50,5 +50,5 @@ test('the story opens once you have signed in', async () => {
 
   expect(document.querySelector('#modal')).toBeNull();
   expect(document.querySelector('#issue-title').value).toBe('Waiting in the backlog');
-  expect(window.location.pathname).toBe('/');
+  expect(window.location.pathname).toBe('/app'); // the workspace's own address, not the homepage
 });

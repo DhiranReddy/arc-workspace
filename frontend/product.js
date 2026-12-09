@@ -24,6 +24,7 @@ import {
   resetWorkspace,
   sprintStatus,
   state,
+  viewInAddress,
 } from './modules/state.js';
 import {
   SYNCED,
@@ -464,6 +465,30 @@ const paintJournalDraftStatus = () => {
     document.querySelector('#journal-text')?.focus();
   };
 };
+/**
+ * The page in the address bar, as /app#<page>, so Back, refresh and a copied
+ * link all land where you were. A page change is a history entry; anything
+ * else only corrects the address in place.
+ */
+const showViewInAddress = () => {
+  if (!state.user || !state.project || state.inviteId || state.resetToken) return;
+  // The desktop app loads a local file, whose path must not change.
+  const path = window.__TAURI__ ? location.pathname : '/app';
+  if (location.pathname === path && location.hash === `#${state.view}`) return;
+  const address = `${path}${location.search}#${state.view}`;
+  if (location.pathname === path && viewInAddress()) history.pushState(null, '', address);
+  else history.replaceState(null, '', address);
+};
+window.addEventListener('popstate', () => {
+  const view = viewInAddress();
+  if (!view || view === state.view || !state.user) return;
+  state.view = view;
+  state.inboxOpen = false;
+  persist();
+  render();
+});
+
+let renderedView;
 const render = ({ keepTyped = false } = {}) => {
   if (!state.user || !state.project || state.view !== 'settings') state.profileRequest?.abort();
   releasePrivateAttachments(state.user ? state.token : '');
@@ -542,6 +567,9 @@ const render = ({ keepTyped = false } = {}) => {
         : appTemplate()
       : authTemplate(authMode);
   bind();
+  // Another project starts at the top, not where the last one was scrolled to.
+  if (!sameWorkspace && document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  showViewInAddress();
   restoreTyped(typed);
   const drawnDrawer = document.getElementById('issue-drawer');
   if (drawnDrawer) {
