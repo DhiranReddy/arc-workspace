@@ -102,12 +102,15 @@ def build_standup(
         )
 
     remaining = [day for day in sprint_weekdays(sprint) if day >= today]
-    done_points = sum(issue.story_points for issue in issues if issue.status is WorkStatus.DONE)
     return SprintStandup(
         sprint_id=sprint.id,
         since=since,
         days_left=len(remaining),
-        points_left=max(0, sprint.committed_story_points - done_points),
+        # The work on the board, not the commitment: a 40-point commitment
+        # with one 3-point story has 3 points left, not 40.
+        points_left=sum(
+            issue.story_points for issue in issues if issue.status is not WorkStatus.DONE
+        ),
         people=people,
         ownerless_in_flight=[
             issue.title

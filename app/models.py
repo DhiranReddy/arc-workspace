@@ -759,6 +759,10 @@ class Sprint(SprintCreate):
     # Capacity facts are frozen at closure. Identity still resolves live so account
     # deletion and offboarding do not leave private profile data in old sprints.
     closed_capacity: list[SprintCapacitySnapshot] = Field(default_factory=list)
+    # Stories still open at closure, which moved on to the next sprint or the
+    # backlog. Without them a closed sprint read "0 of 0 stories" and its
+    # retrospective forgot the work it did not finish.
+    carried_issue_ids: list[UUID] = Field(default_factory=list)
     project_id: UUID
 
 

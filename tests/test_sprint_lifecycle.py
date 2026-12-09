@@ -168,6 +168,16 @@ def test_closing_without_a_target_returns_the_work_to_the_backlog() -> None:
     assert [
         i["title"] for i in client.get(f"/projects/{project['id']}/backlog", headers=headers).json()
     ] == ["Unfinished"]
+    # The closed sprint still remembers it had two stories, not one: its
+    # history and ledger count what it handed on.
+    history = client.get(f"/projects/{project['id']}/history", headers=headers).json()
+    row = next(r for r in history["sprints"] if r["sprint_id"] == sprint["id"])
+    assert (row["stories"], row["done_stories"]) == (2, 1)
+    ledger = client.get(
+        f"/projects/{project['id']}/sprints/{sprint['id']}/issues?include_carried=true",
+        headers=headers,
+    ).json()
+    assert sorted(i["title"] for i in ledger) == ["Finished", "Unfinished"]
 
 
 def test_a_sprint_closes_once_and_then_stops_changing() -> None:

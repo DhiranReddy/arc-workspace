@@ -131,10 +131,14 @@ def test_in_flight_work_with_no_owner_is_surfaced_separately() -> None:
 # --- where the sprint stands --------------------------------------------
 
 def test_the_standup_says_how_much_sprint_is_left() -> None:
-    issues = [story('Done', ADA, WorkStatus.DONE, date(2026, 9, 9), points=8)]
+    issues = [
+        story('Done', ADA, WorkStatus.DONE, date(2026, 9, 9), points=8),
+        story('Open', ADA, WorkStatus.TODO, points=5),
+    ]
     result = standup(issues, today=date(2026, 9, 10))
 
-    assert result.points_left == 12
+    # The unfinished work on the board, never the commitment minus what is done.
+    assert result.points_left == 5
     assert result.days_left == 7          # 10th to 18th inclusive, weekdays only
     assert result.since == date(2026, 9, 9)
 

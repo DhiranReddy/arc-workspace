@@ -114,6 +114,10 @@ def _points(value, largest: int = 13) -> int:
     return min((p for p in POINT_SCALE if p <= largest), key=lambda p: abs(p - wanted))
 
 
+def _count(number: int, one: str, many: str) -> str:
+    return f"{number} {one if number == 1 else many}"
+
+
 def _key(project: Project, issue: Issue) -> str:
     return f"{project.key}-{issue.number}" if issue.number else issue.title
 
@@ -283,13 +287,21 @@ def split_story(project: Project, issue: Issue) -> StorySplit:
     return StorySplit(parts=parts[:5], generated_by=model.name())
 
 
+def carried_issues(project_id, sprint: Sprint) -> list[Issue]:
+    """The stories that left this sprint unfinished when it closed, as they are now."""
+    found = (store.get_issue(issue_id) for issue_id in sprint.carried_issue_ids)
+    return [issue for issue in found if issue and issue.project_id == project_id]
+
+
 def retrospective(project: Project, sprint: Sprint, today) -> Retrospective:
     """The sprint looked back on. The facts are always there; the reading of them
     -- what went well, what to change -- is the model's, or the rules'."""
-    issues = store.get_sprint_issues(sprint.id)
+    carried = carried_issues(project.id, sprint)
+    issues = store.get_sprint_issues(sprint.id) + carried
     members = {m.id: m for m in store.get_project_members(project)}
-    done = [i for i in issues if i.status is WorkStatus.DONE]
-    open_ = [i for i in issues if i.status is not WorkStatus.DONE]
+    # A carried story finished later, in another sprint, was still unfinished here.
+    done = [i for i in issues if i.status is WorkStatus.DONE and i not in carried]
+    open_ = [i for i in issues if i not in done]
     delivered = sum(i.story_points for i in done)
     committed = sprint.committed_story_points
     share = round(delivered / committed * 100) if committed else 0
@@ -304,7 +316,7 @@ def retrospective(project: Project, sprint: Sprint, today) -> Retrospective:
     risks = story_risks(issues, daily, rate, min(today, sprint.end_date))
 
     facts = [f"Delivered {delivered} of {committed} committed points ({share}%)."]
-    facts.append(f"{len(done)} of {len(issues)} stories finished.")
+    facts.append(f"{len(done)} of {_count(len(issues), 'story', 'stories')} finished.")
     if open_:
         unfinished = ", ".join(f"{_key(project, i)} {i.title}" for i in open_[:8])
         facts.append(f"Not finished: {unfinished}.")
@@ -353,14 +365,21 @@ def retrospective(project: Project, sprint: Sprint, today) -> Retrospective:
     if share >= 80:
         went_well.append(f"Delivered {share}% of what was committed.")
     if done:
-        went_well.append(f"Finished {len(done)} stories.")
+        went_well.append(f"Finished {_count(len(done), 'story', 'stories')}.")
     to_improve = []
     if open_:
-        to_improve.append(f"{len(open_)} stories did not finish and carry over or return.")
+        to_improve.append(
+            f"{_count(len(open_), 'story', 'stories')} did not finish"
+            + (" and went to the next sprint or the backlog." if sprint.closed_at else ".")
+        )
     if blocked:
-        to_improve.append(f"{len(blocked)} stories spent the sprint waiting on other work.")
+        to_improve.append(
+            f"{_count(len(blocked), 'story', 'stories')} spent the sprint waiting on other work."
+        )
     if risks:
-        to_improve.append(f"{len(risks)} stories ran well past what their size usually takes.")
+        to_improve.append(
+            f"{_count(len(risks), 'story', 'stories')} ran well past what their size usually takes."
+        )
     return Retrospective(
         sprint_id=sprint.id,
         facts=facts,
@@ -668,20 +687,26 @@ def stories_from_notes(project: Project, notes: str, private: bool = False) -> S
         if private
         else "These are team meeting notes."
     )
-    data = (
-        _json(
-            model.ask(
-                NOTES_SYSTEM,
-                json.dumps(
-                    {"privacy_boundary": boundary, "notes": notes.strip()},
-                    ensure_ascii=False,
-                    sort_keys=True,
-                ),
-                max_tokens=1800,
-            )
+    data = _json(
+        model.ask(
+            NOTES_SYSTEM,
+            json.dumps(
+                {"privacy_boundary": boundary, "notes": notes.strip()},
+                ensure_ascii=False,
+                sort_keys=True,
+            ),
+            max_tokens=1800,
         )
-        or {}
     )
+    if data is None:
+        # No answer is not an empty answer: blaming the notes sent people
+        # rewording a decision that was plainly there.
+        return StoriesFromNotes(
+            stories=[],
+            private=private,
+            generated_by="rules",
+            note="The model did not answer, so nothing was read from the notes. Try again.",
+        )
     have = {
         issue.id: _words(issue.title)
         for issue in store.get_project_issues(project)

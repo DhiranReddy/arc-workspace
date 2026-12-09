@@ -148,10 +148,18 @@ def sprint_retrospective(
 ) -> Retrospective:
     """A draft retrospective. Kept only if the team saves it to its memory."""
     project, sprint = require_project_sprint(project_id, sprint_id, user)
+    today = project_today(project)
+    # On day one there is nothing to look back on, and the rules called every
+    # open story "did not finish".
+    if not sprint.closed_at and today < sprint.end_date:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "A retrospective can be drafted from the sprint's last day, or once it is closed."
+            ),
+        )
     ratelimit.ai_budget(user["id"])
-    return _checked(
-        project_id, user, retrospective(project, sprint, project_today(project))
-    )
+    return _checked(project_id, user, retrospective(project, sprint, today))
 
 
 @router.post(

@@ -75,6 +75,7 @@ from ..standup import build_standup
 from ..store import store
 from ..transactions import atomic_write
 from ..workspace_models import CommentDraftRecord
+from ..writer import carried_issues
 from .epics import check_epic
 from .timers import settle_issue_timers
 
@@ -239,8 +240,9 @@ def get_project_history(
     drag. These are those sums -- a row per sprint and a figure per person.
     """
     project = require_project_member(project_id, user)
+    # Work carried out of a closed sprint still counts as its unfinished stories.
     totals = {
-        sprint.id: SprintTotals(sprint_id=sprint.id)
+        sprint.id: SprintTotals(sprint_id=sprint.id, stories=len(sprint.carried_issue_ids))
         for sprint in store.get_project_sprints(project_id)
     }
     # ponytail: reads every issue and log to add them up. A $group pipeline in
@@ -643,12 +645,18 @@ def list_project_sprint_issues(
     response: Response,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    include_carried: bool = False,
     user: dict[str, str] = Depends(current_user),
 ) -> list[IssueWithComments]:
     """The sprint's stories, each with how many comments it has, which is what
-    the board shows so a question on a story is seen without opening it."""
-    project, _ = require_project_sprint(project_id, sprint_id, user)
+    the board shows so a question on a story is seen without opening it.
+
+    `include_carried` adds what a closed sprint handed on unfinished, for its
+    ledger; the board never wants those."""
+    project, sprint = require_project_sprint(project_id, sprint_id, user)
     issues = store.get_sprint_issues(sprint_id)
+    if include_carried:
+        issues += carried_issues(project_id, sprint)
     response.headers["X-Total-Count"] = str(len(issues))
     issues = issues[offset : offset + limit]
     said = Counter(comment.issue_id for comment in store.get_comments_on([i.id for i in issues]))
@@ -1609,6 +1617,7 @@ def _close_project_sprint(project_id, sprint_id, payload, user):
         )
         for row in closing_members
     ]
+    sprint.carried_issue_ids = [issue.id for issue in unfinished]
     sprint.closed_at = datetime.now(UTC)
     sprint.version += 1
     store.save_sprint(sprint)

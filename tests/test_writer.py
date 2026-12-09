@@ -226,6 +226,10 @@ def test_the_retrospective_always_carries_the_facts() -> None:
     make_issue(client, ada, project, sprint, "Shipped", 8, status="done")
     make_issue(client, ada, project, sprint, "Slipped", 5)
     path = f"{base}/sprints/{sprint['id']}/retro"
+    # Too early while the sprint still runs: nothing to look back on yet.
+    assert client.post(path, headers=ada).status_code == 409
+    closed = client.post(f"{base}/sprints/{sprint['id']}/close", headers=ada, json={})
+    assert closed.status_code == 200
 
     with with_model(None):
         rules = client.post(path, headers=ada).json()
@@ -233,6 +237,8 @@ def test_the_retrospective_always_carries_the_facts() -> None:
         written = client.post(path, headers=ada).json()
 
     assert rules["facts"][0] == "Delivered 8 of 20 committed points (40%)."
+    # The slipped story left for the backlog at closing and is still counted.
+    assert rules["facts"][1] == "1 of 2 stories finished."
     assert any("Slipped" in fact for fact in rules["facts"])
     assert rules["to_improve"] and rules["generated_by"] == "rules"
     assert written["went_well"] == ["a", "b", "c", "d"]  # four at most

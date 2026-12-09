@@ -43,8 +43,8 @@ def test_weekdays_skip_the_weekend() -> None:
     assert all(day.weekday() < 5 for day in days)
 
 
-def test_ideal_line_runs_from_the_commitment_to_zero() -> None:
-    series = build_burndown(SPRINT, [], today=SPRINT.end_date)
+def test_ideal_line_runs_from_the_scoped_points_to_zero() -> None:
+    series = build_burndown(SPRINT, [issue(20)], today=SPRINT.end_date)
     assert series[0].ideal_remaining == 20.0
     assert series[-1].ideal_remaining == 0.0
     ideals = [point.ideal_remaining for point in series]
@@ -55,7 +55,7 @@ def test_actual_line_falls_as_issues_complete_and_stops_at_today() -> None:
     issues = [
         issue(5, WorkStatus.DONE, date(2026, 9, 8)),
         issue(3, WorkStatus.DONE, date(2026, 9, 10)),
-        issue(7, WorkStatus.TODO),
+        issue(12, WorkStatus.TODO),
     ]
     series = build_burndown(SPRINT, issues, today=date(2026, 9, 11))
     plotted = {point.day: point.actual_remaining for point in series}
@@ -78,22 +78,32 @@ def test_a_single_day_sprint_does_not_divide_by_zero() -> None:
         end_date=date(2026, 9, 7),
         committed_story_points=3,
     )
-    series = build_burndown(one_day, [], today=date(2026, 9, 7))
+    story = Issue(project_id=one_day.project_id, sprint_id=one_day.id, title='w', story_points=3)
+    series = build_burndown(one_day, [story], today=date(2026, 9, 7))
     assert [point.ideal_remaining for point in series] == [3.0]
 
 
 def test_work_finished_on_a_weekend_is_not_lost() -> None:
     saturday = date(2026, 9, 12)
-    series = build_burndown(SPRINT, [issue(8, WorkStatus.DONE, saturday)], today=SPRINT.end_date)
+    series = build_burndown(
+        SPRINT, [issue(8, WorkStatus.DONE, saturday), issue(12)], today=SPRINT.end_date
+    )
     plotted = {point.day: point.actual_remaining for point in series}
 
     assert plotted[date(2026, 9, 11)] == 20   # the Friday before
     assert plotted[date(2026, 9, 14)] == 12   # the Monday after picks it up
 
 
+def test_the_burndown_starts_at_the_board_not_the_commitment() -> None:
+    # Committed to 20, one 3-point story scoped: 3 points of work, not 20.
+    series = build_burndown(SPRINT, [issue(3)], today=SPRINT.start_date)
+    assert series[0].actual_remaining == 3
+    assert series[0].ideal_remaining == 3.0
+
+
 def test_work_finished_before_the_sprint_opened_counts_from_day_one() -> None:
     series = build_burndown(
-        SPRINT, [issue(6, WorkStatus.DONE, date(2026, 9, 1))], today=SPRINT.end_date
+        SPRINT, [issue(6, WorkStatus.DONE, date(2026, 9, 1)), issue(14)], today=SPRINT.end_date
     )
     assert series[0].actual_remaining == 14
 
