@@ -332,6 +332,36 @@ def ask(system: str, prompt: str, max_tokens: int = 1000, **options) -> str | No
             _release_scope_slot(scope)
 
 
+# Nemotron reasons before it answers, and the reasoning counts against
+# max_tokens: a 700-token story draft ran out before a word of JSON came back,
+# so drafting, retros and notes all fell back to rules while the 4000-token
+# callers worked. Every prompt here asks for a short structured answer, so
+# reasoning is switched off, and the floor covers a model that ignores that.
+_NVIDIA_MIN_OUTPUT_TOKENS = 2048
+
+
+def _nvidia_request(system: str, prompt: str, max_tokens: int) -> dict:
+    return {
+        "model": settings.nvidia_model,
+        "max_tokens": max(
+            max_tokens, min(_NVIDIA_MIN_OUTPUT_TOKENS, settings.model_max_output_tokens)
+        ),
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+        "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+    }
+
+
+def _without_reasoning(text) -> str | None:
+    """The answer, without a <think> block a reasoning model put before it."""
+    if not isinstance(text, str):
+        return None
+    text = text.rsplit("</think>", 1)[-1].strip()
+    return text or None
+
+
 def _ask_nvidia(system: str, prompt: str, max_tokens: int) -> str | None:
     if not settings.nvidia_api_key:
         return None
@@ -348,14 +378,7 @@ def _ask_nvidia(system: str, prompt: str, max_tokens: int) -> str | None:
             max_retries=settings.model_max_retries,
         )
         try:
-            response = client.chat.completions.create(
-                model=settings.nvidia_model,
-                max_tokens=max_tokens,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": prompt},
-                ],
-            )
+            response = client.chat.completions.create(**_nvidia_request(system, prompt, max_tokens))
         finally:
             client.close()
         choices = getattr(response, "choices", [])
@@ -365,8 +388,10 @@ def _ask_nvidia(system: str, prompt: str, max_tokens: int) -> str | None:
         if getattr(choice, "finish_reason", None) == "length":
             logger.warning("The NVIDIA model response reached its output limit")
             return None
-        text = getattr(getattr(choice, "message", None), "content", None)
-        return text.strip() if isinstance(text, str) and text.strip() else None
+        text = _without_reasoning(getattr(getattr(choice, "message", None), "content", None))
+        if not text:
+            logger.warning("The NVIDIA model returned no answer text")
+        return text
     except Exception as error:
         logger.warning(
             "The NVIDIA model call failed (%s); answering from rules", type(error).__name__
@@ -641,13 +666,7 @@ def _stream_nvidia(system: str, prompt: str, max_tokens: int) -> Iterator[str]:
             if control.stopped():
                 return
         answer = client.chat.completions.create(
-            model=settings.nvidia_model,
-            max_tokens=max_tokens,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": prompt},
-            ],
-            stream=True,
+            **_nvidia_request(system, prompt, max_tokens), stream=True
         )
         if control:
             control.register(answer.close)

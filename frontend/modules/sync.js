@@ -11,7 +11,7 @@ import {
   state,
 } from './state.js';
 import { localDay } from './format.js';
-import { requestJson, SYNC_TIMEOUT_MS } from './request.js';
+import { requestJson, REQUEST_TIMEOUT_MS, SYNC_TIMEOUT_MS } from './request.js';
 
 // Hydration from the API. Announces itself with an event rather than calling
 // render directly, which would make state, views and the shell circular.
@@ -141,7 +141,7 @@ export const syncProjectFromApi = async () => {
       feed.loading = true;
       feed.error = '';
     }
-  const request = async (path, paged = false) => {
+  const request = async (path, paged = false, timeoutMs = SYNC_TIMEOUT_MS) => {
     try {
       const {
         response,
@@ -149,7 +149,7 @@ export const syncProjectFromApi = async () => {
         unreadable,
       } = await requestJson(`${base}${path}`, {
         headers,
-        timeoutMs: SYNC_TIMEOUT_MS,
+        timeoutMs,
       });
       if (!response.ok || unreadable) {
         failures.push({ path, status: response.status });
@@ -391,7 +391,9 @@ export const syncProjectFromApi = async () => {
         if (standup !== undefined && standupDay === state.standupDay) state.standup = standup;
         // Read again when the standup is next shown: it may have changed.
         state.slackPreview = undefined;
-        readNarrative(get, path, stillHere);
+        // The brief waits on a model, which takes longer than a plain read:
+        // at the 15-second sync deadline it was cut off every time.
+        readNarrative((brief) => request(brief, false, REQUEST_TIMEOUT_MS), path, stillHere);
       } else {
         state.issues = [];
         state.summary = null;

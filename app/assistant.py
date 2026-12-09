@@ -640,4 +640,16 @@ def _by_rules(ws: Workspace, question: str, asker: dict[str, str]) -> str:
             "workspace directly: ask who has room, what is at risk, what a teammate is "
             "working on, or ask me to draft your standup."
         )
-    return "\n\n".join(parts)
+    elif re.search(r"\b(suggest|recommend|next step|should)\b", asked):
+        # The rules can report; they cannot advise. Say so rather than ignore it.
+        parts.append(
+            "Suggesting next steps needs a model. The facts above are what the workspace records."
+        )
+    # A line found by two questions ("who is overloaded and at risk?") once.
+    seen: set[str] = set()
+    kept = []
+    for part in parts:
+        lines = [line for line in part.split("\n") if not (line in seen or seen.add(line))]
+        if lines:
+            kept.append("\n".join(lines))
+    return "\n\n".join(kept)

@@ -67,13 +67,32 @@ def test_nvidia_uses_the_openai_compatible_chat_api_and_closes_the_client() -> N
     }
     assert client.chat.completions.create.call_args.kwargs == {
         "model": "nvidia/test-model",
-        "max_tokens": 240,
+        # Raised to the floor: reasoning must not starve a short answer.
+        "max_tokens": 2048,
         "messages": [
             {"role": "system", "content": "system"},
             {"role": "user", "content": "prompt"},
         ],
+        "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
     }
     client.close.assert_called_once()
+
+
+def test_nvidia_answers_without_the_reasoning_before_them() -> None:
+    client = MagicMock()
+    client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                finish_reason="stop",
+                message=SimpleNamespace(content='<think>a {draft} idea</think>\n{"title": "x"}'),
+            )
+        ]
+    )
+    with (
+        patch.object(model.settings, "nvidia_api_key", "nvapi-test"),
+        patch("openai.OpenAI", return_value=client),
+    ):
+        assert model._ask_nvidia("system", "prompt", 700) == '{"title": "x"}'
 
 
 def test_nvidia_requires_a_key_and_rejects_truncated_output() -> None:
