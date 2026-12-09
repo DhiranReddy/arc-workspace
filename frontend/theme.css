@@ -4656,11 +4656,11 @@ input[type='checkbox'] {
   background: color-mix(in srgb, var(--mint) 35%, var(--surface));
   color: var(--accent-2);
 }
-.journal-day .entry {
+.journal-day .journal-line {
   flex: 1;
   min-width: 0;
 }
-.journal-day .entry span {
+.journal-day .journal-line span {
   font-size: 15px;
   font-weight: 500;
   line-height: 1.4;

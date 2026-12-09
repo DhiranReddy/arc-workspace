@@ -4704,7 +4704,7 @@ const journal = (tabs) => {
               <ul>${entries
                 .map(
                   (entry) =>
-                    `<li>${icon('check', 18)}<div class="entry"><span>${html(entry.text)}</span></div><em class="tag${entry.shared === false ? ' watch' : ' mint'}">${entry.shared === false ? 'Kept private' : 'Standup shared'}</em><small class="entry-time">${stamp(entry)}</small><button class="icon-button danger" data-unlog="${entry.id}" aria-label="Remove: ${html(entry.text)}">${icon('delete', 18)}</button></li>`,
+                    `<li>${icon('check', 18)}<div class="journal-line"><span>${html(entry.text)}</span></div><em class="tag${entry.shared === false ? ' watch' : ' mint'}">${entry.shared === false ? 'Kept private' : 'Standup shared'}</em><small class="entry-time">${stamp(entry)}</small><button class="icon-button danger" data-unlog="${entry.id}" aria-label="Remove: ${html(entry.text)}">${icon('delete', 18)}</button></li>`,
                 )
                 .join('')}</ul>
             </section>`,
