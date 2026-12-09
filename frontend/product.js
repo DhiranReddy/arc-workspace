@@ -815,7 +815,7 @@ const openPalette = () => {
       persist();
       render();
       const row = document.querySelector(`[data-member="${CSS.escape(id)}"]`);
-      row?.scrollIntoView({ block: 'center' });
+      row?.scrollIntoView?.({ block: 'center' });
       row?.setAttribute('tabindex', '-1');
       row?.focus();
     },
@@ -2894,7 +2894,7 @@ const bind = () => {
         render();
         // A link to one part of a page lands on that part, not the top.
         const target = button.dataset.thenScroll;
-        if (target) document.querySelector(target)?.scrollIntoView({ block: 'start' });
+        if (target) document.querySelector(target)?.scrollIntoView?.({ block: 'start' });
       }),
   );
   document.querySelector('#project-switch')?.addEventListener('click', () => modal('project'));
@@ -3205,7 +3205,7 @@ const bind = () => {
     state.tidy = {};
     checkBacklog();
     // The result opens above the list; bring it to where the button was pressed.
-    document.querySelector('.panel.tidy')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    document.querySelector('.panel.tidy')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   });
   document.querySelector('#tidy-retry')?.addEventListener('click', checkBacklog);
   document.querySelector('#tidy-close')?.addEventListener('click', () => {
