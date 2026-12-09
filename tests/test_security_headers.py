@@ -65,3 +65,22 @@ def test_production_rejects_unexpected_hosts_and_allows_explicit_probe_host() ->
     assert unexpected.status_code == 400
     assert unexpected.text == "Invalid host header"
     assert unexpected.headers["x-content-type-options"] == "nosniff"
+
+
+def test_api_docs_page_may_load_swagger_but_no_other_script() -> None:
+    import base64
+    import hashlib
+    import re
+
+    response = TestClient(app).get("/docs")
+    policy = response.headers["content-security-policy"]
+    inline = re.search(r"<script>(.*?)</script>", response.text, re.S).group(1)
+    digest = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+
+    assert response.status_code == 200
+    assert "script-src 'self' https://cdn.jsdelivr.net 'sha256-" + digest + "'" in policy
+    assert "'unsafe-inline'" not in policy.split("script-src", 1)[1].split(";", 1)[0]
+    assert "frame-ancestors 'none'" in policy
+    assert TestClient(app).get("/health").headers["content-security-policy"] == (
+        CONTENT_SECURITY_POLICY
+    )

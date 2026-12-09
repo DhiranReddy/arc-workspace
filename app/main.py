@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import hashlib
 import html
 import json
 import logging
@@ -9,6 +11,7 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -109,7 +112,31 @@ async def lifespan(_: FastAPI):
 # extension and would call it text/plain.
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
-app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan, docs_url=None)
+
+
+# Swagger UI loads from a CDN and starts with an inline script, both of which
+# the site-wide policy blocks. This page alone allows that CDN and that one
+# script, by hash; SecurityHeaders keeps a policy a response already sets.
+_docs_page = get_swagger_ui_html(openapi_url=app.openapi_url, title=f"{app.title} API")
+_docs_script = re.search(rb"<script>(.*?)</script>", _docs_page.body, re.S).group(1)
+DOCS_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+    "script-src 'self' https://cdn.jsdelivr.net "
+    f"'sha256-{base64.b64encode(hashlib.sha256(_docs_script).digest()).decode()}'; "
+    "style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; connect-src 'self'"
+)
+
+
+@app.get("/docs", include_in_schema=False)
+def api_docs() -> HTMLResponse:
+    return HTMLResponse(
+        _docs_page.body,
+        headers={"content-security-policy": DOCS_CONTENT_SECURITY_POLICY},
+    )
+
+
 app.include_router(business_router)
 app.include_router(company_router)
 
