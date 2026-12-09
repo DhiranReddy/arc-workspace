@@ -9625,7 +9625,11 @@ body {
 }
 
 .content:has(.board) .board {
-  grid-template-columns: repeat(var(--board-columns, 5), minmax(220px, 1fr));
+  /* One track per shown column (the board hides some), sized so five fit a
+     laptop's content width; narrower windows scroll. */
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(176px, 1fr);
   gap: 12px;
   padding: 4px 1px 12px;
   overflow-x: auto;
@@ -9633,7 +9637,7 @@ body {
 }
 
 .content:has(.board) .board-column {
-  min-width: 220px;
+  min-width: 176px;
   padding: 10px 8px 12px;
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -9764,7 +9768,7 @@ body {
   }
 
   .content:has(.board) .board {
-    grid-template-columns: repeat(var(--board-columns, 5), minmax(84vw, 84vw));
+    grid-auto-columns: 84vw;
     margin-inline: -15px;
     padding-inline: 15px;
     scroll-padding-inline: 15px;
