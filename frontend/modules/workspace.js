@@ -12,6 +12,12 @@ import {
 } from './activity.js';
 import { appearanceSnapshot, applyAppearance } from './appearance.js';
 // An hour of the day (0–23) picked as a time, e.g. 09:00.
+/** Every timezone this browser knows, with the chosen one kept even if it is an old alias. */
+const zones = (chosen) => {
+  const known = Intl.supportedValuesOf?.('timeZone') || [];
+  return known.includes(chosen) ? known : [chosen, ...known];
+};
+
 const hourSelect = (id, value) =>
   `<select id="${id}" required>${Array.from({ length: 24 }, (_, hour) => `<option value="${hour}" ${hour === Number(value) ? 'selected' : ''}>${String(hour).padStart(2, '0')}:00</option>`).join('')}</select>`;
 
@@ -206,7 +212,16 @@ const rhythmDashboard = () => {
   // Never saved: suggest this device's timezone rather than the server's UTC.
   const saved = data.workspace.onboarding?.find((step) => step.view === 'personal')?.complete;
   const timezone = saved ? p.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return `${top}<div class="org-grid"><section class="card"><h2>Make Arc yours</h2><form id="work-preferences"><label>Timezone<input id="work-timezone" list="work-timezones" required autocomplete="off" value="${html(timezone)}" placeholder="Asia/Kolkata" /></label><datalist id="work-timezones">${(Intl.supportedValuesOf?.('timeZone') || []).map((zone) => `<option value="${zone}"></option>`).join('')}</datalist><label>Workday starts at${hourSelect('work-start', p.workday_start)}</label><div class="org-form-pair"><label>Quiet hours begin${hourSelect('quiet-start', p.quiet_start)}</label><label>Quiet hours end${hourSelect('quiet-end', p.quiet_end)}</label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Off unless you turn it on, and sent only to a confirmed email address. The same begin and end time keeps the whole day quiet.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
+  return `${top}<div class="org-grid"><section class="card"><h2>Make Arc yours</h2><form id="work-preferences"><label>Timezone<select id="work-timezone" required>${zones(
+    timezone,
+  )
+    .map(
+      (zone) =>
+        `<option value="${html(zone)}"${zone === timezone ? ' selected' : ''}>${html(zone.replaceAll('_', ' '))}</option>`,
+    )
+    .join(
+      '',
+    )}</select></label>${saved ? '' : `<p class="muted-note">Suggested from this device. Arc keeps using ${html(p.timezone)} until you save.</p>`}<label>Workday starts at${hourSelect('work-start', p.workday_start)}</label><div class="org-form-pair"><label>Quiet hours begin${hourSelect('quiet-start', p.quiet_start)}</label><label>Quiet hours end${hourSelect('quiet-end', p.quiet_end)}</label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Off unless you turn it on, and sent only to a confirmed email address. The same begin and end time keeps the whole day quiet.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
     .filter((b) => new Date(b.ends_at) > new Date())
     .map(
       (b) =>

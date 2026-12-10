@@ -110,7 +110,8 @@ def test_a_closed_sprint_burns_what_it_carried_and_stops_on_its_close() -> None:
         closed, [issue(5, WorkStatus.DONE, date(2026, 9, 7))], SPRINT.end_date, carried_points=3
     )
     assert series[0].ideal_remaining == 8.0
-    assert [point.actual_remaining for point in series[:3]] == [3, 3, None]
+    assert [point.actual_remaining for point in series] == [3, 3]
+    assert series[-1].day == date(2026, 9, 8)
 
 
 def test_work_finished_before_the_sprint_opened_counts_from_day_one() -> None:

@@ -125,7 +125,10 @@
 }
 
 .content .business-entry {
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.6fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  /* Day and workspace keep room for their names; the activity note takes the rest. */
+  grid-template-columns:
+    minmax(128px, 1fr) minmax(72px, 0.5fr) minmax(156px, 1.2fr) minmax(0, 1.6fr)
+    auto;
 }
 
 .content .metrics {

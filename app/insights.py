@@ -40,8 +40,8 @@ def build_burndown(
     the line at 40 showed 37 points of work that never existed.
 
     A closed sprint's unfinished stories have left its board, but they were on
-    it while it ran: `carried_points` puts them back, and its line stops on
-    the day it closed instead of running flat to today.
+    it while it ran: `carried_points` puts them back, and its chart ends on
+    the day it closed instead of running on to the planned end.
     """
     weekdays = sprint_weekdays(sprint)
     if not weekdays:
@@ -55,6 +55,11 @@ def build_burndown(
         for issue in issues
         if issue.status is WorkStatus.DONE and issue.completed_on
     ]
+
+    # A closed sprint's chart ends on its close: no days, and no ideal line,
+    # after it. The pace stays the planned one, so an early close reads as such.
+    if sprint.closed_at:
+        weekdays = [day for day in weekdays if day <= today] or weekdays[:1]
 
     series: list[BurndownPoint] = []
     for index, day in enumerate(weekdays):
