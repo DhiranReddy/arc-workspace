@@ -107,6 +107,7 @@ export const refreshWorkspace = async () => {
       month: selectedMonth,
     };
     state.workspaceError = '';
+    adoptDeviceZone(workspace, token);
   } catch (error) {
     if (!here()) return;
     const cached = state.workspaceData;
@@ -161,10 +162,31 @@ export const ensureWorkspace = () => {
   if (Date.now() >= due || (needed && !state.workspaceError)) refreshWorkspace();
 };
 
+/**
+ * Nobody has chosen a timezone yet: store this device's instead of the server's UTC,
+ * so reminders and the times on screen agree from the first visit.
+ */
+const adoptDeviceZone = (workspace, token) => {
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const p = workspace?.preferences;
+  const saved = workspace?.onboarding?.find((step) => step.view === 'personal')?.complete;
+  if (saved || !p || !device || p.timezone === device) return;
+  request('/auth/me/workspace/preferences', 'PUT', { ...p, timezone: device }, token)
+    .then(() => {
+      if (token !== state.token || state.workspaceData?.workspace !== workspace) return;
+      p.timezone = device;
+      changed();
+    })
+    .catch(() => {});
+};
+
 const heading = (title, subtitle) =>
   `<div class="page-head workspace-page-head"><div class="page-title"><p class="page-eyebrow">Your personal workspace</p><h1>${title}</h1><p class="subhead">${subtitle}</p></div><button class="button" data-workspace-refresh>Refresh</button></div>`;
+// "Try again" only once a load has failed; until then it is still on its way.
 const unavailable = () =>
-  `<section class="card"><p role="status">${html(state.workspaceError || 'Loading your workspace…')}</p><button class="button" data-workspace-refresh>Try again</button></section>`;
+  state.workspaceError
+    ? `<section class="card"><p role="alert">${html(state.workspaceError)}</p><button class="button" data-workspace-refresh>Try again</button></section>`
+    : '<section class="card workspace-loading" role="status"><span class="spinner" aria-hidden="true"></span><p>Loading your workspace…</p></section>';
 const workspaceNotice = (monthScoped = false) => {
   const cached = state.workspaceData;
   if (!cached || (monthScoped && cached.month !== month())) return '';
@@ -209,9 +231,7 @@ const rhythmDashboard = () => {
   if (!data?.workspace) return top + unavailable();
   top += workspaceNotice();
   const p = data.workspace.preferences;
-  // Never saved: suggest this device's timezone rather than the server's UTC.
-  const saved = data.workspace.onboarding?.find((step) => step.view === 'personal')?.complete;
-  const timezone = saved ? p.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timezone = p.timezone;
   return `${top}<div class="org-grid"><section class="card"><h2>Make Arc yours</h2><form id="work-preferences"><label>Timezone<select id="work-timezone" required>${zones(
     timezone,
   )
@@ -221,7 +241,7 @@ const rhythmDashboard = () => {
     )
     .join(
       '',
-    )}</select></label>${saved ? '' : `<p class="muted-note">Suggested from this device. Arc keeps using ${html(p.timezone)} until you save.</p>`}<label>Workday starts at${hourSelect('work-start', p.workday_start)}</label><div class="org-form-pair"><label>Quiet hours begin${hourSelect('quiet-start', p.quiet_start)}</label><label>Quiet hours end${hourSelect('quiet-end', p.quiet_end)}</label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Off unless you turn it on, and sent only to a confirmed email address. The same begin and end time keeps the whole day quiet.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
+    )}</select></label><label>Workday starts at${hourSelect('work-start', p.workday_start)}</label><div class="org-form-pair"><label>Quiet hours begin${hourSelect('quiet-start', p.quiet_start)}</label><label>Quiet hours end${hourSelect('quiet-end', p.quiet_end)}</label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Off unless you turn it on, and sent only to a confirmed email address. The same begin and end time keeps the whole day quiet.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
     .filter((b) => new Date(b.ends_at) > new Date())
     .map(
       (b) =>

@@ -6877,7 +6877,7 @@ input[type='checkbox'] {
 }
 
 .sprint-readiness li span {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 0.78rem;
 }
 
@@ -6928,7 +6928,7 @@ input[type='checkbox'] {
 
 .plan-alternatives li span,
 .plan-alternatives li small {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 0.75rem;
 }
 
@@ -7006,7 +7006,7 @@ input[type='checkbox'] {
 }
 
 .confidence-calibration > div > p {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 0.82rem;
   line-height: 1.5;
 }
@@ -7035,7 +7035,7 @@ input[type='checkbox'] {
 }
 
 .confidence-bands small {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 0.72rem;
   line-height: 1.4;
 }
@@ -7046,7 +7046,7 @@ input[type='checkbox'] {
 }
 
 .planning-calibration p {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 0.86rem;
   line-height: 1.55;
 }
@@ -7057,13 +7057,13 @@ input[type='checkbox'] {
 }
 
 .planning-outcomes p {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 0.86rem;
   line-height: 1.6;
 }
 
 .scorecard-counts span {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 0.78rem;
   margin-top: 3px;
 }
@@ -9349,7 +9349,8 @@ body {
 }
 
 .user-who {
-  min-width: 0;
+  /* Wide enough for "Team lead · Manager", so switching to org pages doesn't resize it. */
+  min-width: 97px;
   max-width: 122px;
 }
 
@@ -11195,9 +11196,72 @@ body {
   font-weight: 600 !important;
 }
 /* In a page header the field sits on the page, like the dropdowns beside it. */
-:is(.page-actions, .page-head, .org-event-actions) .picker-field {
+:is(.page-actions, .page-head, .org-event-actions, .impact-month) .picker-field {
   width: auto;
   min-width: 168px;
   border-color: var(--border);
   background: var(--surface);
+}
+
+.impact-month {
+  white-space: nowrap;
+}
+.workspace-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.workspace-loading p {
+  margin: 0;
+  color: var(--text-2);
+}
+.spinner {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Event cards: the RSVP sits level with the buttons beside it, cancelling is a quiet
+   link at the end, and both expanders read the same. */
+.org-rsvp select {
+  height: 40px;
+  min-height: 40px;
+  padding-block: 0;
+}
+.org-event-actions .org-cancel {
+  margin-inline-start: auto;
+  align-self: center;
+}
+:is(.org-attendance, .org-reschedule) summary {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+/* Company hub and Time & expenses cards read like every other card: an 18px title
+   over a quieter 13px description. */
+.content .business-card > h2 {
+  font-size: 18px;
+  font-weight: 700;
+}
+.content .business-card > h2 + p,
+.content .business-summary .card p {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.content .company-person:last-child {
+  padding-bottom: 0;
 }
