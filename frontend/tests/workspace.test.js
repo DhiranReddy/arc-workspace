@@ -53,7 +53,7 @@ beforeEach(() => {
 
 test('all personal screens have real empty states and escape evidence', () => {
   expect(actionDashboard()).toContain('Launch');
-  expect(personalDashboard()).toContain('Provider setup required');
+  expect(personalDashboard()).toContain('Not set up for this workspace yet');
   expect(personalDashboard()).toContain('No automatic event write-back');
   state.workspaceData.impact.evidence = [
     { title: '<script>secret</script>', project: 'Craft', kind: 'shipped' },

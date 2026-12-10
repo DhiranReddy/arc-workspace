@@ -2794,6 +2794,8 @@ button.backlog-title:hover strong {
 }
 .growth-owner .growth-unknown {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
 }
 .growth-paths article > p {
   margin: 0;

@@ -40,7 +40,7 @@ test('empty database history and non-PostgreSQL mode are honest states', () => {
   state.workspaceData.activity.items = [];
   expect(activityPanel(true)).toContain('History starts');
   state.workspaceData.activity.durable = false;
-  expect(activityPanel(true)).toContain('unavailable in this storage mode');
+  expect(activityPanel(true)).toContain('isn’t kept on this server');
   expect(activityPanel(true)).not.toContain('Load older activity');
 });
 

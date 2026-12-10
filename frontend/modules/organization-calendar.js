@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { html, localDay, notify } from './format.js';
+import { dayLabel, html, localDay, notify } from './format.js';
 import { apiRequest } from './api.js';
 import { confirmAction } from './dialogs.js';
 import { refreshWorkspace } from './workspace.js';
@@ -24,7 +24,7 @@ const timeOffRows = (rows, org, people = [], admin = false) =>
     .filter((row) => !row.cancelled_at && row.end_date >= localDay(new Date(), row.timezone))
     .map(
       (row) =>
-        `<article class="org-time-off-row"><div><h3>${html(row.label)}</h3><p>${html(row.start_date)} – ${html(row.end_date)}${row.half_day ? ' · Half day' : ''} · ${html(row.timezone)}</p><small>${row.member_ids === null ? 'Everyone in the organization, including future members' : admin ? row.member_ids.map((id) => html(people.find((person) => person.id === id)?.name || 'Member')).join(', ') : 'Assigned to you'}</small></div>${admin ? `<button class="link-quiet" data-time-off-cancel="${row.id}" data-org="${org}">Cancel time off</button>` : ''}</article>`,
+        `<article class="org-time-off-row"><div><h3>${html(row.label)}</h3><p>${html(dayLabel(row.start_date))} – ${html(dayLabel(row.end_date))}${row.half_day ? ' · Half day' : ''} · ${html(row.timezone)}</p><small>${row.member_ids === null ? 'Everyone in the organization, including future members' : admin ? row.member_ids.map((id) => html(people.find((person) => person.id === id)?.name || 'Member')).join(', ') : 'Assigned to you'}</small></div>${admin ? `<button class="link-quiet" data-time-off-cancel="${row.id}" data-org="${org}">Cancel time off</button>` : ''}</article>`,
     )
     .join('');
 
