@@ -63,7 +63,7 @@ beforeEach(async () => {
 
 test('the running sprint is left out of average velocity', () => {
   const tiles = [...document.querySelectorAll('.stat-card')].map((el) => el.textContent);
-  const velocity = tiles.find((text) => text.includes('Velocity Average'));
+  const velocity = tiles.find((text) => text.includes('Velocity average'));
 
   // 18 and 24 across two finished sprints, not 14 across three.
   expect(velocity).toContain('21');

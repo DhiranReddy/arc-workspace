@@ -236,8 +236,8 @@ test('the dashboard shows each day, who is on what, and the sprint as a gauge', 
   const line = document.querySelector('.work-lines li').textContent.replace(/\s+/g, ' ');
   expect(line).toContain('Working on Disputes');
   expect(line).toContain('In progress');
-  // 5 of 10 points done.
-  expect(document.querySelector('.gauge p strong').textContent).toBe('50%');
+  // 5 of the 20 committed points done: the gauge measures the commitment, like the cards.
+  expect(document.querySelector('.gauge p strong').textContent).toBe('25%');
 });
 
 test('analytics explains predictive sprint and story risks with reviewable interventions', async () => {

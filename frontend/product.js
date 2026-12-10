@@ -2395,7 +2395,7 @@ const modal = (type, options = {}) => {
     spec.sheet
       ? // A side sheet: a header, the form scrolling under it, and its actions pinned below.
         `<div class="modal-backdrop sheet" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-label="${spec.title}"><div class="sheet-head"><i class="tile mint">${icon(spec.sheetIcon || 'add', 20)}</i><div><h2>${spec.title}${spec.tag ? `<span class="tag mint">${spec.tag}</span>` : ''}</h2><p>${html(state.project?.name || '')} · ${html(sheetContext)}</p></div><button type="button" class="icon-button" id="close-sheet" aria-label="Close">${icon('close', 20)}</button></div><form class="form-grid" id="modal-form"><div class="sheet-body">${spec.fields(options)}<p class="modal-error" id="modal-error"></p></div><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submitLabel?.(options) || spec.submit}</button></div></form></div></div>`
-      : `<div class="modal-backdrop" id="modal"><div class="modal${spec.className ? ` ${spec.className}` : ''}" role="dialog" aria-modal="true" aria-label="${spec.title}"><p class="eyebrow">${spec.eyebrow}</p><h2>${spec.title}</h2><p>${spec.blurb}</p><form class="form-grid" id="modal-form">${spec.fields(options)}<p class="modal-error" id="modal-error"></p><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submit}</button></div></form></div></div>`,
+      : `<div class="modal-backdrop" id="modal"><div class="modal${spec.className ? ` ${spec.className}` : ''}" role="dialog" aria-modal="true" aria-label="${spec.title}"><button type="button" class="icon-button modal-x" id="close-x" aria-label="Close">${icon('close', 20)}</button><p class="eyebrow">${spec.eyebrow}</p><h2>${spec.title}</h2><p>${spec.blurb}</p><form class="form-grid" id="modal-form">${spec.fields(options)}<p class="modal-error" id="modal-error"></p><div class="modal-actions"><button type="button" class="close" id="close-modal">Cancel</button><button type="submit" class="button dark">${spec.submit}</button></div></form></div></div>`,
   );
   const backdrop = document.querySelector('#modal');
   const form = backdrop.querySelector('#modal-form');
@@ -2468,6 +2468,7 @@ const modal = (type, options = {}) => {
   };
   document.querySelector('#close-modal').onclick = close;
   document.querySelector('#close-sheet')?.addEventListener('click', close);
+  document.querySelector('#close-x')?.addEventListener('click', close);
   backdrop.onclick = (event) => {
     if (event.target === backdrop) close();
   };
@@ -2770,6 +2771,9 @@ const bind = () => {
     state.inboxOpen = false;
     render();
     if (state.askOpen) document.querySelector('#ask-text')?.focus();
+  });
+  document.querySelector('#assistant')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.askOpen) document.querySelector('#ask-close')?.click();
   });
   document.querySelector('#ask-close')?.addEventListener('click', () => {
     state.askOpen = false;
@@ -6317,7 +6321,13 @@ const bind = () => {
     }
   });
   document.querySelector('#side-logout')?.addEventListener('click', () => requestSignOut());
-  document.querySelector('#open-account')?.addEventListener('click', () => modal('account'));
+  document.querySelector('#open-account')?.addEventListener('click', () => {
+    modal('account');
+    // The button is about two-step sign-in: land on that section, not the top.
+    requestAnimationFrame(() =>
+      document.querySelector('.two-factor')?.scrollIntoView?.({ block: 'start' }),
+    );
+  });
   document.querySelector('#ai-status-retry')?.addEventListener('click', () => {
     state.aiError = '';
     state.ai = undefined;

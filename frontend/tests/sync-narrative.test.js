@@ -47,7 +47,8 @@ test('the board and the figures arrive while the summary is still being written'
   await settle();
 
   // The model is still writing: the figures are in, the summary is not yet.
-  expect(document.querySelector('.gauge p strong').textContent).toBe('100%');
+  // 5 of the 20 committed points.
+  expect(document.querySelector('.gauge p strong').textContent).toBe('25%');
   expect(document.querySelector('.panel.insight').textContent).not.toContain('On track');
 
   finishNarrative();

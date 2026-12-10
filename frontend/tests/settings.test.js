@@ -95,7 +95,8 @@ test('a lead turns the model off for the project', async () => {
   document.querySelector('[data-use-model="false"]').click();
   await settle();
   expect(sent('PATCH')).toEqual([['/projects/p1', { use_model: false }]]);
-  expect(document.querySelector('.stat-cards').textContent).toContain('Rules mode');
+  expect(document.querySelector('.stat-cards').textContent).toContain('Rules');
+  expect(document.querySelector('.stat-cards').textContent).toContain('AI is off');
 });
 
 test('one device is signed out, then all the others', async () => {
