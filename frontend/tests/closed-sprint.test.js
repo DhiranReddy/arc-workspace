@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import { state } from '../modules/state.js';
-import { issuePanel, plan, sprints, work } from '../modules/views.js';
+import { burndownChart, issuePanel, plan, sprints, work } from '../modules/views.js';
 
 beforeEach(() => {
   state.user = { id: 'u1', name: 'Ada' };
@@ -132,4 +132,12 @@ test('sprint review storytelling stays editable and cites delivered work', () =>
   expect(review.querySelector('#sprint-review-draft').value).toContain('Demo the delivered story');
   expect(review.querySelector('[data-open-story="i1"]')).not.toBeNull();
   expect(review.textContent).toContain('nothing is sent, published or presented automatically');
+});
+
+test('a sprint closed on its first day says so instead of waiting for working days', () => {
+  state.summary = { burndown: [{ day: '2026-09-07', ideal_remaining: 3, actual_remaining: 0 }] };
+  expect(burndownChart()).toContain('Archived closed on day 1 with 3 points finished.');
+  document.body.innerHTML = sprints();
+  expect(document.body.textContent).toContain('1 of 1 story');
+  expect(document.querySelector('.sprint-card .tag').textContent).toMatch(/closed/);
 });
