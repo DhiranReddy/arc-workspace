@@ -219,3 +219,12 @@ def test_completion_and_burndown_agree_on_the_same_completed_work() -> None:
 
     assert row.story_points_completed == 13
     assert series[-1].actual_remaining == committed - 13
+
+
+def test_a_closed_sprint_raises_nothing() -> None:
+    from datetime import UTC, datetime
+
+    closed = SPRINT.model_copy(update={'closed_at': datetime(2026, 9, 10, tzinfo=UTC)})
+    quiet = member('Ada', hours_worked=0.0)
+    burndown = build_burndown(closed, [issue(5)], closed.end_date)
+    assert build_signals(closed, [quiet], [issue(5)], burndown, closed.end_date) == []

@@ -101,7 +101,8 @@ def build_standup(
             )
         )
 
-    remaining = [day for day in sprint_weekdays(sprint) if day >= today]
+    # A closed sprint has no days left, whatever its planned end date says.
+    remaining = [] if sprint.closed_at else [d for d in sprint_weekdays(sprint) if d >= today]
     return SprintStandup(
         sprint_id=sprint.id,
         since=since,

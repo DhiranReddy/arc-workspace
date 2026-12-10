@@ -127,6 +127,10 @@ def build_signals(
     leave booked after the sprint was planned.
     """
     signals: list[Signal] = []
+    # A closed sprint is a record. Pace, scope and quiet teammates were worth
+    # raising while it ran; afterwards they only contradict "Closed".
+    if sprint.closed_at:
+        return signals
     committed = sprint.committed_story_points
     scoped = sum(issue.story_points for issue in issues)
 

@@ -66,6 +66,23 @@ def narrate(
     completion_percent: float,
     today: date,
 ) -> SprintNarrative:
+    if sprint.closed_at:
+        delivered = sum(member.story_points_completed for member in members)
+        carried = len(sprint.carried_issue_ids)
+        moved = (
+            f" {carried} unfinished {'story' if carried == 1 else 'stories'} moved on."
+            if carried
+            else " Nothing was left unfinished."
+        )
+        return SprintNarrative(
+            headline="Sprint closed",
+            narrative=(
+                f"{sprint.name} closed with {delivered} of its "
+                f"{sprint.committed_story_points} committed points delivered.{moved}"
+            ),
+            signals=[],
+            generated_by="rules",
+        )
     headline = _headline(signals, completion_percent)
     facts = {
         "sprint": sprint.name,
