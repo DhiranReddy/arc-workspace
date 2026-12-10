@@ -41,10 +41,15 @@ def test_content_policy_blocks_active_third_party_content() -> None:
 
 def test_served_frontend_has_no_inline_style_escape_hatches() -> None:
     frontend = Path("frontend")
+    # The date picker pins its popover to the page with left/top, so dialogs that scroll
+    # can't clip it. CSP never blocks a CSSOM property write; style attributes stay banned.
+    positioned = {Path("frontend/modules/pickers.js")}
     offenders = []
     for path in [*frontend.glob("*.html"), *frontend.glob("*.js"), *frontend.glob("modules/*.js")]:
         source = path.read_text()
-        if 'style="' in source or ".style." in source or "cssText" in source:
+        if 'style="' in source or "cssText" in source or "setAttribute('style'" in source:
+            offenders.append(str(path))
+        elif ".style." in source and path not in positioned:
             offenders.append(str(path))
     assert offenders == []
 

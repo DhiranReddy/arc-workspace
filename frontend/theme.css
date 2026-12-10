@@ -11029,3 +11029,175 @@ body {
 .content .page-title p {
   text-wrap: pretty;
 }
+
+/* Date and time pickers ---------------------------------------------------- */
+/* The native field keeps the value for the form; the button beside it is what people see. */
+.picker-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.picker-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.picker-field > svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+.picker-field > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-field.empty {
+  color: var(--text-3);
+}
+.picker-field:hover {
+  border-color: var(--border-strong);
+}
+.picker-field:focus-visible,
+.picker-field[aria-expanded='true'] {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.picker-field:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.picker-pop {
+  position: absolute;
+  z-index: 1200;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: 13px;
+}
+.picker-pop button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.picker-split {
+  display: flex;
+  gap: 12px;
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.picker-head button {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 18px;
+  line-height: 1;
+}
+.picker-head button:hover {
+  background: var(--surface-2);
+}
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 34px);
+  gap: 2px;
+}
+.picker-grid i {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-style: normal;
+}
+.picker-grid button,
+.picker-months button {
+  height: 34px;
+  border-radius: 10px;
+}
+.picker-months {
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  gap: 4px;
+}
+.picker-grid button:hover:not(:disabled),
+.picker-months button:hover:not(:disabled),
+.picker-times button:hover {
+  background: var(--surface-2);
+}
+.picker-grid button.today {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.picker-pop button.chosen {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.picker-pop button:disabled {
+  color: var(--text-3);
+  opacity: 0.45;
+  cursor: default;
+}
+.picker-pop button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.picker-times {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  width: 84px;
+  max-height: 244px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.picker-times button {
+  height: 32px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.picker-pop > .picker-times {
+  width: 120px;
+}
+.picker-clear {
+  justify-self: end;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--accent-2) !important;
+  font-weight: 600 !important;
+}
+/* In a page header the field sits on the page, like the dropdowns beside it. */
+:is(.page-actions, .page-head, .org-event-actions) .picker-field {
+  width: auto;
+  min-width: 168px;
+  border-color: var(--border);
+  background: var(--surface);
+}

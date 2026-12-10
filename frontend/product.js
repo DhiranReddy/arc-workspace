@@ -34,6 +34,7 @@ import {
   toIssue,
 } from './modules/sync.js';
 import { askForNative, nativeSupported, showNative } from './modules/native.js';
+import { enhancePickers } from './modules/pickers.js';
 import {
   appTemplate,
   authSubmitLabel,
@@ -115,6 +116,7 @@ const reviewSyncTimers = new Map();
 // New devices always begin in light mode. Once someone deliberately changes
 // the theme, keep that local choice until their synced account preference loads.
 document.documentElement.dataset.theme = storage('theme', 'light') === 'dark' ? 'dark' : 'light';
+enhancePickers();
 
 // The shell: renders the current state, wires the DOM to actions, and owns
 // the actions themselves.
