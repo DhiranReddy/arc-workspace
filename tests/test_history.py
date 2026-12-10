@@ -7,10 +7,12 @@ sprint, and the backlog comes a page at a time.
 """
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.store import store
 from tests.test_review import team
 from tests.test_sprint_lifecycle import PASSWORD, make_issue, make_sprint, workspace
 
@@ -47,6 +49,8 @@ def test_history_is_a_row_per_sprint_and_a_figure_per_person() -> None:
         "stories": 3,
         "done_stories": 2,
         "delivered_points": 8,
+        "carried_stories": 0,
+        "carried_points": 0,
     }
     assert rows[second["id"]]["stories"] == 1
     assert rows[second["id"]]["delivered_points"] == 0
@@ -214,3 +218,35 @@ def test_search_stays_inside_the_project() -> None:
     found = client.get(f"/projects/{project['id']}/issues", headers=ada, params={"q": "secret"})
 
     assert found.json() == []
+
+
+def test_a_closed_sprint_counts_what_it_left_unfinished_once() -> None:
+    """History, the dashboard and the brief all read this one figure."""
+    client = TestClient(app)
+    project, ada, _, _ = team(client)
+    base = f"/projects/{project['id']}"
+    sprint = make_sprint(client, ada, project, "Sprint 1", "2026-08-31", "2026-09-11", points=40)
+    make_issue(client, ada, project, sprint, "Shipped", 5, status="done")
+    make_issue(client, ada, project, sprint, "Slipped", 3)
+    client.post(f"{base}/sprints/{sprint['id']}/close", headers=ada, json={})
+
+    def row() -> dict:
+        history = client.get(f"{base}/history", headers=ada).json()
+        return next(r for r in history["sprints"] if r["sprint_id"] == sprint["id"])
+
+    assert row() == {
+        "sprint_id": sprint["id"],
+        "stories": 2,
+        "done_stories": 1,
+        "delivered_points": 5,
+        "carried_stories": 1,
+        "carried_points": 3,
+    }
+    narrative = client.get(f"{base}/sprints/{sprint['id']}/narrative", headers=ada).json()
+    assert "1 unfinished story moved on." in narrative["narrative"]
+
+    # A sprint closed before it kept its carried list still has its close event.
+    saved = store.get_sprint(UUID(sprint["id"]))
+    saved.carried_issue_ids = []
+    store.save_sprint(saved)
+    assert (row()["stories"], row()["carried_stories"], row()["carried_points"]) == (2, 1, 3)

@@ -1461,6 +1461,9 @@ class SprintTotals(BaseModel):
     stories: int = 0
     done_stories: int = 0
     delivered_points: int = 0
+    # What a closed sprint left unfinished, moved on at close: see carried_out.
+    carried_stories: int = 0
+    carried_points: int = 0
 
 
 class SustainabilitySprint(BaseModel):

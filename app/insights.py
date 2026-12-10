@@ -30,17 +30,25 @@ def sprint_weekdays(sprint: Sprint) -> list[date]:
     ]
 
 
-def build_burndown(sprint: Sprint, issues: list[Issue], today: date) -> list[BurndownPoint]:
+def build_burndown(
+    sprint: Sprint, issues: list[Issue], today: date, carried_points: int = 0
+) -> list[BurndownPoint]:
     """Points still outstanding on each working day, against a straight ideal line.
 
     Burns down from the points on the board, not the commitment: a sprint
     committed to 40 with 3 scoped has 3 points of work to burn, and starting
     the line at 40 showed 37 points of work that never existed.
+
+    A closed sprint's unfinished stories have left its board, but they were on
+    it while it ran: `carried_points` puts them back, and its line stops on
+    the day it closed instead of running flat to today.
     """
     weekdays = sprint_weekdays(sprint)
     if not weekdays:
         return []
-    committed = sum(issue.story_points for issue in issues)
+    if sprint.closed_at:
+        today = min(today, sprint.closed_at.date())
+    committed = sum(issue.story_points for issue in issues) + carried_points
     step = committed / (len(weekdays) - 1) if len(weekdays) > 1 else committed
     finished = [
         (issue.completed_on, issue.story_points)

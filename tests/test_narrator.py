@@ -48,12 +48,12 @@ def signal(level, message='something') -> Signal:
     return Signal(level=level, code='c', message=message)
 
 
-def narrate(signals, prose='All fine.', sprint=SPRINT, completion=17.6):
+def narrate(signals, prose='All fine.', sprint=SPRINT, completion=17.6, carried=0):
     burndown = [BurndownPoint(day=date(2026, 9, 7), ideal_remaining=34.0, actual_remaining=28)]
     narrator._generate.cache_clear()
     with patch('app.narrator._generate', return_value=prose):
         return narrator.narrate(
-            sprint, [member()], signals, burndown, 20, completion, date(2026, 9, 11)
+            sprint, [member()], signals, burndown, 20, completion, date(2026, 9, 11), carried
         )
 
 
@@ -172,10 +172,8 @@ def test_sprint_narrative_prompt_contains_only_the_requested_project_facts() -> 
 def test_a_closed_sprint_is_summed_up_not_coached() -> None:
     from datetime import UTC, datetime
 
-    closed = SPRINT.model_copy(
-        update={'closed_at': datetime(2026, 9, 18, tzinfo=UTC), 'carried_issue_ids': [uuid4()]}
-    )
-    result = narrate([signal(SignalLevel.RISK)], prose='Push harder.', sprint=closed)
+    closed = SPRINT.model_copy(update={'closed_at': datetime(2026, 9, 18, tzinfo=UTC)})
+    result = narrate([signal(SignalLevel.RISK)], prose='Push harder.', sprint=closed, carried=1)
     assert result.headline == 'Sprint closed'
     assert result.narrative == (
         'Sprint 06 closed with 6 of its 34 committed points delivered. '

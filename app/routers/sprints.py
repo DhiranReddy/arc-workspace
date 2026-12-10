@@ -1,3 +1,4 @@
+import re
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -42,6 +43,7 @@ from ..models import (
     Member,
     MemberSprintSummary,
     MemberUpdate,
+    MemoryKind,
     MutationReceipt,
     PlanApply,
     PlanApproval,
@@ -241,10 +243,12 @@ def get_project_history(
     """
     project = require_project_member(project_id, user)
     # Work carried out of a closed sprint still counts as its unfinished stories.
-    totals = {
-        sprint.id: SprintTotals(sprint_id=sprint.id, stories=len(sprint.carried_issue_ids))
-        for sprint in store.get_project_sprints(project_id)
-    }
+    totals = {}
+    for sprint in store.get_project_sprints(project_id):
+        carried, points = carried_out(sprint)
+        totals[sprint.id] = SprintTotals(
+            sprint_id=sprint.id, stories=carried, carried_stories=carried, carried_points=points
+        )
     # ponytail: reads every issue and log to add them up. A $group pipeline in
     # Mongo when a project has enough history for the read itself to show.
     for issue in store.get_project_issues(project):
@@ -577,7 +581,7 @@ def _summarise(project, sprint: Sprint) -> SprintSummary:
         issue.story_points for issue in issues if issue.status is WorkStatus.DONE
     )
     completion = completed_points / sprint.committed_story_points * 100
-    burndown = build_burndown(sprint, issues, today)
+    burndown = build_burndown(sprint, issues, today, carried_out(sprint)[1])
     return SprintSummary(
         sprint=sprint,
         total_available_hours=total_available,
@@ -633,7 +637,39 @@ def get_project_sprint_narrative(
         scoped_story_points=summary.scoped_story_points,
         completion_percent=summary.completion_percent,
         today=project_today(project),
+        carried=carried_out(sprint)[0],
     )
+
+
+# The close event's own words: "...; 1 unfinished story (3 points) went to the backlog."
+CLOSE_EVENT = re.compile(r"(\d+) unfinished (?:story|stories) \((\d+) points\)")
+
+
+def carried_out(sprint: Sprint) -> tuple[int, int]:
+    """Stories and points a closed sprint left unfinished: one answer for every screen.
+
+    Closing records the carried stories on the sprint. Sprints closed before
+    that field existed have an empty list, but their close event still says
+    how many stories and points moved on, so that is read instead.
+    """
+    if not sprint.closed_at:
+        return 0, 0
+    if sprint.carried_issue_ids:
+        issues = [store.get_issue(issue_id) for issue_id in sprint.carried_issue_ids]
+        return len(sprint.carried_issue_ids), sum(i.story_points for i in issues if i)
+    closes = [
+        memory
+        for memory in store.get_project_memories(sprint.project_id)
+        if memory.kind is MemoryKind.EVENT
+        and memory.summary.startswith(f"{sprint.name} ")
+        and "closed having delivered" in memory.summary
+    ]
+    if not closes:
+        return 0, 0
+    # Two sprints can share a name: the event written nearest the close is this one's.
+    nearest = min(closes, key=lambda memory: abs(memory.created_at - sprint.closed_at))
+    found = CLOSE_EVENT.search(nearest.summary)
+    return (int(found[1]), int(found[2])) if found else (0, 0)
 
 
 @router.get(

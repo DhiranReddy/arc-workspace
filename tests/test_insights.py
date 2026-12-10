@@ -101,6 +101,18 @@ def test_the_burndown_starts_at_the_board_not_the_commitment() -> None:
     assert series[0].ideal_remaining == 3.0
 
 
+def test_a_closed_sprint_burns_what_it_carried_and_stops_on_its_close() -> None:
+    from datetime import UTC, datetime
+
+    # Closed on day two with its one unfinished 3-point story moved to the backlog.
+    closed = SPRINT.model_copy(update={'closed_at': datetime(2026, 9, 8, 15, tzinfo=UTC)})
+    series = build_burndown(
+        closed, [issue(5, WorkStatus.DONE, date(2026, 9, 7))], SPRINT.end_date, carried_points=3
+    )
+    assert series[0].ideal_remaining == 8.0
+    assert [point.actual_remaining for point in series[:3]] == [3, 3, None]
+
+
 def test_work_finished_before_the_sprint_opened_counts_from_day_one() -> None:
     series = build_burndown(
         SPRINT, [issue(6, WorkStatus.DONE, date(2026, 9, 1)), issue(14)], today=SPRINT.end_date

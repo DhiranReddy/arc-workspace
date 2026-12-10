@@ -65,10 +65,11 @@ def narrate(
     scoped_story_points: int,
     completion_percent: float,
     today: date,
+    carried: int = 0,
 ) -> SprintNarrative:
+    """`carried` is how many stories a closed sprint left unfinished (see carried_out)."""
     if sprint.closed_at:
         delivered = sum(member.story_points_completed for member in members)
-        carried = len(sprint.carried_issue_ids)
         moved = (
             f" {carried} unfinished {'story' if carried == 1 else 'stories'} moved on."
             if carried
