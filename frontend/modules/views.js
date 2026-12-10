@@ -1301,8 +1301,8 @@ const releaseReadiness = () => {
     `<li class="${tone}">${icon(tone === 'pass' ? 'check_circle' : tone === 'block' ? 'warning' : 'info', 18)}<div><b>${html(title)}</b><span>${html(detail)}</span></div>${action}</li>`;
   return `<section class="card release-readiness"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('rocket_launch', 20)}</i><div><h2>Release-readiness review</h2><p>Delivery evidence for a human go/no-go decision</p></div></div><span class="tag ${status[1]}">${status[0]}</span></div><ul class="release-checks">
     ${check(chance?.probability == null ? 'review' : chance.probability >= 70 ? 'pass' : 'block', 'Delivery forecast', chance?.probability == null ? 'Not enough delivery history for an on-time probability.' : `${chance.probability}% on-time chance · ${chance.remaining_points} points across ${chance.days_left} working days`, '<button type="button" class="link" data-view="analytics">Inspect forecast</button>')}
-    ${check(unresolved.length ? 'block' : 'pass', 'Dependencies', unresolved.length ? `${unresolved.length} ${unresolved.length === 1 ? 'story has' : 'stories have'} unfinished dependencies.` : 'No unfinished dependency blocks active sprint work.', '<button type="button" class="link" data-view="work">Open board</button>')}
-    ${check(risky.length ? 'block' : 'pass', 'Recorded delivery risk', risky.length ? `${risky.length} active ${risky.length === 1 ? 'story needs' : 'stories need'} explicit review.` : 'No active story carries a recorded or running-long risk.', '<button type="button" class="link" data-view="work">Review risks</button>')}
+    ${check(unresolved.length ? 'block' : 'pass', 'Dependencies', unresolved.length ? `${unresolved.length} ${unresolved.length === 1 ? 'story has' : 'stories have'} unfinished dependencies.` : sprint.closed_at ? `No unfinished dependency blocked ${sprint.name} work.` : 'No unfinished dependency blocks active sprint work.', '<button type="button" class="link" data-view="work">Open board</button>')}
+    ${check(risky.length ? 'block' : 'pass', 'Recorded delivery risk', risky.length ? `${risky.length} active ${risky.length === 1 ? 'story needs' : 'stories need'} explicit review.` : sprint.closed_at ? `No ${sprint.name} story carried a recorded or running-long risk.` : 'No active story carries a recorded or running-long risk.', '<button type="button" class="link" data-view="work">Review risks</button>')}
     ${check(openEpics.length ? 'review' : 'pass', 'Epic completion', openEpics.length ? `${openEpics.length} ${openEpics.length === 1 ? 'epic is' : 'epics are'} still open; confirm whether release scope is smaller.` : state.epics.length ? 'Every tracked epic is complete.' : 'No epic release scope has been recorded.', '<button type="button" class="link" data-view="backlog">Review epics</button>')}
     ${check(releaseDecisions.length ? 'pass' : 'review', 'Approved release decisions', releaseDecisions.length ? `${releaseDecisions.length} release-related ${releaseDecisions.length === 1 ? 'decision is' : 'decisions are'} available for the reviewer.` : 'No approved release, rollback or production decision is recorded.', '<button type="button" class="link" data-view="memory">Open decisions</button>')}
     ${check(merged || connected.length ? 'pass' : 'review', 'Operational evidence', `${merged} merged pull ${merged === 1 ? 'request' : 'requests'} visible · ${connected.length ? `${connected.join(' and ')} connected` : 'GitHub and Sentry evidence not connected'}`, '<button type="button" class="link" data-view="settings">Check integrations</button>')}
@@ -3542,7 +3542,7 @@ export const plan = () => {
   if (!state.sprints.length)
     return `${head('Plan Sprint', 'Plan sprint', 'There is no sprint to plan yet. Create one with its dates and commitment, then plan the backlog into it.', `<button class="button dark" id="new-sprint">${icon('add', 18)}Create a sprint</button>`)}<p class="chart-empty">Planning places backlog stories into a sprint against who is available.</p>`;
   if (sprint.closed_at)
-    return `${head('Plan Sprint', 'Plan sprint', 'Owners proposed around everyone’s hours and leave, for you to approve.')}${emptyState(
+    return `${head('Plan Sprint', 'Plan sprint', 'Arc proposes owners around everyone’s hours and leave; you approve.')}${emptyState(
       'date_range',
       'No sprint to plan',
       `${html(sprint.name)} is closed and kept as a read-only record. Create the next sprint, add its stories, and plan it here.`,
@@ -5707,8 +5707,7 @@ export const forecastPanel = () => {
   if (f.sprints_if_typical === null) {
     return `<section class="card panel forecast">
       <div class="card-head"><div><h2>Forecast</h2><p>When the outstanding work lands</p></div></div>
-      <p class="chart-empty">Not enough finished sprints to say yet.</p>
-      ${caveats}
+      <p class="chart-empty">${html(f.caveats.at(-1) || 'Not enough finished sprints to say yet.')}</p>
     </section>`;
   }
 

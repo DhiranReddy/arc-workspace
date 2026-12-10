@@ -232,6 +232,12 @@ const rhythmDashboard = () => {
   top += workspaceNotice();
   const p = data.workspace.preferences;
   const timezone = p.timezone;
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Saved somewhere other than where this device is: say so, and offer the switch.
+  const elsewhere =
+    device && device !== timezone
+      ? `<p class="muted-note">Saved as ${html(timezone)}; this device is on ${html(device)}. <button type="button" class="link" data-device-zone="${html(device)}">Use ${html(device)}</button></p>`
+      : '';
   return `${top}<div class="org-grid"><section class="card"><h2>Make Arc yours</h2><form id="work-preferences"><label>Timezone<select id="work-timezone" required>${zones(
     timezone,
   )
@@ -241,7 +247,7 @@ const rhythmDashboard = () => {
     )
     .join(
       '',
-    )}</select></label><label>Workday starts at${hourSelect('work-start', p.workday_start)}</label><div class="org-form-pair"><label>Quiet hours begin${hourSelect('quiet-start', p.quiet_start)}</label><label>Quiet hours end${hourSelect('quiet-end', p.quiet_end)}</label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Off unless you turn it on, and sent only to a confirmed email address. The same begin and end time keeps the whole day quiet.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
+    )}</select></label>${elsewhere}<label>Workday starts at${hourSelect('work-start', p.workday_start)}</label><div class="org-form-pair"><label>Quiet hours begin${hourSelect('quiet-start', p.quiet_start)}</label><label>Quiet hours end${hourSelect('quiet-end', p.quiet_end)}</label></div><label class="workspace-check"><input id="work-reminders" type="checkbox"${p.reminders ? ' checked' : ''} /> Email me a daily action reminder outside quiet hours</label><p class="muted-note">Off unless you turn it on, and sent only to a confirmed email address. The same begin and end time keeps the whole day quiet.</p><button class="button dark" type="submit">Save preferences</button></form></section><section class="card"><h2>Protect a focus block</h2><p>Reserved time reduces planning capacity. Your private focus details are not shared.</p><form id="focus-form"><div class="org-form-pair"><label>From<input id="focus-start" type="datetime-local" required /></label><label>Until<input id="focus-end" type="datetime-local" required /></label></div><p class="muted-note">Times use this device’s timezone: ${html(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p><button class="button dark" type="submit">Protect time</button></form><div class="workspace-list">${data.workspace.focus
     .filter((b) => new Date(b.ends_at) > new Date())
     .map(
       (b) =>
@@ -489,6 +495,14 @@ export const bindWorkspace = (render) => {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
+  });
+  document.querySelector('[data-device-zone]')?.addEventListener('click', (e) => {
+    const select = document.querySelector('#work-timezone');
+    const zone = e.currentTarget.dataset.deviceZone;
+    if (![...select.options].some((option) => option.value === zone))
+      select.add(new Option(zone, zone));
+    select.value = zone;
+    select.form.requestSubmit(select.form.querySelector('[type="submit"]'));
   });
   document.querySelector('#work-preferences')?.addEventListener('submit', (e) => {
     e.preventDefault();

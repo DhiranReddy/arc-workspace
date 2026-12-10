@@ -4649,6 +4649,9 @@ input[type='checkbox'] {
   margin: 0;
   padding: 0;
   list-style: none;
+  /* Each line is its own box; a box around them drew a double edge. */
+  border: 0;
+  background: none;
 }
 .journal-day li {
   display: flex;
@@ -10937,6 +10940,14 @@ body {
 .content:has(.board) .board {
   grid-auto-columns: minmax(156px, 1fr);
 }
+/* Columns fill their track: a wider minimum pushed Done past the board's edge. */
+.content:has(.board) .board-column {
+  min-width: 0;
+}
+.content .tools-count {
+  padding-inline-end: 4px;
+  white-space: nowrap;
+}
 .content .board-column-head {
   gap: 6px;
   padding-inline: 4px;
@@ -11237,6 +11248,9 @@ body {
 
 /* Event cards: the RSVP sits level with the buttons beside it, cancelling is a quiet
    link at the end, and both expanders read the same. */
+.content .org-event-actions {
+  align-items: flex-end;
+}
 .org-rsvp select {
   height: 40px;
   min-height: 40px;
@@ -11244,7 +11258,9 @@ body {
 }
 .org-event-actions .org-cancel {
   margin-inline-start: auto;
-  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
 }
 :is(.org-attendance, .org-reschedule) summary {
   color: var(--accent);
