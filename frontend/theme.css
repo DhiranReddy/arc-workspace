@@ -10794,3 +10794,217 @@ body {
   top: 14px;
   right: 14px;
 }
+/* Arrows only where the pointer or keyboard is: a row of cards looks the
+   same whether or not each one links somewhere. */
+.stat-card .card-arrow {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.stat-card:hover .card-arrow,
+.stat-card:focus-within .card-arrow {
+  opacity: 1;
+}
+/* What the commitment lost: moved on in amber-grey, never on the board as track. */
+.gauge-key i.carried {
+  background: var(--watch);
+}
+.gauge-key i.missing {
+  background: var(--border-strong);
+}
+/* Allocation cards keep a readable width with one person or ten. */
+.content .team-work .work-lines {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.load {
+  flex-wrap: wrap;
+}
+.load :is(span, b) {
+  white-space: nowrap;
+}
+
+/* Risk radar: the status line leads, its explanation sits under it. */
+.prediction-clear b {
+  font-size: var(--text-sm, 14px);
+}
+.prediction-clear p {
+  font-size: var(--text-xs, 12px);
+}
+
+/* Weekly time: labels head the first row only; later rows keep them for
+   screen readers. The team table keeps headers and names on one line. */
+.content .business-entry + .business-entry > label > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.content .business-entry + .business-entry {
+  margin-top: 0;
+}
+.content .business-table-scroll :is(th, td) {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+.content .business-card .business-notice {
+  margin-block: 0 var(--s4);
+}
+
+/* 1-on-1 Reviews: the title gets the full width; its controls sit in one row beneath. */
+.content .page-head.reviews-head {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.content .reviews-head .page-title {
+  max-width: 760px;
+}
+.content .reviews-head .page-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.content .chart-empty .button {
+  margin-top: 12px;
+}
+
+/* The whole sidebar scrolls as one column, so the app and live-update cards
+   follow the last menu item instead of sitting over it on shorter screens. */
+.sidebar {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.sidebar .side-nav {
+  flex: 0 0 auto;
+  overflow: visible;
+  mask-image: none;
+  padding-bottom: 0;
+}
+.sidebar .side-bottom {
+  margin-top: auto;
+}
+
+/* Each calendar provider keeps its own initial and tint. */
+.app-letter {
+  font-style: normal;
+  font-weight: 700;
+  font-size: 15px;
+}
+.app-letter[data-letter='G'] {
+  color: #1a73e8;
+}
+.app-letter[data-letter='O'] {
+  color: #0f6cbd;
+}
+.app-letter[data-letter='A'] {
+  color: var(--text);
+}
+
+/* Booked leave reads left to right like every other list row. */
+.leave-row {
+  align-items: stretch;
+}
+
+/* A leave chip names who is away on one readable line; the reason is in the
+   booked-leave list below the calendar. */
+.content .cal-away {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.content .cal-away small {
+  display: none;
+}
+
+/* The assistant's empty-state mark: the spark stays visible on its tile. */
+.ask-empty .ask-orbit .spark {
+  color: var(--accent-text);
+}
+
+/* An integration with only a button to press shows it at the row's end, not in an empty field. */
+.integration-controls:not(:has(input, code)) {
+  justify-content: flex-end;
+  padding: 0;
+  background: none;
+}
+
+/* A card's heading and description keep their distance from the first field. */
+.content .card > :is(h2, p) + form,
+.content .card > h2 + p + form {
+  margin-top: 16px;
+}
+
+/* Five board columns fit a 1200px window; the column total keeps a little
+   air from the column's edge. */
+.content:has(.board) .board {
+  grid-auto-columns: minmax(156px, 1fr);
+}
+.content .board-column-head {
+  gap: 6px;
+  padding-inline: 4px;
+}
+.content .board-column-head > span {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.content:has(.board) .board-column {
+  min-width: 156px;
+}
+.content:has(.board) .board-column-head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.content:has(.board) .board-column-head > span {
+  flex-basis: 100%;
+  padding-left: 14px;
+}
+
+/* One control height: single-line fields line up with the 40px buttons beside them. */
+.content
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
+    select
+  ) {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+  padding-block: 0;
+}
+
+/* Native checkboxes, radios and date pickers take the app's colour. */
+:is(.content, .modal, .drawer) :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+:is(.content, .modal, .drawer)
+  input:is([type='date'], [type='time'], [type='datetime-local'], [type='month'], [type='week']) {
+  color-scheme: light;
+}
+[data-theme='dark']
+  :is(.content, .modal, .drawer)
+  input:is([type='date'], [type='time'], [type='datetime-local'], [type='month'], [type='week']) {
+  color-scheme: dark;
+}
+:is(.content, .modal, .drawer) ::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.55;
+}
+:is(.content, .modal, .drawer) ::-webkit-calendar-picker-indicator:hover {
+  opacity: 0.9;
+}
+
+/* Tall dialogs scroll their body; Cancel and Save stay pinned at the bottom
+   edge, with a shadow saying more sits above. */
+.modal-backdrop:not(.sheet) .modal {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.modal-backdrop:not(.sheet) .modal .modal-actions {
+  position: sticky;
+  bottom: -28px;
+  z-index: 1;
+  margin-bottom: -28px;
+  padding-block: 14px 28px;
+  background: var(--surface);
+  box-shadow: 0 -12px 16px -14px rgb(23 42 35 / 22%);
+}

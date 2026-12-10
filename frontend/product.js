@@ -489,6 +489,9 @@ window.addEventListener('popstate', () => {
 });
 
 let renderedView;
+// The app decides where each page starts; the browser restoring an old
+// offset on Back is what opened pages partway down.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 const render = ({ keepTyped = false } = {}) => {
   if (!state.user || !state.project || state.view !== 'settings') state.profileRequest?.abort();
   releasePrivateAttachments(state.user ? state.token : '');
@@ -581,8 +584,11 @@ const render = ({ keepTyped = false } = {}) => {
         : appTemplate()
       : authTemplate(authMode);
   bind();
-  // Another project starts at the top, not where the last one was scrolled to.
-  if (!sameWorkspace && document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  // Another page or project starts at the top, not where the last was scrolled to.
+  if (!sameWorkspace || !samePage) {
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    document.querySelector('#workspace-content')?.scrollTo?.(0, 0);
+  }
   showViewInAddress();
   restoreTyped(typed);
   const drawnDrawer = document.getElementById('issue-drawer');
@@ -4555,6 +4561,9 @@ const bind = () => {
       if (button.isConnected) button.disabled = false;
     }
   });
+  document
+    .querySelector('[data-write-review]')
+    ?.addEventListener('click', () => document.querySelector('#write-review')?.click());
   document.querySelector('#write-review')?.addEventListener('click', async () => {
     const here = workspaceContext();
     const mine = ++reviewRead;

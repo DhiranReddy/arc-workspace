@@ -214,7 +214,7 @@ const rhythmDashboard = () => {
     )
     .join(
       '',
-    )}</div></section></div><section class="card"><div class="card-head"><div><h2>Calendar connections</h2><p>Your busy times, not your meeting titles. Refresh brings the next 30 days into planning.</p></div></div><div class="org-grid">${data.calendars.map((c) => `<article class="calendar-provider"><h3>${c.provider === 'google' ? 'Google Calendar' : 'Microsoft 365'}</h3><p>${c.connected ? (c.synced_at ? `Last refreshed ${html(date(c.synced_at))}` : 'Connected · refresh to import busy times') : c.configured ? 'Ready to connect' : 'Not set up for this workspace yet'}</p><small>${c.provider === 'microsoft' ? 'Work and school accounts only. ' : ''}Snapshots expire after 24 hours. No automatic event write-back.</small><div class="org-event-actions">${c.connected ? `<button class="button" data-calendar-sync="${c.provider}">Refresh busy times</button><button class="link-quiet" data-calendar-disconnect="${c.provider}">Disconnect</button>` : `<button class="button" data-calendar-connect="${c.provider}"${!c.configured ? ' disabled' : ''}>Connect with consent</button>`}</div></article>`).join('')}</div></section><section class="card"><h2>A thoughtful start</h2><p>${data.workspace.organization_admin ? 'As an organization admin, review reporting relationships and invite your team.' : 'Start with your workday, your team and the sprint you belong to.'}</p><div class="onboarding-list">${data.workspace.onboarding.map((s) => `<button class="onboarding-step" data-view="${s.view}"><span>${s.complete ? '✓' : '○'}</span><b>${html(s.title)}</b><small>${s.complete ? 'Ready' : 'Next step'}</small></button>`).join('')}</div></section>`;
+    )}</div></section></div><section class="card"><div class="card-head"><div><h2>Calendar connections</h2><p>Your busy times, not your meeting titles. Refresh brings the next 30 days into planning.</p></div></div><div class="org-grid">${data.calendars.map((c) => `<article class="calendar-provider"><h3>${c.provider === 'google' ? 'Google Calendar' : 'Microsoft 365'}</h3><p>${c.connected ? (c.synced_at ? `Last refreshed ${html(date(c.synced_at))}` : 'Connected · refresh to import busy times') : c.configured ? 'Ready to connect' : 'Not set up for this workspace yet'}</p><small>${c.provider === 'microsoft' ? 'Work and school accounts only. ' : ''}Snapshots expire after 24 hours. No automatic event write-back.</small><div class="org-event-actions">${c.connected ? `<button class="button" data-calendar-sync="${c.provider}">Refresh busy times</button><button class="link-quiet" data-calendar-disconnect="${c.provider}">Disconnect</button>` : `<button class="button" data-calendar-connect="${c.provider}"${!c.configured ? ' disabled' : ''}>Connect with consent</button>`}</div></article>`).join('')}</div></section>`;
 };
 
 export const personalDashboard = () => rhythmDashboard() + activityPanel(true);
@@ -227,8 +227,8 @@ export const organizationPulse = () => {
       const metrics = [
         [p.blocked_stories, 'Blocked stories'],
         [p.aging_work, 'In flight 7+ days'],
-        [`${p.available_hours} h`, 'Sprint time left'],
-        [`${p.reserved_hours} h`, 'Meetings & focus'],
+        [`${p.available_hours}h`, 'Sprint time left'],
+        [`${p.reserved_hours}h`, 'Meetings & focus'],
         [p.overloaded_assignments || 0, 'Overloaded assignments'],
         [p.away_today || 0, 'Away today'],
       ];
