@@ -94,3 +94,8 @@ def build_member_summary(
         utilization_percent=round(utilization, 1),
         former=former,
     )
+
+
+def day_label(day: date) -> str:
+    """A day as people read it in a title: 9 Dec."""
+    return f"{day.day} {day:%b}"

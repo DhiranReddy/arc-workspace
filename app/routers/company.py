@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import emailer, ratelimit
+from ..calculations import day_label
 from ..company import (
     employee,
     leave_balance,
@@ -153,7 +154,7 @@ def queue(org, actor):
                     user_id=row.member_id,
                     name=public_name(row.member_id),
                     project_id=project.id,
-                    title=f"Leave · {row.start_date} – {row.end_date}",
+                    title=f"Leave · {day_label(row.start_date)} – {day_label(row.end_date)}",
                     summary=row.reason,
                     age_days=age,
                     overdue=age >= config.approval_overdue_days,

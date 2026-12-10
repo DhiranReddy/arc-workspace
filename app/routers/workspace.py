@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..calculations import member_capacity
+from ..calculations import day_label, member_capacity
 from ..dependencies import current_user, is_lead, is_manager_of, project_today
 from ..models import WorkStatus
 from ..planner import hours_per_point
@@ -313,7 +313,7 @@ def actions(actor, user):
                 add(
                     f"leave:{request.id}",
                     f"Leave approval · {member.name if member else 'Member'}",
-                    f"{request.start_date} – {request.end_date}",
+                    f"{day_label(request.start_date)} – {day_label(request.end_date)}",
                     "team",
                     "approval",
                     project_id=project.id,
