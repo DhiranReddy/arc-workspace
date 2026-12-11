@@ -66,3 +66,17 @@ test('a provider round trip: start once each, then finish with the sealed answer
   await settle();
   expect(posted('/integrations/github/authorize')).toEqual([{ repository: 'acme/shop' }]);
 });
+
+test('a calendar return is finished as a calendar, on Your rhythm', async () => {
+  mockApi();
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
+  localStorage.setItem('aas_token', 'token');
+  localStorage.setItem('aas_project', JSON.stringify(PROJECT));
+  window.history.replaceState({}, '', '/app#calendar-connect=sealed-calendar');
+  vi.resetModules();
+  await import('../product.js');
+  await settle();
+  expect(posted('/auth/me/calendars/complete')).toEqual([{ sealed: 'sealed-calendar' }]);
+  expect(posted('/integrations/connect/complete')).toEqual([]);
+  expect(location.hash).toBe('#personal');
+});

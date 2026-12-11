@@ -2,7 +2,6 @@
 
 import base64
 import hashlib
-import hmac
 import json
 import secrets
 import urllib.parse
@@ -12,8 +11,9 @@ from time import monotonic
 from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 
 from ..config import settings
 from ..dependencies import current_user, oauth2_scheme
@@ -119,39 +119,26 @@ def status(user=Depends(current_user)):
 
 
 @router.post("/{provider}/connect")
-def connect(
-    provider: str, response: Response, token=Depends(oauth2_scheme), user=Depends(current_user)
-):
+def connect(provider: str, user=Depends(current_user)):
     if not configured(provider):
         raise HTTPException(503, "Ask your workspace owner to configure this calendar provider")
     authorize, _, scope = PROVIDERS[provider]
-    nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    nonce, verifier = secrets.token_urlsafe(16), secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=")
-    redirect = f"{settings.public_url.rstrip('/')}/auth/me/calendars/{provider}/callback"
-    cookie = (
-        cipher()
-        .encrypt(
-            json.dumps(
-                {"nonce": nonce, "verifier": verifier, "token": token, "provider": provider}
-            ).encode()
-        )
-        .decode()
-    )
-    response.set_cookie(
-        "arc_calendar_consent",
-        cookie,
-        max_age=600,
-        httponly=True,
-        secure=settings.public_url.startswith("https://"),
-        samesite="lax",
-        path="/auth/me/calendars",
+    # The state is sealed, so the PKCE verifier never shows in an address. No
+    # cookie: the app and this server are different sites, and browsers drop a
+    # cookie set by another site's request.
+    state = cipher().encrypt(
+        json.dumps(
+            {"nonce": nonce, "verifier": verifier, "user": user["id"], "provider": provider}
+        ).encode()
     )
     query = {
         "client_id": getattr(settings, f"{provider}_client_id"),
         "scope": scope,
-        "redirect_uri": redirect,
+        "redirect_uri": _redirect(provider),
         "response_type": "code",
-        "state": nonce,
+        "state": state.decode(),
         "code_challenge": challenge.decode(),
         "code_challenge_method": "S256",
     }
@@ -160,64 +147,81 @@ def connect(
     return {"url": f"{authorize}?{urllib.parse.urlencode(query)}"}
 
 
+def _redirect(provider):
+    return f"{settings.public_url.rstrip('/')}/auth/me/calendars/{provider}/callback"
+
+
+def _back(**fragment):
+    target = f"{settings.frontend_url.rstrip('/')}/app" if settings.frontend_url else "/app"
+    response = RedirectResponse(f"{target}#{urllib.parse.urlencode(fragment)}", 303)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @router.get("/{provider}/callback")
-def callback(provider: str, request: Request, state: str = "", code: str = "", error: str = ""):
+def callback(provider: str, state: str = "", code: str = "", error: str = ""):
     try:
-        data = json.loads(
-            cipher().decrypt(request.cookies.get("arc_calendar_consent", "").encode(), ttl=600)
-        )
-        if (
-            data["provider"] != provider
-            or not state
-            or not hmac.compare_digest(data["nonce"], state)
-        ):
+        data = json.loads(cipher().decrypt(state.encode(), ttl=600))
+        if data["provider"] != provider:
             raise ValueError("Invalid state")
-        user = current_user(data["token"])
-    except (InvalidToken, ValueError, KeyError, TypeError) as failure:
+    except (InvalidToken, ValueError, KeyError, TypeError, HTTPException):
+        return _back(**{"connect-error": "Calendar consent expired. Start again from Your rhythm."})
+    if error or not code:
+        return _back(**{"connect-error": "The calendar was not connected."})
+    try:
+        tokens = call(
+            PROVIDERS[provider][1],
+            form={
+                "client_id": getattr(settings, f"{provider}_client_id"),
+                "client_secret": getattr(settings, f"{provider}_client_secret"),
+                "redirect_uri": _redirect(provider),
+                "grant_type": "authorization_code",
+                "code": code,
+                "code_verifier": data["verifier"],
+            },
+        )
+    except HTTPException:
+        tokens = {}
+    if not tokens.get("refresh_token"):
+        return _back(**{"connect-error": "Offline calendar access was not granted. Try again."})
+    # Saved only once the signed-in app confirms who it is: a consent link
+    # someone else started cannot pull your calendar into their account.
+    sealed = cipher().encrypt(
+        json.dumps({**data, "verifier": "", "refresh": tokens["refresh_token"]}).encode()
+    )
+    return _back(**{"calendar-connect": sealed.decode()})
+
+
+class Finish(BaseModel):
+    sealed: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/complete")
+def complete(payload: Finish, token=Depends(oauth2_scheme), user=Depends(current_user)):
+    try:
+        data = json.loads(cipher().decrypt(payload.sealed.encode(), ttl=900))
+    except (InvalidToken, ValueError):
         raise HTTPException(
             400, "Calendar consent expired. Start again from Your rhythm."
-        ) from failure
-    if not store.claim(f"calendar-consent:{state}"):
-        raise HTTPException(400, "This calendar consent has already been used")
-    target = f"{settings.frontend_url.rstrip('/')}/" if settings.frontend_url else "/"
-    response = RedirectResponse(
-        f"{target}#calendar=cancelled" if error else f"{target}#calendar=connected", 303
-    )
-    response.headers["Cache-Control"] = "no-store"
-    response.delete_cookie("arc_calendar_consent", path="/auth/me/calendars")
-    if error:
-        return response
-    if provider not in PROVIDERS or not code:
-        raise HTTPException(400, "No calendar consent was received")
-    tokens = call(
-        PROVIDERS[provider][1],
-        form={
-            "client_id": getattr(settings, f"{provider}_client_id"),
-            "client_secret": getattr(settings, f"{provider}_client_secret"),
-            "redirect_uri": (
-                f"{settings.public_url.rstrip('/')}/auth/me/calendars/{provider}/callback"
-            ),
-            "grant_type": "authorization_code",
-            "code": code,
-            "code_verifier": data["verifier"],
-        },
-    )
-    if not tokens.get("refresh_token"):
-        raise HTTPException(400, "Offline calendar access was not granted. Reconnect with consent.")
+        ) from None
+    if data.get("user") != user["id"]:
+        raise HTTPException(403, "This calendar consent was started by someone else")
+    if not store.claim(f"calendar-consent:{data['nonce']}"):
+        raise HTTPException(409, "This calendar consent has already been used")
     actor = UUID(user["id"])
     connection = CalendarConnection(
-        id=identity(actor, f"calendar:{provider}"),
+        id=identity(actor, f"calendar:{data['provider']}"),
         user_id=actor,
-        provider=provider,
-        encrypted_refresh=cipher().encrypt(tokens["refresh_token"].encode()).decode(),
+        provider=data["provider"],
+        encrypted_refresh=cipher().encrypt(data["refresh"].encode()).decode(),
     )
 
     def save_connection():
-        live_actor(user, data["token"])
+        live_actor(user, token)
         store.save_workspace_record("calendar_connections", connection)
 
     store.atomic(save_connection)
-    return response
+    return status(user)
 
 
 def read_busy(provider, token, start, end):

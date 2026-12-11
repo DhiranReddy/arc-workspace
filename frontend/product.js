@@ -76,7 +76,12 @@ import {
   refreshPastedImages,
   pendingPastedImage,
 } from './modules/paste-upload.js';
-import { bindWorkspace, ensureWorkspace, prepareWorkspaceAccount } from './modules/workspace.js';
+import {
+  bindWorkspace,
+  ensureWorkspace,
+  prepareWorkspaceAccount,
+  refreshWorkspace,
+} from './modules/workspace.js';
 import { bindBusiness, ensureBusiness, prepareBusinessAccount } from './modules/business.js';
 import {
   bindOrganization,
@@ -7198,21 +7203,36 @@ const finishProviderSignIn = async () => {
     notify(error.message || 'Could not finish signing in.');
   }
 };
-/** Back from Slack or GitHub with a sealed answer only this server can open. */
+/**
+ * Back from Slack, GitHub or a calendar with a sealed answer only this server
+ * can open; finishing it with this session proves who started it.
+ */
 const finishConnection = async () => {
   const back = new URLSearchParams(location.hash.slice(1));
-  if (!back.has('connect') && !back.has('connect-error')) return;
-  window.history.replaceState({}, '', `${location.pathname}${location.search}#settings`);
-  state.view = 'settings';
+  const calendar = back.get('calendar-connect');
+  if (!back.has('connect') && !calendar && !back.has('connect-error')) return;
+  const page = calendar || back.get('connect-error')?.includes('alendar') ? 'personal' : 'settings';
+  window.history.replaceState({}, '', `${location.pathname}${location.search}#${page}`);
+  state.view = page;
   if (back.has('connect-error')) return notify(back.get('connect-error'));
   if (!state.token) return notify('Sign in, then connect again.');
   try {
-    state.integrations = await apiRequest(
-      '/integrations/connect/complete',
-      { method: 'POST', body: JSON.stringify({ sealed: back.get('connect') }) },
-      state.token,
-    );
-    notify('Connected.');
+    if (calendar) {
+      await apiRequest(
+        '/auth/me/calendars/complete',
+        { method: 'POST', body: JSON.stringify({ sealed: calendar }) },
+        state.token,
+      );
+      notify('Calendar connected. Refresh busy times to bring them in.');
+      await refreshWorkspace();
+    } else {
+      state.integrations = await apiRequest(
+        '/integrations/connect/complete',
+        { method: 'POST', body: JSON.stringify({ sealed: back.get('connect') }) },
+        state.token,
+      );
+      notify('Connected.');
+    }
   } catch (error) {
     notify(error.message || 'Could not finish connecting.');
   }

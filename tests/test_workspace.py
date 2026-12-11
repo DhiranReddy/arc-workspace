@@ -216,12 +216,8 @@ def test_capacity_union_leave_focus_and_plan_revision(workspace):
 def test_focus_private_idempotent_preferences_validate_and_cannot_impersonate(workspace):
     client, manager, employee, stranger, _, _, headers, _ = workspace
     body = dict(id=str(uuid4()), starts_at="2026-10-12T09:00:00Z", ends_at="2026-10-12T11:00:00Z")
-    assert (
-        client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
-    )
-    assert (
-        client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
-    )
+    assert client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
+    assert client.post("/auth/me/focus", json=body, headers=headers[employee]).status_code == 201
     assert client.post("/auth/me/focus", json=body, headers=headers[stranger]).status_code == 409
     assert client.get("/auth/me/workspace", headers=headers[manager]).json()["focus"] == []
     assert (
@@ -441,7 +437,8 @@ def test_calendar_unconfigured_no_credentials_in_dto_and_denied_consent(workspac
         params={"state": query["state"][0], "error": "access_denied"},
         follow_redirects=False,
     )
-    assert response.status_code == 303 and response.headers["location"] == "/#calendar=cancelled"
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/app#connect-error=")
     assert response.headers["cache-control"] == "no-store"
     assert not store.workspace_records("calendar_connections", user_id=employee)
 
@@ -462,14 +459,18 @@ def test_calendar_tokens_encrypted_sync_strips_content_disconnect(workspace, mon
         "call",
         lambda *a, **k: {"refresh_token": "VERY SECRET", "access_token": "ACCESS"},
     )
-    assert (
-        client.get(
-            "/auth/me/calendars/google/callback",
-            params={"state": nonce, "code": "code"},
-            follow_redirects=False,
-        ).status_code
-        == 303
+    back = client.get(
+        "/auth/me/calendars/google/callback",
+        params={"state": nonce, "code": "code"},
+        follow_redirects=False,
     )
+    assert back.status_code == 303 and "VERY SECRET" not in back.headers["location"]
+    sealed = parse_qs(back.headers["location"].split("#", 1)[1])["calendar-connect"][0]
+    assert not store.workspace_records("calendar_connections", user_id=employee)
+    finished = client.post(
+        "/auth/me/calendars/complete", headers=headers[employee], json={"sealed": sealed}
+    )
+    assert finished.status_code == 200
     stored = store.workspace_records("calendar_connections", user_id=employee)[0]
     assert "VERY SECRET" not in stored.encrypted_refresh
     assert "VERY SECRET" not in client.get("/auth/me/calendars", headers=headers[employee]).text
