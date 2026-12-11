@@ -79,7 +79,7 @@ for (const theme of ['light', 'dark']) {
   }, testInfo) => {
     const { who, project, id } = await storySetup(page, request, theme);
     let writes = 0;
-    await page.route('**/comments', async (route) => {
+    await page.route(/\/comments(\?.*)?$/, async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
       writes += 1;
       const saved = await route.fetch();
@@ -123,7 +123,7 @@ test('an unavailable discussion can be retried without pretending it is empty or
   const { id } = await storySetup(page, request);
   await page.locator('#comment-text').fill('Keep these words during the outage');
   await page.locator('#close-issue').click();
-  await page.route('**/comments', (route) =>
+  await page.route(/\/comments(\?.*)?$/, (route) =>
     route.fulfill({ status: 503, json: { detail: 'Discussion temporarily unavailable' } }),
   );
   await page.locator(`.issue-card[data-issue="${id}"]`).click();
@@ -131,7 +131,7 @@ test('an unavailable discussion can be retried without pretending it is empty or
   await expect(page.locator('.discussion')).not.toContainText('Nothing said yet');
   await expect(page.locator('#post-comment')).toBeDisabled();
   await expect(page.locator('#comment-text')).toHaveValue('Keep these words during the outage');
-  await page.unroute('**/comments');
+  await page.unroute(/\/comments(\?.*)?$/);
   await page.locator('#discussion-retry').click();
   await expect(page.locator('#post-comment')).toBeEnabled();
   await expect(page.locator('#comment-text')).toHaveValue('Keep these words during the outage');
