@@ -398,7 +398,7 @@ const bell = () => {
       <label class="inbox-native"><input type="checkbox" id="inbox-native"${state.nativeNews ? ' checked' : ''} /> Also show them as notifications on this device</label>
     </section>`
     : '';
-  return `<div class="inbox"><button type="button" class="inbox-button" id="inbox" aria-expanded="${state.inboxOpen}" aria-label="Notifications${unread ? `, ${unread} unread` : ''}">${icon('bell', 17)}${unread ? `<b class="inbox-count">${unread > 9 ? '9+' : unread}</b>` : ''}</button>${panel}</div>`;
+  return `<div class="inbox"><button type="button" class="inbox-button" id="inbox" aria-expanded="${state.inboxOpen}" aria-label="Notifications${unread ? `, ${unread} unread` : ''}">${icon('bell', 17)}${unread ? `<b class="inbox-count" aria-hidden="true">${unread > 9 ? '9+' : unread}</b>` : ''}</button>${panel}</div>`;
 };
 
 /**

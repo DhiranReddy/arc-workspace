@@ -8,6 +8,8 @@ for (const theme of ['light', 'dark']) {
     request,
     browser,
   }, info) => {
+    // Two people, two browsers and a full approval round trip.
+    test.setTimeout(120_000);
     const admin = await person(request),
       employee = await teamMember(request);
     const headers = { Authorization: `Bearer ${admin.access_token}` },

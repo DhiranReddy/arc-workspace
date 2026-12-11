@@ -423,3 +423,11 @@
 html:has(:is(.modal-backdrop, .palette-backdrop, .move-sheet-backdrop)) {
   overflow: hidden;
 }
+
+/* A full-screen sheet covers the page, so nothing can jump: give it the strip
+   that html's stable scrollbar gutter would otherwise keep empty. */
+@media (max-width: 700px) {
+  html:has(.modal-backdrop.sheet) {
+    scrollbar-gutter: auto;
+  }
+}
