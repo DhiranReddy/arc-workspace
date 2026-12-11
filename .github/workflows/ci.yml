@@ -171,6 +171,9 @@ jobs:
           scan-type: fs
           scan-ref: .
           scanners: vuln,secret
+          # .venv is the installed third-party packages (the SDKs' docstring
+          # examples look like keys); uv.lock and pip-audit above cover them.
+          skip-dirs: .venv
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
