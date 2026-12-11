@@ -419,10 +419,14 @@ def test_runtime_credentials_need_no_ddl_or_superuser(pg):
     from psycopg.conninfo import make_conninfo
 
     role = f"arc_runtime_test_{uuid4().hex}"
+    secret = uuid4().hex
     identifier = sql.Identifier(role)
     with psycopg.connect(pg._url, autocommit=True) as owner:
         owner.execute(
-            sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE").format(identifier)
+            # A password too, so this works where CI's server requires one.
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE").format(
+                identifier, sql.Literal(secret)
+            )
         )
         try:
             owner.execute(sql.SQL("GRANT CONNECT ON DATABASE arc_test TO {}").format(identifier))
@@ -434,7 +438,7 @@ def test_runtime_credentials_need_no_ddl_or_superuser(pg):
                     identifier
                 )
             )
-            url = make_conninfo(pg._url, user=role)
+            url = make_conninfo(pg._url, user=role, password=secret)
             runtime = PostgresStore(url, migrate=False)
             actor = uuid4()
             runtime.add_user({"id": str(actor), "email": "runtime@example.com"})
