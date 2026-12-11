@@ -43,8 +43,9 @@ router = APIRouter(tags=["company hub"])
 def readiness():
     from ..config import settings
 
-    restricted = False
+    restricted, database = False, "memory"
     if hasattr(store, "connection"):
+        database = "postgresql"
         with store.connection() as connection:
             superuser, owner = connection.execute(
                 "SELECT (SELECT rolsuper FROM pg_roles WHERE rolname=current_user), "
@@ -52,8 +53,28 @@ def readiness():
                 "WHERE oid='public.arc_audit_log'::regclass"
             ).fetchone()
             restricted = not superuser and not owner and not settings.database_auto_migrate
+    elif hasattr(store, "client"):
+        database = "mongodb"
+        try:
+            status = store.database.command("connectionStatus")
+            roles = {r["role"] for r in status["authInfo"]["authenticatedUserRoles"]}
+            # Read/write is what the app needs; anything administrative is not.
+            restricted = bool(roles) and roles <= {
+                "read",
+                "readWrite",
+                "readAnyDatabase",
+                "readWriteAnyDatabase",
+            }
+        except Exception:
+            restricted = False
     return dict(
+        database=database,
         database_runtime_restricted=restricted,
+        sign_in_providers=[
+            name
+            for name in ("google", "github")
+            if getattr(settings, f"{name}_client_id") and getattr(settings, f"{name}_client_secret")
+        ],
         https_configured=settings.public_url.startswith("https://"),
         receipt_scanning_configured=bool(
             settings.receipt_uploads_enabled
@@ -189,21 +210,29 @@ def hub(
         for row in store.workspace_records("company_delegations", organization_id=org.id)
         if admin or actor in (row.user_id, row.delegate_id)
     ]
-    people = [
-        dict(
-            **employee(org, person).model_dump(),
-            name=public_name(person),
-            finance=person in org.finance_ids,
-            admin=person in org.admin_ids,
-        )
-        for person in org.member_ids
-    ] if admin else []
-    offboarded = [
-        dict(**row.model_dump(), name=public_name(row.user_id))
-        for row in store.workspace_records(
-            "company_employees", organization_id=org.id, status="offboarded"
-        )
-    ] if admin else []
+    people = (
+        [
+            dict(
+                **employee(org, person).model_dump(),
+                name=public_name(person),
+                finance=person in org.finance_ids,
+                admin=person in org.admin_ids,
+            )
+            for person in org.member_ids
+        ]
+        if admin
+        else []
+    )
+    offboarded = (
+        [
+            dict(**row.model_dump(), name=public_name(row.user_id))
+            for row in store.workspace_records(
+                "company_employees", organization_id=org.id, status="offboarded"
+            )
+        ]
+        if admin
+        else []
+    )
     invitations = (
         store.workspace_records("company_invitations", organization_id=org.id) if admin else []
     )

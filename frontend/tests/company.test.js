@@ -114,6 +114,21 @@ test('pilot readiness shows explicit workflow decisions', () => {
     'Weekly time entry: enabled',
   );
 });
+test('operator checks name the database and sign-in this deployment actually runs', () => {
+  state.companyData.readiness = {
+    database: 'mongodb',
+    database_runtime_restricted: true,
+    https_configured: true,
+    receipt_uploads_enabled: false,
+    sign_in_providers: ['google', 'github'],
+  };
+  paint();
+  const text = document.querySelector('#company-readiness').textContent;
+  expect(text).toContain('MongoDB app user limited to reading and writing data: yes');
+  expect(text).toContain('Receipt uploads: off');
+  expect(text).toContain('Sign-in: email and password, Google and GitHub.');
+  expect(text).not.toContain('PostgreSQL');
+});
 test('unconfirmed policy requests freeze fields and retry the same operation', async () => {
   const writes = [];
   apiRequest.mockImplementation(async (path, init) => {

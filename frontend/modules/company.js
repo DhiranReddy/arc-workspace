@@ -216,8 +216,33 @@ export const companyDashboard = () => {
     ${data.admin ? `${policyEditor(data)}<section class="card business-card"><h2>Invite someone to the company</h2><p>No project membership required. The recipient signs in with this email and opens Company hub to accept. Invitations last seven days; this does not send email.</p><form id="company-invite" data-company-form="invitation">${field('Email address', 'email', '', 'email', 'required placeholder="name@company.com"')}${status('invitation')}<button class="button dark" type="submit">Create company invitation</button></form>${data.invitations.map((i) => `<p>${html(i.email)} · ${html(i.status.charAt(0).toUpperCase() + i.status.slice(1))}${i.status === 'pending' ? ` · expires ${html(dayLabel(i.expires_at))} <button class="link-quiet" data-company-cancel-invite="${i.id}">Cancel invitation</button>` : ''}</p>`).join('')}</section>${directory(data)}${readinessPanel(data)}` : ''}`;
 };
 
+// Each line names what this deployment actually runs, not a generic checklist.
+const operatorChecks = (r) => {
+  const database = { postgresql: 'PostgreSQL', mongodb: 'MongoDB' }[r.database];
+  const providers = (r.sign_in_providers || []).map(
+    (p) => ({ google: 'Google', github: 'GitHub' })[p],
+  );
+  return [
+    database
+      ? `${database} app user limited to reading and writing data: ${r.database_runtime_restricted ? 'yes' : 'no, it has admin rights'}`
+      : 'Database: in-memory, for development only. Nothing survives a restart.',
+    `Company HTTPS address: ${r.https_configured ? 'configured' : 'needs setup'}`,
+    !r.receipt_uploads_enabled
+      ? 'Receipt uploads: off. Expense claims work without attachments.'
+      : `Receipt virus scanning: ${r.receipt_scanning_configured ? 'configured; check the scanner is running' : 'needs a scanner before receipts are accepted'}`,
+    `Sign-in: email and password${providers.length ? `, ${providers.join(' and ')}` : ''}. Company SSO (SAML/OIDC) is not available yet.`,
+    `Backups: run by your database host${r.database === 'mongodb' ? '; free Atlas clusters have none' : ''}. Rehearse a restore before the pilot.`,
+  ];
+};
+
 const readinessPanel = (data) =>
-  `<details class="card business-card" id="company-readiness"><summary>Before a company pilot</summary><p>These are configuration checks, not security or compliance certification. Scanner health, external backups and SSO require operator verification.</p><h3>Workflow decisions</h3><ul><li>Weekly time entry: ${data.policy.timesheet_enabled ? 'enabled' : 'disabled'}</li><li>Expense claims: ${data.policy.expense_enabled ? 'enabled' : 'disabled'}</li><li>Employee leave requests: ${data.policy.leave_requests_enabled ? 'enabled' : 'disabled'}</li></ul><h3>Operator checks</h3><ul><li>Restricted PostgreSQL runtime: ${data.readiness?.database_runtime_restricted ? 'configured' : 'needs setup'}</li><li>Company HTTPS address: ${data.readiness?.https_configured ? 'configured' : 'needs setup'}</li><li>Required receipt scanning: ${data.readiness?.receipt_scanning_configured ? 'configured; verify daemon health' : 'needs setup'}</li><li>Company SSO/provisioning: not integrated</li><li>Encrypted off-site backups, key retention and restore exercises: operator setup required</li></ul>${data.offboarded?.length ? `<h3>Former employees</h3>${data.offboarded.map((person) => `<p>${html(person.name)} · offboarded ${html(dayLabel(person.offboarded_at))} · history retained</p>`).join('')}` : ''}</details>`;
+  `<details class="card business-card" id="company-readiness"><summary>Before a company pilot</summary><p>These are configuration checks, not security or compliance certification. Scanner health, external backups and SSO require operator verification.</p><h3>Workflow decisions</h3><ul><li>Weekly time entry: ${data.policy.timesheet_enabled ? 'enabled' : 'disabled'}</li><li>Expense claims: ${data.policy.expense_enabled ? 'enabled' : 'disabled'}</li><li>Employee leave requests: ${data.policy.leave_requests_enabled ? 'enabled' : 'disabled'}</li></ul><h3>Operator checks</h3><ul>${operatorChecks(
+    data.readiness || {},
+  )
+    .map((line) => `<li>${html(line)}</li>`)
+    .join(
+      '',
+    )}</ul>${data.offboarded?.length ? `<h3>Former employees</h3>${data.offboarded.map((person) => `<p>${html(person.name)} · offboarded ${html(dayLabel(person.offboarded_at))} · history retained</p>`).join('')}` : ''}</details>`;
 
 const policyValue = (form, version) => ({
   expected_version: version,
