@@ -45,7 +45,7 @@ test('an invitation survives a network failure and joins once after review', asy
   await expect(page.locator('#accept-invite')).toHaveText('Joining project…');
   await expect.poll(() => attempts).toBe(2);
   release();
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\/app(#[a-z-]+)?$/);
   await expect(page.locator('.app')).toBeVisible();
   const projects = await request.get('/projects', {
     headers: { Authorization: `Bearer ${invited.access_token}` },

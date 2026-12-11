@@ -56,14 +56,14 @@ test('personal workspace: action acknowledgements, impact summary, rhythm and ac
   expect((await download).suggestedFilename()).toContain('arc-impact-');
   await page.locator('.side-nav [data-view="personal"]').click();
   await expect(page.locator('#work-timezone')).toBeVisible();
-  await page.locator('#work-timezone').fill('Asia/Kolkata');
+  await page.locator('#work-timezone').selectOption('Europe/London');
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect
     .poll(
       async () =>
         (await (await request.get('/auth/me/workspace', { headers })).json()).preferences.timezone,
     )
-    .toBe('Asia/Kolkata');
+    .toBe('Europe/London');
   await expect(page.getByRole('heading', { name: 'Calendar connections' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your activity', exact: true })).toBeVisible();
   const history = await (await request.get('/auth/me/activity', { headers })).json();

@@ -2312,20 +2312,21 @@ body > footer .brand > span {
     transform: translateY(-5px);
   }
 }
+/* Shown or hidden, never half-faded: a translucent toast fails text contrast. */
 @keyframes toast {
   0%,
   15% {
-    opacity: 0;
+    visibility: hidden;
     transform: translateY(8px);
   }
   25%,
   80% {
-    opacity: 1;
+    visibility: visible;
     transform: none;
   }
   90%,
   100% {
-    opacity: 0;
+    visibility: hidden;
     transform: translateY(-4px);
   }
 }

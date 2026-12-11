@@ -118,7 +118,7 @@ for (const theme of ['light', 'dark']) {
 
     await page.getByRole('button', { name: 'Time & expenses', exact: true }).click();
     await page.locator('#business-week').fill(week);
-    await expect(page.locator('.business-table-scroll')).toContainText('8.00 h');
+    await expect(page.locator('.business-table-scroll')).toContainText('8h');
     await expect(page.locator(`[data-business-review="${sheet.id}"]`)).toBeVisible();
     await page
       .locator(`[data-business-review="${sheet.id}"]`)

@@ -4,7 +4,7 @@
  * It used to send every field, so two people on one story -- one renaming it,
  * one repointing it -- lost the rename with no warning.
  */
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const settle = async () => {
   for (let turn = 0; turn < 6; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -17,7 +17,16 @@ const patched = () =>
 
 let failNextIssueSave = false;
 
+// Each test boots a fresh copy of the app, but toasts share one #toasts element.
+// A previous copy's 7-second toast timer could repaint it mid-test and erase the
+// newer message, so the clocks are faked (still moving) and drained between tests.
+afterEach(() => {
+  vi.runOnlyPendingTimers();
+  vi.useRealTimers();
+});
+
 beforeEach(async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   localStorage.clear();
   document.body.innerHTML = '';
   localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));

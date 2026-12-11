@@ -9,6 +9,8 @@ export default {
     // timeout into random failures even though the same workflows pass alone.
     maxWorkers: 4,
     minWorkers: 1,
-    testTimeout: 15_000,
+    // The longest full-app flows (epics, timer) take ~4s alone and ~15s on a
+    // shared CI runner; 30s leaves headroom without hiding a real hang.
+    testTimeout: 30_000,
   },
 };

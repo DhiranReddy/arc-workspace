@@ -36,7 +36,7 @@ test('a new account creates a workspace, adds skill evidence and reviews its fir
     }
     await route.continue();
   });
-  const createProjectButton = createProject.getByRole('button', { name: 'Create project' });
+  const createProjectButton = createProject.getByRole('button', { name: 'Create workspace' });
   const firstCreate = page.waitForRequest(
     (request) => request.method() === 'POST' && new URL(request.url()).pathname === '/projects',
   );

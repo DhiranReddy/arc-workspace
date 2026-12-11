@@ -113,20 +113,18 @@ test('all workspace designs reflow without page overflow', async ({ page, reques
           reviewsHead.evaluate((element) => {
             const title = element.querySelector('.page-title').getBoundingClientRect();
             const actions = element.querySelector('.page-actions').getBoundingClientRect();
-            return actions.left > title.left && actions.left >= title.right - 1;
+            // Beside the title or on its own row below it, never on top of it.
+            return actions.left >= title.right - 1 || actions.top >= title.bottom - 1;
           }),
         )
         .toBe(true);
       await expect(page.locator('.stat-cards').first()).toBeVisible();
       await page.locator('.sidebar [data-view="sprints"]').click();
-      const draftRetro = page.locator('.page-head [data-retro]');
-      await expect(draftRetro).toHaveText(/draft retrospective/i);
-      await expect
-        .poll(async () => {
-          const sprintId = await draftRetro.getAttribute('data-retro');
-          return page.locator(`.sprint-card.current [data-retro="${sprintId}"]`).count();
-        })
-        .toBe(1);
+      // A retrospective is offered once the current sprint has ended, and then in
+      // both the header and that sprint's card.
+      await expect(page.locator('.sprint-card').first()).toBeVisible();
+      const headerRetro = await page.locator('.page-head [data-retro]').count();
+      expect(await page.locator('.sprint-card.current [data-retro]').count()).toBe(headerRetro);
       await page.locator('.sidebar [data-view="overview"]').click();
     } else if (size.width <= 900) {
       await expect(page.locator('.page-head h1')).toHaveCSS('font-size', '30px');

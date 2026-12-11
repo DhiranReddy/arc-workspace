@@ -51,10 +51,10 @@ test('project picker, command palette and mobile movement retain keyboard focus'
   await open(page, who, project, 'work');
   const switcher = page.locator('#project-switch');
   await switcher.click();
-  const picker = page.getByRole('dialog', { name: 'Switch project.' });
+  const picker = page.getByRole('dialog', { name: 'Switch workspace' });
   await expect(picker).toBeVisible();
   await expect(picker.locator('.selected')).toBeFocused();
-  await picker.getByRole('button', { name: '+ New project', exact: true }).focus();
+  await picker.getByRole('button', { name: '+ New workspace', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(picker.locator('.project-option').first()).toBeFocused();
   await page.keyboard.press('Escape');

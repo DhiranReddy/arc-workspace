@@ -55,7 +55,8 @@ for (const theme of ['light', 'dark']) {
     await form.locator('[name="committed_story_points"]').fill('24');
     await form.locator('[type="submit"]').focus();
     await page.keyboard.press('Tab');
-    await expect(form.locator('[name="name"]')).toBeFocused();
+    // Focus wraps to the dialog's first control, its close button.
+    await expect(page.locator('#modal #close-x')).toBeFocused();
     const accessibility = await new AxeBuilder({ page }).include('#modal').analyze();
     expect(
       accessibility.violations.filter(({ impact }) => ['serious', 'critical'].includes(impact)),
