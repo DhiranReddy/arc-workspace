@@ -77,9 +77,9 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      # Pin the third-party action to the reviewed 1.12.1 commit. Besides
-      # starting a replica set, it puts the matching mongod on PATH; the tests
-      # launch a separate disposable replica set on a random private port.
+      # Pin the third-party action to the reviewed 1.12.1 commit. It runs the
+      # replica set in Docker (no mongod on PATH), so the tests connect to it
+      # and give every test its own disposable arc_test_* database.
       - name: Install MongoDB with replica-set support
         uses: supercharge/mongodb-github-action@315db7fe45ac2880b7758f1933e6e5d59afd5e94
         with:
@@ -91,7 +91,7 @@ jobs:
           uv sync --frozen --extra dev --extra observability
       - name: Real MongoDB rollback, concurrency and retry semantics
         env:
-          ARC_TEST_MONGO: '1'
+          ARC_TEST_MONGO_URL: mongodb://127.0.0.1:27017/?directConnection=true
         run: >-
           uv run pytest -q
           tests/test_batch_mutations.py

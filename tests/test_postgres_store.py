@@ -250,12 +250,13 @@ def test_company_approval_rollback_preserves_both_record_and_history(pg, pg_clie
         return original(collection, record)
 
     monkeypatch.setattr(pg, "save_workspace_record", fail)
-    with pytest.raises(RuntimeError):
-        pg_client.post(
-            f"/organizations/{org.id}/timesheets/{sent['id']}/decision",
-            headers=approver,
-            json=command(sent["version"], action="approve"),
-        )
+    # The app answers an unexpected failure with a safe 500; nothing is kept.
+    failed = pg_client.post(
+        f"/organizations/{org.id}/timesheets/{sent['id']}/decision",
+        headers=approver,
+        json=command(sent["version"], action="approve"),
+    )
+    assert failed.status_code == 500
     reopened = PostgresStore(pg._url)
     assert reopened.workspace_records("time_sheets")[0].status == "submitted"
     assert [row.action for row in reopened.workspace_records("business_decisions")] == ["submitted"]
@@ -369,17 +370,18 @@ def test_organization_calendar_rollback_is_durable(pg, pg_client, monkeypatch):
         return original(collection, record)
 
     monkeypatch.setattr(pg, "save_workspace_record", fail)
-    with pytest.raises(RuntimeError):
-        pg_client.post(
-            f"/organizations/{org.id}/events/{event.id}/reschedule",
-            headers={"Authorization": f"Bearer {create_access_token(actor)}"},
-            json={
-                "operation_id": str(uuid4()),
-                "expected_revision": 0,
-                "starts_at": "2030-02-06T10:00:00Z",
-                "ends_at": "2030-02-06T11:00:00Z",
-            },
-        )
+    # The app answers an unexpected failure with a safe 500; nothing is kept.
+    failed = pg_client.post(
+        f"/organizations/{org.id}/events/{event.id}/reschedule",
+        headers={"Authorization": f"Bearer {create_access_token(actor)}"},
+        json={
+            "operation_id": str(uuid4()),
+            "expected_revision": 0,
+            "starts_at": "2030-02-06T10:00:00Z",
+            "ends_at": "2030-02-06T11:00:00Z",
+        },
+    )
+    assert failed.status_code == 500
     reopened = PostgresStore(pg._url)
     assert reopened.get_organization_event(event.id) == event
     assert reopened.workspace_records("organization_operations") == []
@@ -843,10 +845,11 @@ def test_account_deletion_is_atomic_and_applies_audit_privacy_lifecycle(pg, pg_c
         raise RuntimeError("Simulated database failure")
 
     monkeypatch.setattr(pg, "delete_user", fail)
-    with pytest.raises(RuntimeError):
-        pg_client.request(
-            "DELETE", "/auth/me", headers=headers, json={"password": "PrivatePass123!"}
-        )
+    # The app answers an unexpected failure with a safe 500; nothing is kept.
+    failed = pg_client.request(
+        "DELETE", "/auth/me", headers=headers, json={"password": "PrivatePass123!"}
+    )
+    assert failed.status_code == 500
     assert pg.get_user(employee) is not None
     assert pg.get_organization(org.id).member_ids == [owner, employee]
     assert len(pg.workspace_records("focus_blocks", user_id=employee)) == 1
@@ -895,8 +898,9 @@ def test_workspace_creation_preserves_profile_and_rolls_back_partial_creation(
         raise RuntimeError("Simulated project failure")
 
     monkeypatch.setattr(pg, "add_project", fail)
-    with pytest.raises(RuntimeError):
-        pg_client.post("/projects", headers=headers, json={"name": "Unsaved", "key": "BAD"})
+    # The app answers an unexpected failure with a safe 500; nothing is kept.
+    failed = pg_client.post("/projects", headers=headers, json={"name": "Unsaved", "key": "BAD"})
+    assert failed.status_code == 500
     assert len(pg.get_user_organizations(actor)) == count
     assert pg.audit_page(actor=actor) == history
 

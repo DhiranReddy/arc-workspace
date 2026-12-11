@@ -18,7 +18,7 @@ from pymongo.errors import DuplicateKeyError
 
 from .audit_context import context
 from .auth import ACCESS_TOKEN_DAYS
-from .store import MemoryStore, MongoStore
+from .store import MemoryStore, MongoStore, _mongo_transaction
 
 _transaction = ContextVar("arc_postgres_transaction", default=None)
 LOCK = 7174381501
@@ -345,15 +345,38 @@ class PostgresStore(MongoStore):
         )
         return [dict(zip(names, row, strict=True)) for row in rows]
 
+    def sum_workspace_payload_bytes(self, collection, *, exclude_id=None, **query):
+        # ponytail: no aggregate in the JSONB bridge, so this reads the matching records;
+        # add a SQL SUM over size_bytes if receipt counts per person grow large.
+        return MemoryStore.sum_workspace_payload_bytes(
+            self, collection, exclude_id=exclude_id, **query
+        )
+
+    def delete_user(self, user_id):
+        # The audit trigger applies the privacy lifecycle when the users row goes.
+        self.atomic(lambda: self.database["users"].delete_one({"id": str(user_id)}))
+
+    def _record_change(self, collection_name, target, previous, following):
+        # The arc_records_audit trigger writes this history inside the same transaction.
+        return None
+
+    def _transactional_write(self, callback):
+        # MongoStore's version inspects a Mongo client; here SQL owns the transaction.
+        return self.atomic(callback)
+
     def atomic(self, callback):
         active = _transaction.get()
         if active and active[0] is self:
             return callback()
         with self.connection(write=True) as connection:
             token = _transaction.set((self, connection))
+            # The writers inherited from MongoStore check for their own transaction
+            # marker; without it they re-enter atomic() forever. No Mongo session.
+            mongo_token = _mongo_transaction.set((self, None))
             try:
                 return callback()
             finally:
+                _mongo_transaction.reset(mongo_token)
                 _transaction.reset(token)
 
     def add_issue(self, issue):

@@ -1602,7 +1602,8 @@ class MongoStore(MemoryStore):
         total = collection.count_documents(query, **self._session_options())
         rows = (
             collection.find(query, **self._session_options())
-            .sort([("created_at", 1), ("id", 1)])
+            # Newest first, as the in-memory store and the page show them.
+            .sort([("created_at", -1), ("id", -1)])
             .skip(offset)
             .limit(limit)
         )
