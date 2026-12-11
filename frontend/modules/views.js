@@ -2442,7 +2442,9 @@ export const settings = () => {
           'Posts the standup to a channel each morning.',
           on.slack_connected
             ? '<button class="button" id="slack-post" type="button">Post today’s standup now</button><button class="link-danger" id="slack-disconnect" type="button">Disconnect</button>'
-            : '<input type="url" id="slack-webhook" aria-label="Slack webhook" placeholder="https://hooks.slack.com/services/…" /><button class="button" id="slack-connect" type="button">Connect Slack</button>',
+            : on.slack_oauth_available
+              ? '<button class="button" id="slack-oauth" type="button">Add to Slack</button>'
+              : '<input type="url" id="slack-webhook" aria-label="Slack webhook" placeholder="https://hooks.slack.com/services/…" /><button class="button" id="slack-connect" type="button">Connect Slack</button>',
         )}
         ${integrationRow(
           'call_merge',
@@ -2452,9 +2454,11 @@ export const settings = () => {
           `A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12) marks it done; new issues and unlinked merges arrive in triage.`,
           (on.github_connected
             ? '<button class="link-danger" id="github-disconnect" type="button">Disconnect</button>'
-            : '<button class="button" id="github-connect" type="button">Connect GitHub</button>') +
+            : on.github_oauth_available
+              ? '<input id="github-repo" aria-label="GitHub repository" placeholder="owner/repository" autocomplete="off" /><button class="button" id="github-oauth" type="button">Connect GitHub</button><button class="link-quiet" id="github-connect" type="button">Set up the webhook by hand</button>'
+              : '<button class="button" id="github-connect" type="button">Connect GitHub</button>') +
             (state.githubSetup
-              ? `<div class="github-setup"><p><b>Add this webhook to your repository</b>, for pull request and issue events. The secret is shown once.</p><code>${html(location.origin)}${html(state.githubSetup.webhook_path)}</code><code>${html(state.githubSetup.secret)}</code><p class="muted-note">A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12, in its title, body or branch) marks that story done. Unlinked merges wait for review in triage.</p><button class="button" id="github-done" type="button">Done</button></div>`
+              ? `<div class="github-setup"><p><b>Add this webhook to your repository</b>, for pull request and issue events. The secret is shown once.</p><code>${html(apiUrl(state.githubSetup.webhook_path))}</code><code>${html(state.githubSetup.secret)}</code><p class="muted-note">A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12, in its title, body or branch) marks that story done. Unlinked merges wait for review in triage.</p><button class="button" id="github-done" type="button">Done</button></div>`
               : ''),
         )}
         ${integrationRow(
@@ -2464,7 +2468,7 @@ export const settings = () => {
           'Client secret verified',
           'New production errors arrive in the backlog’s triage list, drafted as stories.',
           on.sentry_connected
-            ? `<code class="webhook-address">${html(location.origin)}/integrations/sentry/${html(state.project.id)}</code><button class="link-danger" id="sentry-disconnect" type="button">Disconnect</button>`
+            ? `<code class="webhook-address">${html(apiUrl(`/integrations/sentry/${state.project.id}`))}</code><button class="link-danger" id="sentry-disconnect" type="button">Disconnect</button>`
             : '<input type="password" id="sentry-secret" autocomplete="off" aria-label="Sentry client secret" placeholder="Sentry client secret" /><button class="button" id="sentry-connect" type="button">Connect Sentry</button>',
         )}
         ${integrationRow(

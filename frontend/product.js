@@ -3675,6 +3675,26 @@ const bind = () => {
       return false;
     }
   };
+  // One click: off to Slack or GitHub to agree, then back to finishConnection.
+  const authorize = async (provider, body) => {
+    try {
+      const { url } = await apiRequest(
+        `/projects/${state.project.id}/integrations/${provider}/authorize`,
+        { method: 'POST', body: JSON.stringify(body) },
+        state.token,
+      );
+      location.assign(url);
+    } catch (error) {
+      notify(error.message || 'Could not start connecting.');
+    }
+  };
+  document.querySelector('#slack-oauth')?.addEventListener('click', () => authorize('slack', {}));
+  document.querySelector('#github-oauth')?.addEventListener('click', () => {
+    const repository = document.querySelector('#github-repo').value.trim();
+    if (!/^[\w-]+\/[\w.-]+$/.test(repository))
+      return notify('Name the repository as owner/repository.');
+    authorize('github', { repository });
+  });
   document.querySelector('#github-connect')?.addEventListener('click', async () => {
     try {
       state.githubSetup = await apiRequest(
@@ -7178,6 +7198,26 @@ const finishProviderSignIn = async () => {
     notify(error.message || 'Could not finish signing in.');
   }
 };
+/** Back from Slack or GitHub with a sealed answer only this server can open. */
+const finishConnection = async () => {
+  const back = new URLSearchParams(location.hash.slice(1));
+  if (!back.has('connect') && !back.has('connect-error')) return;
+  window.history.replaceState({}, '', `${location.pathname}${location.search}#settings`);
+  state.view = 'settings';
+  if (back.has('connect-error')) return notify(back.get('connect-error'));
+  if (!state.token) return notify('Sign in, then connect again.');
+  try {
+    state.integrations = await apiRequest(
+      '/integrations/connect/complete',
+      { method: 'POST', body: JSON.stringify({ sealed: back.get('connect') }) },
+      state.token,
+    );
+    notify('Connected.');
+  } catch (error) {
+    notify(error.message || 'Could not finish connecting.');
+  }
+  render();
+};
 /** Which providers this server offers on its sign-in page. */
 const loadProviders = async () => {
   try {
@@ -7253,6 +7293,8 @@ window.addEventListener('beforeinstallprompt', (event) => {
   state.installPrompt = event;
   if (state.user) render();
 });
+// Before the first paint, which rewrites the address to the current page.
+finishConnection();
 render();
 finishProviderSignIn();
 linkSlack();

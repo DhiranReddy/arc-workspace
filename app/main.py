@@ -31,6 +31,7 @@ from .routers.business import router as business_router
 from .routers.calendar import router as calendar_router
 from .routers.calendar_connect import router as calendar_connect_router
 from .routers.company import router as company_router
+from .routers.connect import router as connect_router
 from .routers.epics import router as epics_router
 from .routers.integrations import router as integrations_router
 from .routers.memory import router as memory_router
@@ -196,6 +197,7 @@ app.include_router(triage_router)
 app.include_router(slack_standup_router)
 app.include_router(memory_router)
 app.include_router(integrations_router)
+app.include_router(connect_router)
 app.include_router(assistant_router)
 
 

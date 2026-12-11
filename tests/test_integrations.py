@@ -31,6 +31,8 @@ def test_members_can_read_connection_status_but_never_secrets_or_change_connecti
         "github_connected",
         "sentry_connected",
         "slack_command_connected",
+        "slack_oauth_available",
+        "github_oauth_available",
     }
     assert "private-secret" not in status.text
     assert client.delete(f"{base}/slack", headers=grace).status_code == 403

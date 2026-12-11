@@ -440,6 +440,9 @@ class IntegrationStatus(BaseModel):
     github_connected: bool
     sentry_connected: bool = False
     slack_command_connected: bool = False
+    # One-click connections this server can offer instead of pasting a secret.
+    slack_oauth_available: bool = False
+    github_oauth_available: bool = False
 
 
 class SlackCommandConnect(BaseModel):

@@ -137,6 +137,10 @@ class Settings(BaseSettings):
     calendar_encryption_key: str = ""
     microsoft_client_id: str = ""
     microsoft_client_secret: str = ""
+    # "Add to Slack": a Slack app with the incoming-webhook scope and
+    # PUBLIC_URL/integrations/slack/callback as its redirect address.
+    slack_client_id: str = ""
+    slack_client_secret: str = ""
     # Where people download the desktop app -- a release page -- offered in the
     # sidebar. Empty: the sidebar offers installing from the browser instead.
     desktop_download_url: str = ""

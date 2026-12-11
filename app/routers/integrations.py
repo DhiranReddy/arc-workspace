@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
+from ..config import settings
 from ..dependencies import (
     current_user,
     project_today,
@@ -42,9 +43,20 @@ def fresh_user(user: dict[str, str]) -> dict[str, str]:
     return actor
 
 
+def available(provider: str) -> bool:
+    """Whether this server holds an OAuth app for one-click connecting."""
+    return bool(
+        settings.public_url
+        and getattr(settings, f"{provider}_client_id")
+        and getattr(settings, f"{provider}_client_secret")
+    )
+
+
 def _status(project_id: UUID) -> IntegrationStatus:
     integrations = store.get_integrations(project_id)
     return IntegrationStatus(
+        slack_oauth_available=available("slack"),
+        github_oauth_available=available("github"),
         slack_connected=bool(integrations.slack_webhook_url),
         github_connected=bool(integrations.github_secret),
         sentry_connected=bool(integrations.sentry_secret),
@@ -131,6 +143,7 @@ def connect_github(
     in its title, body or branch) marks that story done; an unlinked merge waits
     in triage for a person.
     """
+
     def apply():
         fresh = fresh_user(user)
         require_project_lead(project_id, fresh, "connect GitHub")
