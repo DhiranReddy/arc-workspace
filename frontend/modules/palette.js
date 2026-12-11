@@ -112,7 +112,7 @@ export const commands = (actions) => {
     {
       id: 'do:switch',
       group: 'Actions',
-      label: 'Switch project',
+      label: 'Switch workspace',
       hint: '',
       run: actions.switchProject,
     },

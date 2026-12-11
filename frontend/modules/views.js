@@ -392,7 +392,7 @@ const bell = () => {
           : '<p class="inbox-empty">Nothing yet. Mentions, replies and work put on your name land here.</p>';
   const panel = state.inboxOpen
     ? `<section class="inbox-panel" id="inbox-panel" aria-label="Notifications">
-      <div class="inbox-head"><strong>Story notifications</strong>${storyUnread ? '<button type="button" class="link-quiet" id="inbox-read-all">Mark stories read</button>' : ''}</div>
+      <div class="inbox-head"><strong>Notifications</strong>${storyUnread ? '<button type="button" class="link-quiet" id="inbox-read-all">Mark stories read</button>' : ''}</div>
       <button class="button wide" data-view="actions">Open action inbox${state.workspaceData?.actions?.unread ? ` · ${state.workspaceData.actions.unread} new` : ''}</button>
       ${feedback}${content}
       <label class="inbox-native"><input type="checkbox" id="inbox-native"${state.nativeNews ? ' checked' : ''} /> Also show them as notifications on this device</label>
@@ -510,9 +510,6 @@ const navigation = () =>
     : NAV;
 
 // Sections of the admin overview, reached like any other page.
-const orgShortcut = (target, name, symbol) =>
-  `<button class="side-link" data-view="organization" data-then-scroll="#${target}">${icon(symbol, 20)}<span class="side-label">${name}</span></button>`;
-
 const navLink = ([key, label, view, tab]) => {
   if (view === 'organization' && !adminOrganizations().length) return '';
   if (state.project?.access_policy === 2 && key === 'plan' && !isLead()) return '';
@@ -613,7 +610,7 @@ export const appTemplate = () => {
     .filter(([section]) => section !== 'Organization' || adminOrganizations().length)
     .map(
       ([section, links]) =>
-        `<p class="side-section">${section}</p>${links.map(navLink).join('')}${organizationMode() && section === 'Organization' ? orgShortcut('org-directory', 'People directory', 'person_search') + orgShortcut('org-updates', 'Announcements', 'forum') + orgShortcut('org-events', 'Events & invitations', 'calendar') : ''}${
+        `<p class="side-section">${section}</p>${links.map(navLink).join('')}${
           section === 'General'
             ? `<button class="side-link" id="side-logout">${icon('logout', 20)}<span class="side-label">Sign out</span></button>`
             : ''
@@ -621,7 +618,7 @@ export const appTemplate = () => {
     )
     .join(
       '',
-    )}<div class="side-bottom">${appCard()}${liveCard()}</div></nav></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" title="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd><span class="sr-only">Open the command palette</span></button><span class="topbar-gap"></span>${topbarTimer()}<button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" title="Account menu for ${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small title="${html(roleWhere())}">${html(organizationMode() && isOrgAdmin() ? 'Org admin' : me()?.role || roleNames().split(' · ')[0])}</small></span>${face(me() || state.user)}<span class="sr-only">Account menu</span>${icon('chevron', 18)}</button></header><main class="content" id="workspace-content" tabindex="-1" aria-busy="${initialWorkspaceLoad}"><p class="sr-only" id="workspace-sync-status" role="status" aria-live="polite" aria-atomic="true">${initialWorkspaceLoad ? 'Loading workspace data…' : ''}</p>${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
+    )}<div class="side-bottom">${appCard()}${liveCard()}</div></nav></aside><div class="main"><header class="topbar"><a class="brand mobile-brand" href="#" aria-label="Arc">${logo()}</a><button class="kbd-hint" id="open-palette" title="Open the command palette">${icon('search', 20)}<span>Search stories, people, pages…</span><kbd>⌘K</kbd><span class="sr-only">Open the command palette</span></button><span class="topbar-gap"></span>${topbarTimer()}<button type="button" class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to ${dark ? 'light' : 'dark'} theme" title="Switch to ${dark ? 'light' : 'dark'} theme">${themeIcon(dark)}</button>${bell()}<button type="button" class="ask-button" id="ask-open" aria-expanded="${state.askOpen}" aria-label="Ask Arc" title="Ask Arc">${spark(15)}<span>Ask Arc</span></button><button class="user-chip" id="account" title="Account menu for ${html(state.user.name)}"><span class="user-who"><b>${html(shortAccountName())}</b><small title="${html(roleWhere())}">${html(me()?.role || roleNames().split(' · ')[0])}</small></span>${face(me() || state.user)}<span class="sr-only">Account menu</span>${icon('chevron', 18)}</button></header><main class="content" id="workspace-content" tabindex="-1" aria-busy="${initialWorkspaceLoad}"><p class="sr-only" id="workspace-sync-status" role="status" aria-live="polite" aria-atomic="true">${initialWorkspaceLoad ? 'Loading workspace data…' : ''}</p>${verifyBanner()}${viewTemplate()}</main></div>${mobileNavigation(sprint)}${assistantPanel()}</div>`;
 };
 export const sprintRange = (sprint) =>
   sprint.start && sprint.end
@@ -1712,7 +1709,7 @@ const workCalendar = () => {
   // month's end if it runs over one; timeline a row per person.
   const mode = state.calendarView === 'sprint' && !sprint.start ? 'month' : state.calendarView;
   const [rangeStart, rangeEnd] =
-    mode === 'sprint' ? [sprint.start, sprint.end] : [iso(1), iso(daysInMonth)];
+    mode === 'sprint' ? [sprint.start, lastDay(sprint)] : [iso(1), iso(daysInMonth)];
   const cell = (when) => {
     const date = localDay(when);
     const day = when.getDate();
@@ -1891,7 +1888,10 @@ const workCalendar = () => {
       value: soonDays,
       unit: soonDays === 1 ? 'day' : 'days',
       chip: '<i class="dot"></i>Next 14 days',
-      note: 'Counted in the plan',
+      note:
+        sprint.closed_at || !sprint.start
+          ? 'Counted when the next sprint is planned'
+          : 'Counted in the plan',
       hero: true,
     }),
     statCard({
@@ -1926,14 +1926,10 @@ const workCalendar = () => {
       <section class="card calendar-card">
         <div class="card-head">
           <div class="card-title"><h2 class="month-title">${mode === 'sprint' ? html(sprint.name) : html(monthName)}</h2>${sprint.start ? `<span class="tag">Q${Math.floor(((mode === 'sprint' ? Number(sprint.start.slice(5, 7)) : monthIndex + 1) - 1) / 3) + 1} cycle</span>` : ''}</div>
-          ${
-            mode === 'sprint'
-              ? ''
-              : `<div class="month-nav">
-            <button class="icon-button" id="prev-month" aria-label="Previous month">${icon('chevron_left', 20)}</button>
-            <button class="icon-button" id="next-month" aria-label="Next month">${icon('chevron_right', 20)}</button>
-          </div>`
-          }
+          <div class="month-nav">
+            <button class="icon-button" id="prev-month" aria-label="Previous month"${mode === 'sprint' ? ' disabled title="The sprint overlay shows one sprint"' : ''}>${icon('chevron_left', 20)}</button>
+            <button class="icon-button" id="next-month" aria-label="Next month"${mode === 'sprint' ? ' disabled title="The sprint overlay shows one sprint"' : ''}>${icon('chevron_right', 20)}</button>
+          </div>
           <button class="pill-button" id="this-month">Today</button>
           <div class="segmented small" role="group" aria-label="Calendar view">${[
             ['month', 'Month'],

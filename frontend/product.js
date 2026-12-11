@@ -956,7 +956,7 @@ const projectPicker = () => {
   const opener = document.activeElement;
   document.body.insertAdjacentHTML(
     'beforeend',
-    `<div class="modal-backdrop" id="project-picker"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="project-picker-title"><p class="eyebrow">Workspace</p><h2 id="project-picker-title">Switch project</h2><p>Choose a workspace or create a new one.</p><div class="project-list" id="project-picker-list"></div><div id="project-picker-status" aria-live="polite" tabindex="-1"></div><div class="modal-actions"><button type="button" class="close" id="close-project-picker">Cancel</button><button type="button" class="button dark" id="new-project-from-picker">+ New project</button></div></div></div>`,
+    `<div class="modal-backdrop" id="project-picker"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="project-picker-title"><p class="eyebrow">Workspace</p><h2 id="project-picker-title">Switch workspace</h2><p>Choose a workspace or create a new one.</p><div class="project-list" id="project-picker-list"></div><div id="project-picker-status" aria-live="polite" tabindex="-1"></div><div class="modal-actions"><button type="button" class="close" id="close-project-picker">Cancel</button><button type="button" class="button dark" id="new-project-from-picker">+ New workspace</button></div></div></div>`,
   );
   const backdrop = document.querySelector('#project-picker');
   const projectList = backdrop.querySelector('#project-picker-list');
@@ -1667,12 +1667,12 @@ const MODALS = {
   },
   project: {
     eyebrow: 'New workspace',
-    title: 'Create a project',
-    blurb: 'You become the project lead automatically.',
-    submit: 'Create project',
+    title: 'Create a workspace',
+    blurb: 'You become its team lead automatically.',
+    submit: 'Create workspace',
     fields: () => `
-      <label>Project name<input name="name" required maxlength="120" pattern=".*\\S.*" title="Enter a project name containing more than spaces" placeholder="Atlas launch" /></label>
-      <label>Project key<input name="key" required minlength="2" maxlength="10" pattern="[A-Za-z0-9]{2,10}" title="Use 2–10 letters or numbers" aria-describedby="project-key-hint" autocapitalize="characters" spellcheck="false" placeholder="KEY" /></label>
+      <label>Workspace name<input name="name" required maxlength="120" pattern=".*\\S.*" title="Enter a workspace name containing more than spaces" placeholder="Atlas launch" /></label>
+      <label>Workspace key<input name="key" required minlength="2" maxlength="10" pattern="[A-Za-z0-9]{2,10}" title="Use 2–10 letters or numbers" aria-describedby="project-key-hint" autocapitalize="characters" spellcheck="false" placeholder="KEY" /></label>
       <p class="muted-note" id="project-key-hint">2–10 letters or numbers, suggested from the name. It becomes the prefix of your story keys, such as KEY-1.</p>
       <button type="button" class="link-quiet" id="open-demo">or open a demo workspace to look around</button>`,
     run: async (data) => {

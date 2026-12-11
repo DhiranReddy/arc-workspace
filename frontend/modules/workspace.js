@@ -236,7 +236,7 @@ const rhythmDashboard = () => {
   // Saved somewhere other than where this device is: say so, and offer the switch.
   const elsewhere =
     device && device !== timezone
-      ? `<p class="muted-note">Saved as ${html(timezone)}; this device is on ${html(device)}. <button type="button" class="link" data-device-zone="${html(device)}">Use ${html(device)}</button></p>`
+      ? `<div class="zone-mismatch"><p class="muted-note">Saved as ${html(timezone)}; this device is on ${html(device)}.</p><button type="button" class="button small" data-device-zone="${html(device)}">Use ${html(device)}</button></div>`
       : '';
   return `${top}<div class="org-grid"><section class="card"><h2>Make Arc yours</h2><form id="work-preferences"><label>Timezone<select id="work-timezone" required>${zones(
     timezone,
