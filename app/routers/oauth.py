@@ -24,6 +24,7 @@ from fastapi.responses import RedirectResponse
 from .. import ratelimit
 from ..audit_context import identify
 from ..auth import (
+    _verified_payload,
     create_oauth_state,
     create_two_factor_challenge,
     decode_oauth_state,
@@ -169,6 +170,10 @@ def callback(
     name: str, request: Request, code: str = "", state: str = "", error: str = ""
 ) -> RedirectResponse:
     ratelimit.check(ratelimit.client_key(request, "oauth"), limit=20, window_seconds=600)
+    if name == "github" and (_verified_payload(state) or {}).get("purpose") == "connect":
+        from .connect import _returned  # a repository connection, not a sign-in
+
+        return _returned("github", code, state, error)
     data = decode_oauth_state(state, name) if name in configured() else None
     cookie = request.cookies.get(COOKIE, "")
     if not data or not cookie or not secrets.compare_digest(cookie, data.get("nonce", "")):

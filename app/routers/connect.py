@@ -33,11 +33,11 @@ from .integrations import _status, available, fresh_user
 
 router = APIRouter(tags=["integrations"])
 OUTBOUND_HOSTS = {"slack.com", "github.com", "api.github.com"}
-# GitHub allows any address below the sign-in app's callback, so connecting a
-# repository reuses that app: nothing more to register.
+# Connecting a repository reuses the GitHub sign-in app and its one callback
+# address; that callback hands a connect state over to _returned.
 CALLBACKS = {
     "slack": "/integrations/slack/callback",
-    "github": "/auth/oauth/github/callback/repository",
+    "github": "/auth/oauth/github/callback",
 }
 REPOSITORY = r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$"
 
@@ -148,11 +148,6 @@ def _returned(provider: str, code: str, state: str, error: str) -> RedirectRespo
 @router.get("/integrations/slack/callback", include_in_schema=False)
 def slack_returned(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
     return _returned("slack", code, state, error)
-
-
-@router.get("/auth/oauth/github/callback/repository", include_in_schema=False)
-def github_returned(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
-    return _returned("github", code, state, error)
 
 
 @router.post("/integrations/connect/complete", response_model=IntegrationStatus)
