@@ -33,7 +33,9 @@ if (mongoTestUrl) {
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '*.e2e.js',
-  timeout: 30_000,
+  // Long flows (two people, an axe scan of every page) run several times slower
+  // on a shared CI runner than on a laptop; a hang still fails, just later.
+  timeout: process.env.CI ? 90_000 : 30_000,
   retries: process.env.CI ? 1 : 0,
   // Two at most: each worker signs one person up, against a limit of five an hour.
   workers: 2,
