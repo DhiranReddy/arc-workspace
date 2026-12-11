@@ -8839,6 +8839,11 @@ textarea:focus-visible,
     max-width: 100%;
   }
 
+  /* The caption goes above its field when both no longer fit on one line. */
+  .content .page-actions > label {
+    flex-wrap: wrap;
+  }
+
   /* A phone board behaves like a carousel of readable work columns instead
      of showing one full card beside a narrow, accidental-looking sliver. */
   .board {
@@ -11299,4 +11304,19 @@ body {
 /* A grid that ends a card doesn't add its own gap below the card's padding. */
 .content .card > .org-grid:last-child {
   margin-bottom: 0;
+}
+
+/* On a phone the line keeps its icon; tag, time and delete wrap beneath it. */
+@media (max-width: 640px) {
+  .journal-day li {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+  .journal-day .journal-line {
+    flex-basis: calc(100% - 46px);
+  }
+  .journal-day li > .entry-time {
+    min-width: 0;
+    margin-inline-start: auto;
+  }
 }

@@ -57,6 +57,10 @@ export const initials = (name) =>
     .join('')
     .slice(0, 2)
     .toUpperCase();
+// A select is as wide as its longest option in some engines (Linux WebKit),
+// whatever its CSS says, so long names are shortened inside options.
+export const optionLabel = (name, max = 28) =>
+  name.length > max ? `${name.slice(0, max - 1).trimEnd()}…` : name;
 export const html = (value) =>
   String(value).replace(
     /[&<>"']/g,

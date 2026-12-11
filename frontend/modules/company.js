@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { dayLabel, html, localDay, notify } from './format.js';
+import { dayLabel, html, localDay, notify, optionLabel } from './format.js';
 import { apiRequest } from './api.js';
 import { confirmAction } from './dialogs.js';
 import { refreshWorkspace } from './workspace.js';
@@ -186,7 +186,7 @@ const directory = (data) =>
 export const companyDashboard = () => {
   const orgs = state.organizations || [],
     data = current() ? state.companyData : null;
-  let top = `<div class="page-head"><div class="page-title"><p class="page-eyebrow">Your company, connected</p><h1>Company hub</h1><p class="subhead">Clear responsibilities. Thoughtful policies. A smoother working day.</p></div><div class="page-actions"><label>Organization<select id="company-org"><option value="">Choose organization</option>${orgs.map((o) => `<option value="${o.id}" ${o.id === state.companyOrg ? 'selected' : ''}>${html(o.name)}</option>`).join('')}</select></label><button class="button" data-company-refresh>Refresh</button></div></div>`;
+  let top = `<div class="page-head"><div class="page-title"><p class="page-eyebrow">Your company, connected</p><h1>Company hub</h1><p class="subhead">Clear responsibilities. Thoughtful policies. A smoother working day.</p></div><div class="page-actions"><label>Organization<select id="company-org"><option value="">Choose organization</option>${orgs.map((o) => `<option value="${o.id}" ${o.id === state.companyOrg ? 'selected' : ''}>${html(optionLabel(o.name))}</option>`).join('')}</select></label><button class="button" data-company-refresh>Refresh</button></div></div>`;
   const invitations = (state.companyInvitations || [])
     .map(
       (i) =>

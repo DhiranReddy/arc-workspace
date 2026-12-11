@@ -248,7 +248,8 @@
   .inbox-panel {
     position: fixed;
     inset: calc(var(--topbar-h) + 8px) 12px auto auto;
-    width: min(380px, calc(100vw - 24px));
+    /* 100%, not 100vw: the inset is measured inside a classic scrollbar. */
+    width: min(380px, calc(100% - 24px));
     max-block-size: calc(100dvh - var(--topbar-h) - 104px - env(safe-area-inset-bottom));
   }
 

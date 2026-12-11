@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { dayLabel, html, localDay, momentLabel, notify } from './format.js';
+import { dayLabel, html, localDay, momentLabel, notify, optionLabel } from './format.js';
 import { apiRequest } from './api.js';
 import { requestBlob } from './request.js';
 import { confirmAction } from './dialogs.js';
@@ -224,7 +224,7 @@ const expensePolicyFields = (data, value) =>
 export const businessDashboard = () => {
   const orgs = state.organizations || [];
   state.businessWeek ||= monday();
-  const top = `<div class="page-head"><div class="page-title"><p class="page-eyebrow">Company operations</p><h1>Time &amp; expenses</h1><p class="subhead">A clear week. A clear path from claim to reimbursement.</p></div><div class="page-actions"><label>Organization<select id="business-org">${orgs.map((org) => `<option value="${org.id}" ${org.id === state.businessOrg ? 'selected' : ''}>${html(org.name)}</option>`).join('')}</select></label><label>Week starting Monday<input id="business-week" type="date" value="${state.businessWeek}" /></label><button class="button" data-business-refresh>Refresh</button></div></div>`;
+  const top = `<div class="page-head"><div class="page-title"><p class="page-eyebrow">Company operations</p><h1>Time &amp; expenses</h1><p class="subhead">A clear week. A clear path from claim to reimbursement.</p></div><div class="page-actions"><label>Organization<select id="business-org">${orgs.map((org) => `<option value="${org.id}" ${org.id === state.businessOrg ? 'selected' : ''}>${html(optionLabel(org.name))}</option>`).join('')}</select></label><label>Week starting Monday<input id="business-week" type="date" value="${state.businessWeek}" /></label><button class="button" data-business-refresh>Refresh</button></div></div>`;
   const data = state.businessData;
   const currentData =
     data && data.organization_id === state.businessOrg && data.week === state.businessWeek;
