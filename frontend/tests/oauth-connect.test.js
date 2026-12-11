@@ -16,27 +16,38 @@ const posted = (fragment) =>
 const PROJECT = { id: 'p1', name: 'Atlas', key: 'ATL', owner_id: 'u1', lead_ids: ['u1'] };
 
 const mockApi = () =>
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => ({
-    ok: true,
-    status: 200,
-    json: async () => {
-      const url = String(path);
-      if (url.endsWith('/authorize')) return { url: 'https://slack.com/oauth/v2/authorize?x=1' };
-      if (url.endsWith('/connect/complete'))
-        return { slack_connected: true, github_connected: false, slack_oauth_available: true };
-      if (url.endsWith('/integrations'))
-        return {
-          slack_connected: false,
-          github_connected: false,
-          slack_oauth_available: true,
-          github_oauth_available: true,
-        };
-      if (url.endsWith('/projects')) return [PROJECT];
-      if (url.endsWith('/members')) return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8 }];
-      if (url.endsWith('/sprints')) return null;
-      return [];
-    },
-  }));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) =>
+    // Your rhythm's own reads are not what these tests are about: unavailable.
+    /\/auth\/me\/(workspace|actions|calendars)$/.test(String(path))
+      ? { ok: false, status: 503, json: async () => ({ detail: 'Unavailable' }) }
+      : {
+          ok: true,
+          status: 200,
+          json: async () => {
+            const url = String(path);
+            if (url.endsWith('/authorize'))
+              return { url: 'https://slack.com/oauth/v2/authorize?x=1' };
+            if (url.endsWith('/connect/complete'))
+              return {
+                slack_connected: true,
+                github_connected: false,
+                slack_oauth_available: true,
+              };
+            if (url.endsWith('/integrations'))
+              return {
+                slack_connected: false,
+                github_connected: false,
+                slack_oauth_available: true,
+                github_oauth_available: true,
+              };
+            if (url.endsWith('/projects')) return [PROJECT];
+            if (url.endsWith('/members'))
+              return [{ id: 'u1', name: 'Ada', capacity_hours_per_day: 8 }];
+            if (url.endsWith('/sprints')) return null;
+            return [];
+          },
+        },
+  );
 
 test('a provider round trip: start once each, then finish with the sealed answer', async () => {
   mockApi();

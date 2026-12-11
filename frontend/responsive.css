@@ -417,3 +417,9 @@
     gap: 4px;
   }
 }
+
+/* An open dialog or sheet holds the page still. Where scrollbars take space
+   (Windows, Linux), this also gives a full-screen sheet the scrollbar's strip. */
+html:has(:is(.modal-backdrop, .palette-backdrop, .move-sheet-backdrop)) {
+  overflow: hidden;
+}

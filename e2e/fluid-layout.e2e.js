@@ -93,7 +93,8 @@ for (const browserName of ['chromium', 'webkit']) {
         page,
         request,
       }, info) => {
-        test.setTimeout(90_000);
+        // 16 pages at 11 widths; WebKit on a shared runner needs the room.
+        test.setTimeout(240_000);
         const who = await person(request);
         const created = await request.post('/projects', {
           headers: { Authorization: `Bearer ${who.access_token}` },

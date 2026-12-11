@@ -101,6 +101,8 @@ for (const scheme of ['light', 'dark']) {
     });
 
     test('every view of the workspace', async ({ page, request }) => {
+      // An axe scan of every page: about 20s locally, longer on a shared runner.
+      test.setTimeout(120_000);
       const ada = await person(request);
       const project = await withDemo(request, ada);
       await open(page, ada, project);
