@@ -1890,7 +1890,7 @@ const MODALS = {
         throw new Error(
           'Leave requests are not enabled. Ask an organization admin to configure the policy.',
         );
-      await apiRequest(
+      const saved = await apiRequest(
         `/projects/${state.project.id}/${request ? 'leave-requests' : 'holidays'}`,
         {
           method: 'POST',
@@ -1906,6 +1906,10 @@ const MODALS = {
         state.token,
       );
       if (request) return 'Leave requested. Your manager will review it before capacity changes.';
+      // Counted at once: the reload that follows took seconds on a slow server,
+      // while the toast already said capacity had changed.
+      if (saved?.id)
+        state.holidays = [...(state.holidays || []).filter((item) => item.id !== saved.id), saved];
       if (!data.member_id) return 'Team holiday booked. Everyone’s capacity updated.';
       return data.half_day
         ? 'Half day booked. Capacity updated.'
@@ -3681,6 +3685,9 @@ const bind = () => {
           token,
         );
         if (token !== state.token || project !== state.project?.id) return;
+        state.holidays = (state.holidays || []).filter(
+          (item) => item.id !== button.dataset.removeLeave,
+        );
         commit();
         notify('Leave removed.');
       } catch (error) {

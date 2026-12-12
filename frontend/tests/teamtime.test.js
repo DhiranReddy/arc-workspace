@@ -147,6 +147,38 @@ test('leave can be for everyone, and a half day is one day', async () => {
   ]);
 });
 
+test('booked leave counts at once, without waiting for the project to reload', async () => {
+  const { state } = await import('../modules/state.js');
+  const booked = {
+    id: 'h9',
+    member_id: 'u2',
+    start_date: '2026-12-22',
+    end_date: '2026-12-22',
+    half_day: false,
+    reason: 'Dentist',
+  };
+  const answer = (body) => ({ ok: true, status: 200, json: async () => body });
+  globalThis.fetch.mockImplementation(async (path, init) => {
+    const url = String(path);
+    if (init?.method === 'POST' && url.endsWith('/holidays')) return answer(booked);
+    if (init?.method === 'DELETE') return { ok: true, status: 204, json: async () => null };
+    // The reload after a change never answers: what shows came from the change itself.
+    if (url.endsWith('/holidays')) return new Promise(() => {});
+    return answer(url.endsWith('/sprints') ? null : []);
+  });
+  document.querySelector('[data-view="team"]').click();
+  await settle();
+  document.querySelector('#book-leave-team').click();
+  await settle();
+  const form = document.querySelector('#modal-form');
+  form.querySelector('[name="member_id"]').value = 'u2';
+  form.querySelector('[name="start_date"]').value = '2026-12-22';
+  form.querySelector('[name="end_date"]').value = '2026-12-22';
+  form.requestSubmit();
+  await settle();
+  expect(state.holidays.map((leave) => leave.id)).toContain('h9');
+});
+
 const show = async (view) => {
   document.querySelector(`[data-view="${view}"]`).click();
   await settle();

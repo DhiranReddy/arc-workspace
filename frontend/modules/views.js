@@ -1817,7 +1817,7 @@ const workCalendar = () => {
       const inThisSprint =
         sprint.start && leave.start_date <= sprint.end && leave.end_date >= sprint.start;
       return `<div class="leave-row">
-        <div class="leave-who">${leave.member_id ? face(byMember.get(leave.member_id), '', name) : '<i class="avatar">All</i>'}<div><b>${html(name)}</b><small>${html(span)}</small></div>${(leave.source || 'project') === 'project' && (state.project?.access_policy === 2 ? isOrgAdmin() : isLead()) ? `<button class="icon-button" data-remove-leave="${leave.id}" aria-label="Remove this leave">${icon('close', 18)}</button>` : `<small>${leave.source === 'organization' ? 'Managed by organization' : leave.source === 'availability' ? 'Managed in another workspace' : 'Managed by your lead'}</small>`}</div>
+        <div class="leave-who">${leave.member_id ? face(byMember.get(leave.member_id), '', name) : '<i class="avatar">All</i>'}<div><b>${html(name)}</b><small>${html(span)}</small></div>${(leave.source || 'project') === 'project' && (state.project?.access_policy === 2 ? isOrgAdmin() : isLead()) ? `<button class="icon-button" data-remove-leave="${leave.id}" aria-label="Remove ${html(name)}’s leave, ${html(span)}">${icon('close', 18)}</button>` : `<small>${leave.source === 'organization' ? 'Managed by organization' : leave.source === 'availability' ? 'Managed in another workspace' : 'Managed by your lead'}</small>`}</div>
         <p class="leave-foot"><span class="tag ${inThisSprint && !sprint.closed_at ? 'watch' : 'mint'}"><i class="dot"></i>${inThisSprint && !sprint.closed_at ? `In ${html(sprint.name)}: planner counts it` : 'Booked'}</span><span class="reason">${html(leave.reason || 'Leave')}</span></p>
       </div>`;
     })
