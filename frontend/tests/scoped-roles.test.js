@@ -157,6 +157,15 @@ test('a cached review becomes unavailable after its reporting permission is revo
   expect(memory()).not.toContain('Sensitive old review');
 });
 
+test('a manager is offered the whole-team review only once someone reports to them', () => {
+  state.memoryTab = 'reviews';
+  state.project.manager_ids = ['u1'];
+  state.project.reporting_lines = {};
+  expect(memory()).not.toContain('Whole team');
+  state.project.reporting_lines = { u2: 'u1' };
+  expect(memory()).toContain('Whole team');
+});
+
 test('scoped access and private people data reset when changing workspace', () => {
   state.access = { project_id: 'p1', roles: ['org_admin'] };
   state.recognitions = [{ message: 'Private appreciation' }];

@@ -5065,8 +5065,21 @@ const reviews = (tabs) => {
   const groups = periodOptions();
   // The quarter so far, not the next one listed above it.
   const period = state.reviewPeriod || groups[0][1][1][0];
+  // The server's rule: with manager-only access the team review covers your
+  // direct reports, so a manager with none has no team review to open.
+  const teamReview =
+    lead &&
+    (!scoped ||
+      state.members.some(
+        (person) =>
+          person.id !== state.user?.id &&
+          state.project.reporting_lines?.[person.id] === state.user?.id,
+      ));
   const selected = state.reviewMember || state.user?.id;
-  const member = (selected === 'team' && lead) || canReview(selected) ? selected : state.user?.id;
+  const member =
+    (selected === 'team' && teamReview) || (selected !== 'team' && canReview(selected))
+      ? selected
+      : state.user?.id;
   const review = state.review;
   if (
     review &&
@@ -5076,12 +5089,12 @@ const reviews = (tabs) => {
   )
     return `${tabs}<section class="card"><h2>This review is no longer available</h2><p>Your role or reporting relationship changed. Choose your own review or an assigned direct report.</p></section>`;
   const controls = `${
-    lead
+    teamReview
       ? `<div class="segmented small" role="group" aria-label="Whose review"><button type="button" data-review-mode="team" class="${member === 'team' ? 'active' : ''}">${scoped ? 'My direct reports' : 'Team review (lead view)'}</button><button type="button" data-review-mode="person" class="${member === 'team' ? '' : 'active'}">Individual 1-on-1</button></div>`
       : ''
   }${
     lead
-      ? `<label class="filter-pill">${icon('person_search', 18)}<span class="sr-only">Person</span><select id="review-member" aria-label="Person"><option value="team"${member === 'team' ? ' selected' : ''}>Whole team</option>${state.members
+      ? `<label class="filter-pill">${icon('person_search', 18)}<span class="sr-only">Person</span><select id="review-member" aria-label="Person">${teamReview ? `<option value="team"${member === 'team' ? ' selected' : ''}>Whole team</option>` : ''}${state.members
           .filter((person) => canReview(person.id))
           .map(
             (person) =>
