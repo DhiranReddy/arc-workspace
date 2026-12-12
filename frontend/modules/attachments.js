@@ -2,23 +2,29 @@ import { requestBlob, SYNC_TIMEOUT_MS } from './request.js';
 
 const images = new Map();
 const failures = new Map();
+// Downloaded images by attachment id, kept for the session so a repaint shows
+// them again without another download.
+const blobs = new Map();
 const MAX_DOWNLOADS = 4;
+const MAX_KEPT = 64;
 let running = 0;
 let session = null;
 
 /** Release private data and cancel reads on navigation, logout or account change. */
 export const releasePrivateAttachments = (token = '') => {
-  if (session !== token) failures.clear();
+  if (session !== token) {
+    failures.clear();
+    for (const url of blobs.values()) URL.revokeObjectURL(url);
+    blobs.clear();
+  }
   session = token;
   for (const [image, entry] of images) {
     if (image.isConnected && entry.token === token) continue;
     images.delete(image);
     entry.controller.abort();
     if (entry.onError) image.removeEventListener('error', entry.onError);
-    if (entry.url) {
-      image.removeAttribute('src');
-      URL.revokeObjectURL(entry.url);
-    }
+    // The URL belongs to the session's cache, revoked above when the session ends.
+    if (entry.url) image.removeAttribute('src');
     entry.retry?.remove();
     image.alt = entry.alt;
     delete image.dataset.loaded;
@@ -51,23 +57,37 @@ const read = async (image, entry) => {
       timeoutMs: entry.options.timeoutMs ?? SYNC_TIMEOUT_MS,
     });
     if (!current(image, entry)) return;
-    entry.url = URL.createObjectURL(blob);
-    entry.onError = () => {
-      if (!current(image, entry)) return;
-      image.removeEventListener('error', entry.onError);
-      URL.revokeObjectURL(entry.url);
-      entry.url = null;
-      image.removeAttribute('src');
-      fail(image, entry, new Error('The downloaded image could not be displayed.'));
-    };
-    image.addEventListener('error', entry.onError);
-    image.src = entry.url;
-    image.dataset.loaded = 'true';
-    entry.phase = 'loaded';
+    const url = URL.createObjectURL(blob);
+    blobs.set(image.dataset.privateAttachment, url);
+    if (blobs.size > MAX_KEPT) {
+      const [oldest, stale] = blobs.entries().next().value;
+      blobs.delete(oldest);
+      URL.revokeObjectURL(stale);
+    }
+    show(image, entry, url);
   } catch (error) {
     if (!current(image, entry)) return;
     fail(image, entry, error);
   }
+};
+
+const show = (image, entry, url) => {
+  entry.url = url;
+  entry.onError = () => {
+    if (!current(image, entry)) return;
+    image.removeEventListener('error', entry.onError);
+    if (blobs.get(image.dataset.privateAttachment) === url) {
+      blobs.delete(image.dataset.privateAttachment);
+      URL.revokeObjectURL(url);
+    }
+    entry.url = null;
+    image.removeAttribute('src');
+    fail(image, entry, new Error('The downloaded image could not be displayed.'));
+  };
+  image.addEventListener('error', entry.onError);
+  image.src = url;
+  image.dataset.loaded = 'true';
+  entry.phase = 'loaded';
 };
 
 const fail = (image, entry, error) => {
@@ -123,11 +143,11 @@ export const loadPrivateAttachments = async (root, token, options = {}) => {
     );
     images.set(image, entry);
     image.dataset.loaded = 'loading';
+    const kept = blobs.get(image.dataset.privateAttachment);
     const failure = failures.get(image.dataset.privateAttachment);
-    if (failure) {
-      showFailure(image, entry, failure);
-      entry.resolve();
-    }
+    if (kept) show(image, entry, kept);
+    else if (failure) showFailure(image, entry, failure);
+    if (kept || failure) entry.resolve();
   }
   pump();
   await Promise.all(waiting);

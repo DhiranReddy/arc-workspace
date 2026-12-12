@@ -36,6 +36,17 @@ test('private images are fetched with the session and displayed through a blob U
   expect(document.querySelector('img').src).toBe('blob:private-image');
 });
 
+test('a repaint shows a downloaded image again without downloading it again', async () => {
+  document.body.innerHTML = '<img data-private-attachment="one" alt="diagram">';
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response());
+  await loadPrivateAttachments(document, 'token');
+  document.body.innerHTML = '<img data-private-attachment="one" alt="diagram">';
+  await loadPrivateAttachments(document, 'token');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('img').src).toBe('blob:private-image');
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+});
+
 test('failed private images do not leak credentials or retry on every repaint', async () => {
   document.body.innerHTML = '<img data-private-attachment="missing" alt="diagram">';
   const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 404 });
