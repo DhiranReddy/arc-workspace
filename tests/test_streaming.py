@@ -1,11 +1,13 @@
 """Resource and disconnect boundaries without external model calls."""
 
 import asyncio
+import contextvars
 import threading
 from contextvars import ContextVar
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import anyio
 import pytest
 
 from app import model
@@ -290,3 +292,31 @@ def test_asgi_disconnect_stops_waiting_generation_and_closes_iterator(asgi_versi
     asyncio.run(exercise())
     assert cancelled.is_set()
     assert closed.is_set()
+
+
+SEEN: ContextVar[str] = ContextVar("seen", default="lost")
+
+
+def test_each_step_runs_in_the_context_the_endpoint_built_it_in() -> None:
+    # As in production: the endpoint sets model.allow on a pool thread and
+    # builds the response there; Starlette then steps it from another thread
+    # whose context never saw that. Every streamed answer fell back to rules.
+    def endpoint():
+        SEEN.set("kept")
+        return GenerationResponse((SEEN.get() for _ in range(1)), threading.Event())
+
+    built = []
+    builder = threading.Thread(
+        target=lambda: built.append(contextvars.copy_context().run(endpoint))
+    )
+    builder.start()
+    builder.join()
+
+    async def first():
+        return await anext(built[0].body_iterator)
+
+    stepped = []
+    stepper = threading.Thread(target=lambda: stepped.append(anyio.run(first)))
+    stepper.start()
+    stepper.join()
+    assert stepped == ["kept"]
