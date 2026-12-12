@@ -68,7 +68,11 @@ def test_an_uneven_team_gets_a_chance_between_and_the_same_one_each_time() -> No
 def test_too_little_history_says_so_and_nothing_left_is_certain() -> None:
     current = sprint(MONDAY, days=5)
     unknown = finish_chance(current, [current], [open_story(current, 5)], MONDAY)
-    finished = finish_chance(current, [current], [], MONDAY)
+    done = Issue(project_id=PROJECT, sprint_id=current.id, title='d', story_points=3,
+                 status=WorkStatus.DONE, completed_on=MONDAY)
+    finished = finish_chance(current, [current], [done], MONDAY)
+    empty = finish_chance(current, [current], [], MONDAY)
 
     assert unknown.probability is None and 'Needs 10 working days' in unknown.note
     assert finished.probability == 100
+    assert empty.probability is None and 'No stories' in empty.note

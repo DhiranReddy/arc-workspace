@@ -168,6 +168,8 @@ def finish_chance(
         days_left=len(left),
         days_sampled=len(samples),
     )
+    if not any(i.sprint_id == sprint.id for i in issues):
+        return base.model_copy(update={"note": "No stories are in the sprint yet."})
     if not open_points:
         return base.model_copy(update={"probability": 100, "note": "Everything is done."})
     if not left:

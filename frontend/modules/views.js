@@ -1062,7 +1062,7 @@ const sprintCommander = () => {
   const actionFor = (signal) => {
     if (['overloaded', 'over_assigned', 'overcommitted', 'behind_pace'].includes(signal.code))
       return ['Rebalance the plan', 'data-rebalance'];
-    if (['unassigned_work', 'under_scoped'].includes(signal.code))
+    if (['unassigned_work', 'under_scoped', 'nothing_scoped'].includes(signal.code))
       return ['Review sprint plan', 'data-view="plan"'];
     if (['blocked_work', 'at_risk'].includes(signal.code))
       return ['Open the board', 'data-view="work"'];
@@ -1385,7 +1385,7 @@ export const analytics = () => {
           ? 'of the commitment, at close'
           : chance
             ? `of ${chance.days_sampled} days so far`
-            : 'Needs a few working days of history',
+            : html(state.summary?.finish_chance?.note || 'Needs a few working days of history'),
         hero: true,
       }),
       statCard({
@@ -3596,6 +3596,11 @@ export const plan = () => {
       (story.sprintId === sprint.id || (state.planningIncludeBacklog && !story.sprintId)),
   );
   const visibleIds = new Set(visibleWork.map((story) => story.id));
+  const waitingInBacklog = state.planningIncludeBacklog
+    ? 0
+    : allStories().filter(
+        (story) => story.status !== 'done' && !story.splitInto?.length && !story.sprintId,
+      ).length;
   const unclearWork = visibleWork.filter(
     (story) => !story.description?.trim() && !(story.checklist || []).length,
   ).length;
@@ -3619,10 +3624,10 @@ export const plan = () => {
   const readiness = `<section class="card sprint-readiness">
     <div class="card-head"><div><h2>Sprint readiness</h2><p>Inputs the planner can trust before it proposes owners and estimates.</p></div><span class="tag ${readinessProblems ? 'watch' : 'mint'}">${readinessProblems ? 'Needs review' : 'Ready'}</span></div>
     <ul>
-      ${readinessItem(Boolean(visibleWork.length), 'Candidate work', visibleWork.length ? `${visibleWork.length} unfinished ${visibleWork.length === 1 ? 'story' : 'stories'} in scope` : 'No unfinished stories are in planning scope', visibleWork.length ? '' : '<button type="button" data-view="backlog">Open backlog</button>')}
+      ${readinessItem(Boolean(visibleWork.length), 'Candidate work', visibleWork.length ? `${visibleWork.length} unfinished ${visibleWork.length === 1 ? 'story' : 'stories'} in scope` : waitingInBacklog ? `${waitingInBacklog} backlog ${waitingInBacklog === 1 ? 'story is' : 'stories are'} left out. Tick Include backlog to plan ${waitingInBacklog === 1 ? 'it' : 'them'}.` : 'No unfinished stories are in planning scope', visibleWork.length || waitingInBacklog ? '' : '<button type="button" data-view="backlog">Open backlog</button>')}
       ${readinessItem(hasGoal, 'Sprint goal', hasGoal ? html(sprint.goal) : 'Add a concrete outcome so the plan can be checked for alignment')}
-      ${readinessItem(!unclearWork, 'Story clarity', unclearWork ? `${unclearWork} ${unclearWork === 1 ? 'story has' : 'stories have'} no description or checklist` : 'Every story has implementation context', unclearWork ? '<button type="button" data-view="backlog">Review stories</button>' : '')}
-      ${readinessItem(!unestimatedWork, 'Team estimates', unestimatedWork ? `${unestimatedWork} ${unestimatedWork === 1 ? 'story needs' : 'stories need'} an agreed estimate` : 'Every story has an estimate', unestimatedWork ? '<button type="button" data-view="backlog">Estimate work</button>' : '')}
+      ${readinessItem(!unclearWork, 'Story clarity', unclearWork ? `${unclearWork} ${unclearWork === 1 ? 'story has' : 'stories have'} no description or checklist` : visibleWork.length ? 'Every story has implementation context' : 'No stories to check yet', unclearWork ? '<button type="button" data-view="backlog">Review stories</button>' : '')}
+      ${readinessItem(!unestimatedWork, 'Team estimates', unestimatedWork ? `${unestimatedWork} ${unestimatedWork === 1 ? 'story needs' : 'stories need'} an agreed estimate` : visibleWork.length ? 'Every story has an estimate' : 'No stories to check yet', unestimatedWork ? '<button type="button" data-view="backlog">Estimate work</button>' : '')}
       ${readinessItem(!blockedWork, 'Dependencies', blockedWork ? `${blockedWork} ${blockedWork === 1 ? 'story has' : 'stories have'} an unfinished in-scope blocker` : 'No unfinished linked dependency blocks this scope', blockedWork ? '<button type="button" data-view="work">Open board</button>' : '')}
       ${readinessItem(!missingSkillProfiles, 'Skill evidence', missingSkillProfiles ? `${missingSkillProfiles} ${missingSkillProfiles === 1 ? 'teammate has' : 'teammates have'} no declared skills` : 'Every teammate has declared skills', missingSkillProfiles ? '<button type="button" data-view="team">Review team</button>' : '')}
     </ul>

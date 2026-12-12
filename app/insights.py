@@ -158,6 +158,14 @@ def build_signals(
                 ),
             )
         )
+    elif not issues and committed:
+        signals.append(
+            Signal(
+                level=SignalLevel.WATCH,
+                code="nothing_scoped",
+                message=f"No stories are on the board yet against a {committed} point commitment.",
+            )
+        )
     elif issues and scoped < committed * 0.8:
         signals.append(
             Signal(
@@ -201,7 +209,8 @@ def build_signals(
                     member_id=member.member_id,
                 )
             )
-        elif member.available_hours > 0 and member.hours_worked == 0:
+        # Not on the sprint's first day: nobody has had a day to log yet.
+        elif member.available_hours > 0 and member.hours_worked == 0 and today > sprint.start_date:
             signals.append(
                 Signal(
                     level=SignalLevel.WATCH,

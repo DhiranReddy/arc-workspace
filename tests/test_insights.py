@@ -241,3 +241,9 @@ def test_a_closed_sprint_raises_nothing() -> None:
     quiet = member('Ada', hours_worked=0.0)
     burndown = build_burndown(closed, [issue(5)], closed.end_date)
     assert build_signals(closed, [quiet], [issue(5)], burndown, closed.end_date) == []
+
+
+def test_an_empty_sprint_asks_for_stories_and_nobody_is_nagged_on_day_one() -> None:
+    found = codes(issues=[], members=[member('Ada', hours_worked=0.0)], today=SPRINT.start_date)
+    assert found['nothing_scoped'] is SignalLevel.WATCH
+    assert 'no_logged_work' not in found

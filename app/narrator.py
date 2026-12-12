@@ -7,9 +7,10 @@ real; only the prose depends on the model being reachable.
 
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 from . import model
+from .calculations import weekdays_between
 from .models import BurndownPoint, MemberSprintSummary, Signal, SignalLevel, Sprint, SprintNarrative
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,15 @@ def narrate(
         "sprint": sprint.name,
         "goal": sprint.goal,
         "day": f"{today.isoformat()} of {sprint.start_date} to {sprint.end_date}",
+        # Spelled out so the note never has to count days itself (it miscounted).
+        "working_days_elapsed": (
+            weekdays_between(sprint.start_date, today - timedelta(days=1))
+            if today > sprint.start_date
+            else 0
+        ),
+        "working_days_left": weekdays_between(max(today, sprint.start_date), sprint.end_date)
+        if today <= sprint.end_date
+        else 0,
         "committed_points": sprint.committed_story_points,
         "scoped_points": scoped_story_points,
         "percent_complete": round(completion_percent),
