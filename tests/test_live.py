@@ -69,6 +69,18 @@ def test_reading_asking_the_model_or_a_refused_change_announce_nothing() -> None
     assert heard(client, ada, base, quiet) == []
 
 
+def test_saving_a_private_draft_announces_nothing() -> None:
+    base = f'/projects/{uuid4()}'
+    for path in (
+        f'{base}/issues/{uuid4()}/comment-draft',
+        f'{base}/work-entry-draft',
+        f'{base}/review-drafts/split/{uuid4()}',
+    ):
+        assert live.ASKING.search(path), path
+    assert not live.ASKING.search(f'{base}/issues/{uuid4()}/comments')
+    assert not live.ASKING.search(f'{base}/review-drafts')
+
+
 def test_a_change_in_another_project_is_not_this_ones_news() -> None:
     client = TestClient(app)
     project, ada, _, _ = team(client)

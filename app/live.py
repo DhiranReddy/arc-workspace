@@ -43,12 +43,13 @@ CHANGES = re.compile(r"^/(?:projects|integrations/(?:github|sentry|slack))/([0-9
 ORGANIZATION_CHANGES = re.compile(
     r"^/organizations/([0-9a-f-]{36})/(?:events|time-off|announcements)(?:/.*)?$"
 )
-# Requests under a project that only ask the model something, or only store a
-# pasted image: announcing them would refresh everyone's screen for nothing.
+# Requests under a project that only ask the model something, only store a
+# pasted image, or only autosave one person's private draft: announcing them
+# would refresh everyone's screen for nothing -- a draft saves as its author types.
 ASKING = re.compile(
     r"/(assistant(/stream)?|stories/draft|split|retro|comments/summary|backlog/estimate"
     r"|attachments|stories/from-notes|stakeholder-update|timer|timer/pause|timer/resume"
-    r"|calendar-feed/reset)$"
+    r"|calendar-feed/reset|comment-draft|work-entry-draft|review-drafts/[^/]+/[^/]+)$"
 )
 
 
