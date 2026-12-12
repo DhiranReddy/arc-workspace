@@ -6760,6 +6760,8 @@ input[type='checkbox'] {
   padding: 3px 7px;
   border-radius: 999px;
   background: var(--accent-soft);
+  /* Set, not inherited: inside the dark estimate panel the inherited white vanished. */
+  color: var(--text);
 }
 .owner-heading span {
   color: var(--text-3);

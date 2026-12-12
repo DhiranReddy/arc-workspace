@@ -797,6 +797,23 @@ const repaintLater = () => {
   if (typeof document !== 'undefined' && document.body) render({ keepTyped: true });
 };
 
+// A story the server just returned, put where the board shows it, so a save
+// is visible at once rather than after the project refetch (seconds on Render).
+const placeStory = (raw) => {
+  if (!raw?.id) return;
+  const before = allStories().find((item) => item.id === raw.id);
+  // Counted only by the list read: keep what the board already knew.
+  const story = {
+    ...toIssue(raw),
+    commentCount: raw.comment_count ?? before?.commentCount ?? 0,
+    risk: raw.risk ?? before?.risk ?? null,
+  };
+  const onBoard = state.issues.some((item) => item.id === story.id);
+  state.issues = state.issues.filter((item) => item.id !== story.id);
+  state.backlog = state.backlog.filter((item) => item.id !== story.id);
+  if (!story.sprintId) state.backlog.push(story);
+  else if (onBoard || story.sprintId === activeSprint()?.id) state.issues.push(story);
+};
 const commit = () => {
   persist();
   render();
@@ -1995,7 +2012,7 @@ const MODALS = {
       <label class="caps">Acceptance criteria<textarea name="checklist" rows="4" placeholder="One item per line: what has to be true for it to be done"></textarea></label>`,
     run: async (data, options = {}) => {
       const sprint = activeSprint();
-      await apiRequest(
+      const created = await apiRequest(
         `/projects/${state.project.id}/issues`,
         {
           method: 'POST',
@@ -2020,6 +2037,7 @@ const MODALS = {
         state.token,
       );
       const toBacklog = options.backlog || !state.sprints.length;
+      placeStory(created);
       const where = toBacklog ? 'the backlog' : sprint.name;
       return `Story added to ${where}.`;
     },
@@ -6173,6 +6191,7 @@ const bind = () => {
         Object.keys(changes).map((field) => [field, before[field]]),
       );
       state.openIssue = null;
+      placeStory(saved);
       commit();
       notify('Story updated.', async () => {
         try {

@@ -12,6 +12,7 @@ let draft;
 let epics;
 let sourceIssue;
 let failNextSplit = false;
+let holdRefetch = false;
 const issueCreates = [];
 const calls = (method, path) =>
   globalThis.fetch.mock.calls
@@ -34,6 +35,7 @@ beforeEach(async () => {
   };
   epics = [];
   failNextSplit = false;
+  holdRefetch = false;
   sourceIssue = {
     id: 'big',
     project_id: 'p1',
@@ -56,7 +58,12 @@ beforeEach(async () => {
     else if (path === '/projects/p1/stories/draft') body = draft;
     else if (path === '/projects/p1/epics') body = epics;
     else if (path === '/projects/p1/issues' && init?.method === 'POST') {
-      issueCreates.push(JSON.parse(init.body));
+      const sent = JSON.parse(init.body);
+      issueCreates.push(sent);
+      holdRefetch = true;
+      body = { ...sent, id: 'new', status: 'todo', blocked_by: [], version: 1, number: 5 };
+    } else if (holdRefetch && path.endsWith('/sprints/s1/issues')) {
+      return new Promise(() => {}); // the refetch never lands: the board must not need it
     } else if (path === '/projects/p1/issues/big/split' && failNextSplit) {
       failNextSplit = false;
       return {
@@ -389,4 +396,16 @@ test('edited split parts survive a lost response and retry uses the identical re
   expect(requests[1]).toEqual(requests[0]);
   expect(requests[0].parts[0].title).toBe('Review before capture');
   expect(requests[0].keep_original).toBe(true);
+});
+
+test('a saved story is on the board before the project refetch returns', async () => {
+  document.querySelector('#new-issue').click();
+  await settle();
+  const form = document.querySelector('#modal-form');
+  form.elements.title.value = 'Invoice PDF download';
+  form.requestSubmit();
+  await settle();
+
+  expect(issueCreates).toHaveLength(1);
+  expect(document.querySelector('main').textContent).toContain('Invoice PDF download');
 });
