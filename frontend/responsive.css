@@ -416,6 +416,36 @@
     padding-inline: 8px;
     gap: 4px;
   }
+
+  /* A day is about 40px wide here: a "Start" pill and a named leave chip both
+     overflowed it. The mark takes its own line; leave shows as the person's
+     avatar, with the name kept for screen readers. */
+  .cal-cell {
+    padding: 4px 3px;
+  }
+  .cal-top {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .cal-mark {
+    padding: 1px 3px;
+  }
+  .cal-away {
+    justify-content: center;
+    max-width: 100%;
+    padding: 2px;
+  }
+  .cal-away .avatar {
+    display: inline-grid;
+  }
+  .cal-away > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* An open dialog or sheet holds the page still. Where scrollbars take space

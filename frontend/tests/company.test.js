@@ -286,3 +286,9 @@ test('approval links select the exact organization and week without a write', ()
   expect(state.businessWeek).toBe('2026-10-05');
   expect(apiRequest).not.toHaveBeenCalled();
 });
+
+test('with no organization the hub offers no empty picker', () => {
+  state.organizations = [];
+  document.body.innerHTML = companyDashboard();
+  expect(document.querySelector('#company-org')).toBeNull();
+});

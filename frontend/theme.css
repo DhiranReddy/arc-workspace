@@ -3920,8 +3920,13 @@ input[type='checkbox'] {
 }
 .issue-foot small {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-2);
   font-size: 11px;
+  /* One line: in a phone's narrow column "Ada L." broke across two. */
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .issue-comments {
   display: inline-flex;
@@ -5855,7 +5860,9 @@ input[type='checkbox'] {
   gap: 10px;
 }
 .sprint-card-head h3 {
-  flex: 1;
+  /* A real basis: at flex: 1 the goal shrank to a few letters a line on a
+     phone instead of letting the dates wrap below it. */
+  flex: 1 1 10rem;
   margin: 0;
   font-size: 18px;
   font-weight: 600;

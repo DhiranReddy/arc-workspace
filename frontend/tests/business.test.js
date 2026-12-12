@@ -571,3 +571,12 @@ test('a slow inbox refresh after approval cannot discard reimbursement recording
   finishInbox();
   await settle();
 });
+
+test('with no organization there is nothing to pick, only the way in', () => {
+  state.organizations = [];
+  state.businessData = null;
+  state.businessError = '';
+  document.body.innerHTML = businessDashboard();
+  expect(document.querySelector('#business-org')).toBeNull();
+  expect(document.body.textContent).toContain('Join an organization');
+});
