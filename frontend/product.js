@@ -647,6 +647,15 @@ const render = ({ keepTyped = false } = {}) => {
   document.body.append(...overlays);
   refreshPastedImages();
   restoreFocus(captured);
+  // A newly opened story takes focus, as a modal dialog must: otherwise Escape
+  // and Tab acted on the card left behind it.
+  const drawerNow = document.getElementById('issue-drawer');
+  if (
+    drawerNow &&
+    drawerBefore?.arcIssueId !== state.openIssue &&
+    !drawerNow.contains(document.activeElement)
+  )
+    drawerNow.focus({ preventScroll: true });
   paintToasts(); // The rewrite above removed them.
   loadPrivateAttachments(document, state.token);
   if (state.user) ensureOrganization();

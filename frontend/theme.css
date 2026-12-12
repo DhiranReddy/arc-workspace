@@ -3000,6 +3000,10 @@ input[type='checkbox'] {
   }
 }
 
+/* Focused on opening so Escape reaches it; the panel itself needs no ring. */
+#issue-drawer:focus {
+  outline: none;
+}
 .drawer {
   border: 0;
   background: var(--surface);

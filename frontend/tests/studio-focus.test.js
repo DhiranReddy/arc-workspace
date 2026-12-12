@@ -167,3 +167,18 @@ test('background story updates do not replay the drawer entry animation', () => 
   expect(document.querySelector('#issue-drawer').classList.contains('is-retained')).toBe(true);
   expect(document.activeElement.id).toBe('issue-title');
 });
+
+test('opening a story moves focus into its panel, so Escape closes it', async () => {
+  state.view = 'work';
+  render();
+  const card = document.querySelector('.issue-card[data-issue="ready"]');
+  card.focus();
+  card.click();
+  const drawer = document.querySelector('#issue-drawer');
+  expect(drawer.contains(document.activeElement)).toBe(true);
+  document.activeElement.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  );
+  await settle();
+  expect(document.querySelector('#issue-drawer')).toBeNull();
+});
