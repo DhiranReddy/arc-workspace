@@ -33,7 +33,10 @@ const data = () => ({
       },
     ],
   },
-  calendars: [{ provider: 'google', configured: false, connected: false }],
+  calendars: [
+    { provider: 'google', configured: false, connected: false },
+    { provider: 'microsoft', configured: false, connected: false },
+  ],
   impact: { month: '2026-10', draft: '', version: 0, evidence: [] },
   month: '2026-10',
   org: 'org1',
@@ -55,6 +58,7 @@ test('all personal screens have real empty states and escape evidence', () => {
   expect(actionDashboard()).toContain('Launch');
   expect(personalDashboard()).toContain('Not set up for this workspace yet');
   expect(personalDashboard()).toContain('No automatic event write-back');
+  expect(personalDashboard()).toContain('Coming soon');
   state.workspaceData.impact.evidence = [
     { title: '<script>secret</script>', project: 'Craft', kind: 'shipped' },
   ];
