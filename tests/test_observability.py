@@ -330,6 +330,19 @@ def test_public_page_metadata_uses_configured_origin_and_private_shell_is_noinde
     assert "https://arc.example.test/" in sitemap.text
     assert "https://arc.example.test/download" in sitemap.text
     assert "https://arc.example.test/login" not in sitemap.text
+    assert "https://arc.example.test/privacy" in sitemap.text
+
+
+def test_privacy_and_terms_are_public_and_linked_from_the_landing_page(monkeypatch) -> None:
+    client = TestClient(app)
+    monkeypatch.setattr(settings, "public_url", "https://arc.example.test")
+    privacy, terms, landing = client.get("/privacy"), client.get("/terms"), client.get("/")
+
+    assert privacy.status_code == terms.status_code == 200
+    assert '<link rel="canonical" href="https://arc.example.test/privacy"' in privacy.text
+    assert "Limited Use requirements" in privacy.text
+    assert "Terms of Service" in terms.text
+    assert 'href="/privacy"' in landing.text and 'href="/terms"' in landing.text
 
 
 def test_desktop_download_page_and_platform_redirects(monkeypatch) -> None:

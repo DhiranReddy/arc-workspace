@@ -174,7 +174,7 @@ export const authTemplate = (mode) => {
       )
       .join(
         '',
-      )}<p class="auth-error" id="auth-error" role="status" tabindex="-1"></p><button class="auth-submit" type="submit">${authSubmitLabel(mode)}</button></form>${emailFirst ? '<p class="entry-email-hint">Personal or work email. Both welcome.</p>' : credentials && profile ? `<p class="entry-email-hint">${profile.personal ? 'Personal email' : `Work email · ${html(profile.domain)}`} · Sign in to this workspace.</p>` : ''}<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p></section>`,
+      )}<p class="auth-error" id="auth-error" role="status" tabindex="-1"></p><button class="auth-submit" type="submit">${authSubmitLabel(mode)}</button></form>${emailFirst ? '<p class="entry-email-hint">Personal or work email. Both welcome.</p>' : credentials && profile ? `<p class="entry-email-hint">${profile.personal ? 'Personal email' : `Work email · ${html(profile.domain)}`} · Sign in to this workspace.</p>` : ''}<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p>${mode === 'signup' ? `<p class="entry-email-hint auth-legal">By creating an account you agree to the <a href="${apiUrl('/terms')}" target="_blank" rel="noopener">Terms</a> and <a href="${apiUrl('/privacy')}" target="_blank" rel="noopener">Privacy Policy</a>.</p>` : ''}</section>`,
   );
 };
 /**

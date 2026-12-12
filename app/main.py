@@ -217,6 +217,16 @@ def desktop_download_page(request: Request):
     return _public_page(request, "downloads.html", "/download")
 
 
+@app.get("/privacy", include_in_schema=False)
+def privacy_page(request: Request):
+    return _public_page(request, "privacy.html", "/privacy")
+
+
+@app.get("/terms", include_in_schema=False)
+def terms_page(request: Request):
+    return _public_page(request, "terms.html", "/terms")
+
+
 def _public_page(request: Request, filename: str, path: str) -> HTMLResponse:
     """Render public metadata against the configured canonical public origin."""
     origin = (settings.frontend_url or settings.public_url or str(request.base_url)).rstrip("/")
@@ -255,6 +265,7 @@ def sitemap(request: Request) -> Response:
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
         f"<url><loc>{origin}/</loc></url><url><loc>{origin}/download</loc></url>"
+        f"<url><loc>{origin}/privacy</loc></url><url><loc>{origin}/terms</loc></url>"
         "</urlset>"
     )
     return Response(body, media_type="application/xml", headers={"Cache-Control": "no-cache"})

@@ -58,7 +58,7 @@ await rm(output, { recursive: true, force: true });
 await mkdir(join(output, 'static'), { recursive: true });
 for (const name of await readdir(frontend)) {
   if (
-    ['dist', 'downloads.html', 'index.html', 'landing.html', 'node_modules', 'tests'].includes(name)
+    ['dist', 'downloads.html', 'index.html', 'landing.html', 'privacy.html', 'terms.html', 'node_modules', 'tests'].includes(name)
   ) {
     continue;
   }
@@ -69,12 +69,18 @@ const pages = [
   { source: 'landing.html', output: ['index.html', 'landing.html'] },
   { source: 'index.html', output: ['workspace.html'] },
   { source: 'downloads.html', output: ['downloads.html'] },
+  { source: 'privacy.html', output: ['privacy.html'] },
+  { source: 'terms.html', output: ['terms.html'] },
 ];
 
 for (const { source, output: outputPages } of pages) {
   let html = await readFile(join(frontend, source), 'utf8');
-  const canonicalPath =
-    source === 'landing.html' ? '/' : source === 'downloads.html' ? '/download' : '';
+  const canonicalPath = {
+    'landing.html': '/',
+    'downloads.html': '/download',
+    'privacy.html': '/privacy',
+    'terms.html': '/terms',
+  }[source] ?? '';
   html = html
     .replaceAll('{{PUBLIC_ORIGIN}}', siteOrigin)
     .replaceAll('{{CANONICAL_URL}}', `${siteOrigin}${canonicalPath}`);
@@ -95,7 +101,7 @@ await writeFile(
 );
 await writeFile(
   join(output, 'sitemap.xml'),
-  `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${siteOrigin}/</loc></url><url><loc>${siteOrigin}/download</loc></url></urlset>`,
+  `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${siteOrigin}/</loc></url><url><loc>${siteOrigin}/download</loc></url><url><loc>${siteOrigin}/privacy</loc></url><url><loc>${siteOrigin}/terms</loc></url></urlset>`,
   'utf8',
 );
 console.log(`Built static Arc frontend for ${siteOrigin} with API ${apiOrigin}.`);

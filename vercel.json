@@ -9,7 +9,9 @@
     { "source": "/slack-link", "destination": "/workspace.html" },
     { "source": "/invitations/:invitation_id/accept", "destination": "/workspace.html" },
     { "source": "/stories/:issue_id", "destination": "/workspace.html" },
-    { "source": "/download", "destination": "/downloads.html" }
+    { "source": "/download", "destination": "/downloads.html" },
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/terms", "destination": "/terms.html" }
   ],
   "headers": [
     {

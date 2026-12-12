@@ -30,6 +30,8 @@ test('Vercel build emits an API-configured static site with origin-scoped CSP', 
     '<head><h1>Arc marketing homepage</h1></head>',
   );
   await writeFile(join(fixtureRoot, 'frontend', 'downloads.html'), '<head></head>');
+  await writeFile(join(fixtureRoot, 'frontend', 'privacy.html'), '<head></head>');
+  await writeFile(join(fixtureRoot, 'frontend', 'terms.html'), '<head></head>');
   await writeFile(join(fixtureRoot, 'frontend', 'product.js'), 'export {};');
 
   execFileSync(process.execPath, ['scripts/build-vercel.mjs'], {

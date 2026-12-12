@@ -1,0 +1,39 @@
+.legal-page {
+  background: #f5f4ef;
+}
+.legal {
+  width: min(760px, calc(100% - 48px));
+  margin: auto;
+  padding: 56px 0 96px;
+  line-height: 1.65;
+}
+.legal h1 {
+  margin: 0 0 6px;
+  font-size: clamp(36px, 5vw, 52px);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+.legal .updated {
+  margin: 0 0 36px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.legal h2 {
+  margin: 40px 0 8px;
+  font-size: 21px;
+  letter-spacing: -0.01em;
+}
+.legal p,
+.legal li {
+  font-size: 16px;
+}
+.legal ul {
+  padding-left: 22px;
+}
+.legal li + li {
+  margin-top: 6px;
+}
+.legal a {
+  color: var(--green);
+}
