@@ -63,9 +63,10 @@ beforeEach(async () => {
 
 test('the bell says how much is unread', () => {
   expect(document.querySelector('.inbox-count').textContent).toBe('1');
-  expect(document.querySelector('#inbox').getAttribute('aria-label')).toBe(
-    'Notifications, 1 unread',
-  );
+  // Named by hidden text, not aria-label: the badge shows "9+" past nine, and
+  // a label that omits the visible text fails WCAG 2.5.3.
+  expect(document.querySelector('#inbox').hasAttribute('aria-label')).toBe(false);
+  expect(document.querySelector('#inbox .sr-only').textContent).toBe('Notifications, 1 unread');
 });
 
 test('opening one marks it read and opens its story', async () => {

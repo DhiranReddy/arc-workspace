@@ -1142,7 +1142,7 @@ body.live .live-card .live-dot {
   border: 2px solid var(--bg);
   border-radius: 999px;
   background: var(--accent-2);
-  color: #fff;
+  color: var(--accent-text);
   font-size: 9px;
   font-weight: 700;
 }
