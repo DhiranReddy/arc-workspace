@@ -83,3 +83,13 @@ test('a teammate’s open profile editor stays open through a background refresh
   await settle();
   expect(document.getElementById(editor.id)?.open).toBe(true);
 });
+
+test('skills typed into a teammate’s editor survive a background refresh', async () => {
+  const editor = document.querySelector('details.team-edit');
+  editor.open = true;
+  const skills = editor.querySelector('[data-field="skills"]');
+  skills.value = 'Payments, receipts';
+  document.dispatchEvent(new CustomEvent('aas:synced'));
+  await settle();
+  expect(document.getElementById(skills.id)?.value).toBe('Payments, receipts');
+});

@@ -2101,10 +2101,10 @@ export const team = () => {
           isLead() || member.id === state.user?.id
             ? `<details class="team-edit" id="team-edit-${member.id}"><summary>${icon('tune', 16)}Hours, skills and GitHub</summary>
           <div class="team-fields">
-            <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
-            ${isLead() || member.id === state.user?.id ? `<label class="field wide"><span>Title</span><input type="text" value="${html(member.title || '')}" placeholder="Engineering Lead" maxlength="60" data-field="title" /></label>` : ''}
-            <label class="field wide"><span>Skills the planner matches on</span><input type="text" value="${html(member.skills || '')}" placeholder="React, Postgres, CI" data-field="skills" /></label>
-            <label class="field"><span>GitHub username</span><input type="text" value="${html(member.githubLogin || '')}" placeholder="gracehopper" data-field="github_login" /></label>
+            <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" id="team-capacity-hours-per-day-${member.id}" /></label>
+            ${isLead() || member.id === state.user?.id ? `<label class="field wide"><span>Title</span><input type="text" value="${html(member.title || '')}" placeholder="Engineering Lead" maxlength="60" data-field="title" id="team-title-${member.id}" /></label>` : ''}
+            <label class="field wide"><span>Skills the planner matches on</span><input type="text" value="${html(member.skills || '')}" placeholder="React, Postgres, CI" data-field="skills" id="team-skills-${member.id}" /></label>
+            <label class="field"><span>GitHub username</span><input type="text" value="${html(member.githubLogin || '')}" placeholder="gracehopper" data-field="github_login" id="team-github-login-${member.id}" /></label>
             <button class="button dark small" data-save-member="${member.id}">Save</button>
           </div>
         </details>`
