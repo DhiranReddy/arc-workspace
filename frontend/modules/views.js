@@ -2099,7 +2099,7 @@ export const team = () => {
         ${isLead() && member.id !== state.user?.id && state.project?.access_policy === 2 ? `<button class="button small" type="button" data-appreciate="${html(member.id)}">${icon('handshake', 16)}Appreciate</button>` : ''}
         ${
           isLead() || member.id === state.user?.id
-            ? `<details class="team-edit"><summary>${icon('tune', 16)}Hours, skills and GitHub</summary>
+            ? `<details class="team-edit" id="team-edit-${member.id}"><summary>${icon('tune', 16)}Hours, skills and GitHub</summary>
           <div class="team-fields">
             <label class="field"><span>Hours a day</span><input type="number" min="1" max="24" step="0.5" value="${member.capacityPerDay ?? 8}" data-field="capacity_hours_per_day" /></label>
             ${isLead() || member.id === state.user?.id ? `<label class="field wide"><span>Title</span><input type="text" value="${html(member.title || '')}" placeholder="Engineering Lead" maxlength="60" data-field="title" /></label>` : ''}

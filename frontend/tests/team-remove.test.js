@@ -75,3 +75,11 @@ test('confirming sends the delete for that person', async () => {
   const deletes = globalThis.fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE');
   expect(deletes.map(([url]) => url)).toEqual(['/projects/p1/members/u2']);
 });
+
+test('a teammate’s open profile editor stays open through a background refresh', async () => {
+  const editor = document.querySelector('details.team-edit');
+  editor.open = true;
+  document.dispatchEvent(new CustomEvent('aas:synced'));
+  await settle();
+  expect(document.getElementById(editor.id)?.open).toBe(true);
+});
