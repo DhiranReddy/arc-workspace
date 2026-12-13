@@ -62,6 +62,8 @@ def _deliver_resend(email: str, subject: str, body: str) -> None:
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            # Resend's edge refuses urllib's default agent with a 403 (code 1010).
+            "User-Agent": "Arc/1.0",
         },
         method="POST",
     )

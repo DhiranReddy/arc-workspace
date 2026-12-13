@@ -81,6 +81,8 @@ def test_resend_sends_plain_text_with_bearer_auth(monkeypatch) -> None:
     assert request.get_method() == "POST"
     assert request.get_header("Authorization") == "Bearer re_test_secret"
     assert request.get_header("Content-type") == "application/json"
+    # urllib's default agent is refused at Resend's edge before the key is read.
+    assert request.get_header("User-agent") == "Arc/1.0"
     assert json.loads(request.data) == {
         "from": "Arc <mail@verified.example>",
         "to": ["person@example.com"],

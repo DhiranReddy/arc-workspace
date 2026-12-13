@@ -2343,8 +2343,8 @@ const MODALS = {
           () => false,
         );
       return copied
-        ? `Invitation sent to ${data.email}. Its link is copied, if you'd rather send it yourself.`
-        : `Invitation sent to ${data.email}. Copy its link from Members & Capacity.`;
+        ? `Invitation created for ${data.email}. We’ll email them the link; it’s copied too, in case the email doesn’t arrive.`
+        : `Invitation created for ${data.email}. We’ll email them the link; you can also copy it from Members & Capacity.`;
     },
   },
 };
