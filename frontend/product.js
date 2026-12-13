@@ -7096,7 +7096,6 @@ const listenForChanges = () => {
     listeningController = null;
     listening = '';
     listeningToken = '';
-    document.body.classList.remove('live');
     return;
   }
   if (
@@ -7107,7 +7106,6 @@ const listenForChanges = () => {
   )
     return;
   listeningController?.abort();
-  document.body.classList.remove('live');
   const controller = new AbortController();
   listeningController = controller;
   listening = projectId;
@@ -7132,15 +7130,11 @@ const listenForChanges = () => {
     token,
     signal: controller.signal,
     onChange: changed,
-    onConnected: (connected) => {
-      if (listeningController === controller) document.body.classList.toggle('live', connected);
-    },
   }).finally(() => {
     if (listeningController !== controller) return;
     listeningController = null;
     listening = '';
     listeningToken = '';
-    document.body.classList.remove('live');
   });
 };
 /** Mark some notifications read -- or, with none named, all of them. */
