@@ -3728,11 +3728,26 @@ const bind = () => {
     }
   };
   document.querySelector('#slack-oauth')?.addEventListener('click', () => authorize('slack', {}));
-  document.querySelector('#github-oauth')?.addEventListener('click', () => {
-    const repository = document.querySelector('#github-repo').value.trim();
-    if (!/^[\w-]+\/[\w.-]+$/.test(repository))
-      return notify('Name the repository as owner/repository.');
-    authorize('github', { repository });
+  document.querySelector('#github-oauth')?.addEventListener('click', () => authorize('github', {}));
+  document.querySelector('#github-pick-connect')?.addEventListener('click', async (event) => {
+    const repository = document.querySelector('#github-pick').value;
+    event.currentTarget.disabled = true;
+    try {
+      state.integrations = await apiRequest(
+        '/integrations/connect/complete',
+        { method: 'POST', body: JSON.stringify({ sealed: state.githubPick.sealed, repository }) },
+        state.token,
+      );
+      notify(`Connected ${repository}. Its pull requests and issues now reach Arc.`);
+    } catch (error) {
+      notify(error.message || 'Could not connect that repository.');
+    }
+    state.githubPick = null;
+    render();
+  });
+  document.querySelector('#github-pick-cancel')?.addEventListener('click', () => {
+    state.githubPick = null;
+    render();
   });
   document.querySelector('#github-connect')?.addEventListener('click', async () => {
     try {
@@ -7254,6 +7269,20 @@ const finishConnection = async () => {
       );
       notify('Calendar connected. Refresh busy times to bring them in.');
       await refreshWorkspace();
+    } else if (back.get('provider') === 'github') {
+      // Authorised: now pick which repository sends its events here.
+      const sealed = back.get('connect');
+      const repositories = await apiRequest(
+        '/integrations/connect/repositories',
+        { method: 'POST', body: JSON.stringify({ sealed }) },
+        state.token,
+      );
+      if (!repositories.length)
+        notify('GitHub shows no repository you administer. Ask an admin to connect one.');
+      else {
+        state.githubPick = { sealed, repositories };
+        notify('Pick the repository to connect.');
+      }
     } else {
       state.integrations = await apiRequest(
         '/integrations/connect/complete',

@@ -27,6 +27,11 @@ const mockApi = () =>
             const url = String(path);
             if (url.endsWith('/authorize'))
               return { url: 'https://slack.com/oauth/v2/authorize?x=1' };
+            if (url.endsWith('/connect/repositories'))
+              return [
+                { full_name: 'acme/shop', private: true },
+                { full_name: 'acme/docs', private: false },
+              ];
             if (url.endsWith('/connect/complete'))
               return {
                 slack_connected: true,
@@ -67,15 +72,37 @@ test('a provider round trip: start once each, then finish with the sealed answer
   await settle();
   expect(posted('/integrations/slack/authorize')).toEqual([{}]);
 
-  document.querySelector('#github-repo').value = 'not a repo';
+  // One button: nothing to type before going to GitHub.
+  expect(document.querySelector('#github-repo')).toBeNull();
   document.querySelector('#github-oauth').click();
   await settle();
-  expect(posted('/integrations/github/authorize')).toEqual([]);
+  expect(posted('/integrations/github/authorize')).toEqual([{}]);
+});
 
-  document.querySelector('#github-repo').value = 'acme/shop';
-  document.querySelector('#github-oauth').click();
+test('back from GitHub, a repository is picked from the list and then connected', async () => {
+  mockApi();
+  localStorage.setItem('aas_user', JSON.stringify({ id: 'u1', name: 'Ada' }));
+  localStorage.setItem('aas_token', 'token');
+  localStorage.setItem('aas_project', JSON.stringify(PROJECT));
+  window.history.replaceState({}, '', '/app#connect=sealed-github&provider=github');
+  vi.resetModules();
+  await import('../product.js');
   await settle();
-  expect(posted('/integrations/github/authorize')).toEqual([{ repository: 'acme/shop' }]);
+  expect(posted('/integrations/connect/repositories')).toEqual([{ sealed: 'sealed-github' }]);
+  expect(posted('/integrations/connect/complete')).toEqual([]);
+
+  const pick = document.querySelector('#github-pick');
+  expect([...pick.options].map((option) => option.textContent)).toEqual([
+    'acme/shop (private)',
+    'acme/docs',
+  ]);
+  pick.value = 'acme/docs';
+  document.querySelector('#github-pick-connect').click();
+  await settle();
+  expect(posted('/integrations/connect/complete')).toEqual([
+    { sealed: 'sealed-github', repository: 'acme/docs' },
+  ]);
+  expect(document.querySelector('#github-pick')).toBeNull();
 });
 
 test('a calendar return is finished as a calendar, on Your rhythm', async () => {

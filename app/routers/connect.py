@@ -83,6 +83,13 @@ class Authorize(BaseModel):
 
 class Complete(BaseModel):
     sealed: str = Field(min_length=1, max_length=4000)
+    # GitHub only: the repository picked after coming back, when none was named before.
+    repository: str = Field(default="", max_length=140, pattern=REPOSITORY + "|^$")
+
+
+class Repository(BaseModel):
+    full_name: str
+    private: bool
 
 
 @router.post("/projects/{project_id}/integrations/{provider}/authorize")
@@ -95,8 +102,6 @@ def authorize(
     require_project_lead(project_id, fresh, f"connect {provider.title()}")
     if not available(provider):
         raise HTTPException(503, f"{provider.title()} connections are not set up on this server")
-    if provider == "github" and not payload.repository:
-        raise HTTPException(422, "Name the repository as owner/name")
     expires = datetime.now(UTC) + timedelta(minutes=10)
     state = _encode(
         {
@@ -114,7 +119,9 @@ def authorize(
     if provider == "slack":
         query["scope"] = "incoming-webhook"
         return {"url": f"https://slack.com/oauth/v2/authorize?{urllib.parse.urlencode(query)}"}
-    query["scope"] = "write:repo_hook"
+    # "repo" so the repositories someone administers, private ones too, can be
+    # listed to pick from; webhooks alone cannot see private repositories.
+    query["scope"] = "repo"
     return {"url": f"https://github.com/login/oauth/authorize?{urllib.parse.urlencode(query)}"}
 
 
@@ -142,7 +149,21 @@ def _returned(provider: str, code: str, state: str, error: str) -> RedirectRespo
     if not secret:
         return _back(**{"connect-error": f"{provider.title()} did not confirm the connection."})
     sealed = cipher().encrypt(json.dumps({**data, "secret": secret}).encode()).decode()
-    return _back(connect=sealed)
+    return _back(connect=sealed, provider=provider)
+
+
+def _opened(sealed: str, user: dict) -> tuple[dict, dict]:
+    """The sealed answer, opened for whoever started it, and that person."""
+    try:
+        data = json.loads(cipher().decrypt(sealed.encode(), ttl=900))
+    except (InvalidToken, ValueError):
+        raise HTTPException(400, "That connection expired. Start it again.") from None
+    fresh = fresh_user(user)
+    # Only whoever started it finishes it, for the project they started it in.
+    if data.get("user") != fresh["id"]:
+        raise HTTPException(403, "This connection was started by someone else")
+    require_project_lead(UUID(data["project"]), fresh, f"connect {data['provider'].title()}")
+    return data, fresh
 
 
 @router.get("/integrations/slack/callback", include_in_schema=False)
@@ -150,18 +171,34 @@ def slack_returned(code: str = "", state: str = "", error: str = "") -> Redirect
     return _returned("slack", code, state, error)
 
 
+@router.post("/integrations/connect/repositories", response_model=list[Repository])
+def repositories(payload: Complete, user=Depends(current_user)) -> list[Repository]:
+    """The repositories a GitHub connection could watch: those its person administers."""
+    data, _ = _opened(payload.sealed, user)
+    if data["provider"] != "github":
+        raise HTTPException(400, "Only a GitHub connection lists repositories")
+    # ponytail: the 100 most recently pushed; page through if someone administers more.
+    query = "affiliation=owner,organization_member,collaborator&sort=pushed&per_page=100"
+    try:
+        status, answer = _call(f"https://api.github.com/user/repos?{query}", token=data["secret"])
+    except Exception:
+        status, answer = 0, []
+    if status != 200 or not isinstance(answer, list):
+        raise HTTPException(502, "GitHub did not list your repositories. Start again.")
+    return [
+        Repository(full_name=repo["full_name"], private=bool(repo.get("private")))
+        for repo in answer
+        if (repo.get("permissions") or {}).get("admin")
+    ]
+
+
 @router.post("/integrations/connect/complete", response_model=IntegrationStatus)
 def complete(payload: Complete, user=Depends(current_user)) -> IntegrationStatus:
-    try:
-        data = json.loads(cipher().decrypt(payload.sealed.encode(), ttl=900))
-    except (InvalidToken, ValueError):
-        raise HTTPException(400, "That connection expired. Start it again.") from None
-    fresh = fresh_user(user)
-    # Only whoever started it finishes it, for the project they started it in.
-    if data.get("user") != fresh["id"]:
-        raise HTTPException(403, "This connection was started by someone else")
+    data, fresh = _opened(payload.sealed, user)
     project_id = UUID(data["project"])
-    require_project_lead(project_id, fresh, f"connect {data['provider'].title()}")
+    repository = data.get("repository") or payload.repository
+    if data["provider"] == "github" and not repository:
+        raise HTTPException(422, "Pick the repository to connect")
     if not store.claim(f"connect:{data['nonce']}"):
         raise HTTPException(409, "This connection was already finished")
     if data["provider"] == "slack":
@@ -172,7 +209,7 @@ def complete(payload: Complete, user=Depends(current_user)) -> IntegrationStatus
         hook = f"{settings.public_url.rstrip('/')}/integrations/github/{project_id}"
         try:
             status, _ = _call(
-                f"https://api.github.com/repos/{data['repository']}/hooks",
+                f"https://api.github.com/repos/{repository}/hooks",
                 token=data["secret"],
                 body={
                     "name": "web",
@@ -188,9 +225,7 @@ def complete(payload: Complete, user=Depends(current_user)) -> IntegrationStatus
         except Exception:
             status = 0
         if status == 404:
-            raise HTTPException(
-                400, f"{data['repository']} was not found, or you are not an admin of it"
-            )
+            raise HTTPException(400, f"{repository} was not found, or you are not an admin of it")
         if status != 201:
             raise HTTPException(502, "GitHub did not add the webhook. Start the connection again.")
 
@@ -201,7 +236,7 @@ def complete(payload: Complete, user=Depends(current_user)) -> IntegrationStatus
         else:
             integrations.github_secret = secret
         store.save_integrations(integrations)
-        what = "Slack" if data["provider"] == "slack" else data["repository"]
+        what = "Slack" if data["provider"] == "slack" else repository
         store.record(project_id, fresh, f"{fresh['name']} connected {what}")
         return _status(project_id)
 

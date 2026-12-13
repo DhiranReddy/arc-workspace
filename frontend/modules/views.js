@@ -2451,7 +2451,9 @@ export const settings = () => {
           (on.github_connected
             ? '<button class="link-danger" id="github-disconnect" type="button">Disconnect</button>'
             : on.github_oauth_available
-              ? '<input id="github-repo" aria-label="GitHub repository" placeholder="owner/repository" autocomplete="off" /><button class="button" id="github-oauth" type="button">Connect GitHub</button><button class="link-quiet" id="github-connect" type="button">Set up the webhook by hand</button>'
+              ? state.githubPick
+                ? `<select id="github-pick" aria-label="Repository to connect">${state.githubPick.repositories.map((repo) => `<option value="${html(repo.full_name)}">${html(repo.full_name)}${repo.private ? ' (private)' : ''}</option>`).join('')}</select><button class="button dark" id="github-pick-connect" type="button">Connect repository</button><button class="link-quiet" id="github-pick-cancel" type="button">Cancel</button>`
+                : '<button class="button" id="github-oauth" type="button">Connect GitHub</button>'
               : '<button class="button" id="github-connect" type="button">Connect GitHub</button>') +
             (state.githubSetup
               ? `<div class="github-setup"><p><b>Add this webhook to your repository</b>, for pull request and issue events. The secret is shown once.</p><code>${html(apiUrl(state.githubSetup.webhook_path))}</code><code>${html(state.githubSetup.secret)}</code><p class="muted-note">A merged pull request naming a story (${html(state.project?.key || 'ATL')}-12, in its title, body or branch) marks that story done. Unlinked merges wait for review in triage.</p><button class="button" id="github-done" type="button">Done</button></div>`

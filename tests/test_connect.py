@@ -33,6 +33,11 @@ def servers(monkeypatch):
             return 200, {"ok": True, "incoming_webhook": {"url": hook}}
         if url.endswith("/access_token"):
             return 200, {"access_token": "gho_token"}
+        if "/user/repos?" in url:
+            return 200, [
+                {"full_name": "acme/shop", "private": True, "permissions": {"admin": True}},
+                {"full_name": "acme/docs", "private": False, "permissions": {"admin": False}},
+            ]
         return 201, {}
 
     monkeypatch.setattr(connect, "_call", provider)
@@ -73,7 +78,6 @@ def test_github_names_a_repository_and_adds_its_webhook(servers) -> None:
     client = TestClient(app)
     project, ada, _, _ = team(client)
     authorize = f"/projects/{project['id']}/integrations/github/authorize"
-    assert client.post(authorize, headers=ada, json={}).status_code == 422
     assert client.post(authorize, headers=ada, json={"repository": "../x"}).status_code == 422
 
     sealed = round_trip(client, project, ada, "github", {"repository": "acme/shop"})
@@ -97,3 +101,29 @@ def test_a_tampered_or_cancelled_return_connects_nothing(servers) -> None:
         json={"sealed": "not-sealed"},
     )
     assert bad.status_code == 400
+
+
+def test_github_connects_with_one_button_and_a_repository_picked_on_return(servers) -> None:
+    client = TestClient(app)
+    project, ada, grace, _ = team(client)
+    started = client.post(
+        f"/projects/{project['id']}/integrations/github/authorize", headers=ada, json={}
+    )
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(started.json()["url"]).query)
+    # Private repositories can only be listed with "repo".
+    assert query["scope"] == ["repo"]
+
+    sealed = round_trip(client, project, ada, "github", {})
+    listed = "/integrations/connect/repositories"
+    assert client.post(listed, headers=grace, json={"sealed": sealed}).status_code == 403
+    picks = client.post(listed, headers=ada, json={"sealed": sealed})
+    # Only repositories this person administers can take a webhook.
+    assert picks.json() == [{"full_name": "acme/shop", "private": True}]
+
+    finish = "/integrations/connect/complete"
+    assert client.post(finish, headers=ada, json={"sealed": sealed}).status_code == 422
+    done = client.post(finish, headers=ada, json={"sealed": sealed, "repository": "acme/shop"})
+    assert done.status_code == 200 and done.json()["github_connected"] is True
+    url, sent = servers[-1]
+    assert url == "https://api.github.com/repos/acme/shop/hooks"
+    assert sent["token"] == "gho_token"
