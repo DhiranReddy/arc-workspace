@@ -116,3 +116,43 @@ def test_resend_http_errors_surface_without_exposing_api_key(monkeypatch) -> Non
             emailer._deliver("person@example.com", "Hello", "Body")
 
     assert api_key not in str(error.value)
+
+
+def test_messages_carry_a_branded_html_version_that_escapes_what_people_typed(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "frontend_url", "https://arc.example")
+    sent = []
+    with patch("app.emailer._deliver", side_effect=lambda *args: sent.append(args)):
+        emailer.send_comment(
+            "grace@example.com",
+            "Grace",
+            "Ada",
+            "<b>Payments</b>",
+            '<script>alert("hi")</script>',
+            "replied",
+            "/stories/1",
+        )
+
+    [(_, subject, text, html)] = sent
+    assert subject == "Ada on <b>Payments</b>"
+    assert "Reply on the story: https://arc.example/stories/1" in text
+    assert '<script>alert("hi")</script>' in text
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert "&lt;b&gt;Payments&lt;/b&gt;" in html
+    assert 'href="https://arc.example/stories/1"' in html
+    assert "https://arc.example/static/icons/icon-192.png" in html
+    assert "#133c2f" in html and "#145c46" in html
+
+
+def test_resend_receives_the_html_version_beside_the_text(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "email_provider", "resend")
+    monkeypatch.setattr(settings, "resend_api_key", "re_test_secret")
+    response = MagicMock()
+    response.__enter__.return_value.status = 200
+
+    with patch("app.emailer.urlopen", return_value=response) as send:
+        emailer.send_invitation("person@example.com", "Atlas", "/invitations/1/accept")
+
+    payload = json.loads(send.call_args.args[0].data)
+    assert "/invitations/1/accept" in payload["text"]
+    assert payload["html"].startswith("<!doctype html>")
+    assert "Accept the invitation" in payload["html"]

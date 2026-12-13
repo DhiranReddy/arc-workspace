@@ -80,13 +80,7 @@ def run_action_reminders(now):
             continue
         success = False
         try:
-            emailer._deliver(
-                user["email"],
-                "Your Arc action inbox",
-                f"You have {unread} unseen updates in Arc.\n\n"
-                f"Open your workspace: {settings_url()}\n\n"
-                "Turn reminders off in Your rhythm. Private content stays inside Arc.",
-            )
+            emailer.send_action_reminder(user["email"], unread, settings_url())
             success = True
         except Exception:
             logger.warning("Action reminder delivery failed; queued for retry")

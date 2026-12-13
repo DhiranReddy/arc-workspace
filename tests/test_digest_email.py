@@ -17,7 +17,7 @@ MONDAY_MORNING = datetime(2026, 9, 28, 3, 0, tzinfo=UTC)
 def outbox():
     sent = []
 
-    def deliver(to, subject, body):
+    def deliver(to, subject, body, html=None):
         sent.append((to, subject, body))
 
     return sent, patch("app.emailer._deliver", side_effect=deliver)

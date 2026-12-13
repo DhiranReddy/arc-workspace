@@ -33,7 +33,7 @@ class Mail:
         self.sent = []
         self._patch = patch(
             'app.emailer._deliver',
-            side_effect=lambda to, subject, body: self.sent.append((to, subject, body)),
+            side_effect=lambda to, subject, body, html=None: self.sent.append((to, subject, body)),
         )
         self._patch.start()
         return self

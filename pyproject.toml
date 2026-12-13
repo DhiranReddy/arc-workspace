@@ -50,7 +50,7 @@ audit = [
 packages = ["app", "app.routers"]
 
 [tool.setuptools.package-data]
-app = ["sql/*.sql"]
+app = ["sql/*.sql", "email.html"]
 
 [tool.setuptools.dynamic]
 version = {attr = "app.version.__version__"}

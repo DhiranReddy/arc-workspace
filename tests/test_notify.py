@@ -38,7 +38,7 @@ class Outbox:
             # These tests exercise delivery behavior with a fake provider; the
             # production guard correctly leaves the outbox pending without a provider.
             patch('app.emailer.delivers', return_value=True),
-            patch('app.emailer._deliver', side_effect=lambda to, subject, body:
+            patch('app.emailer._deliver', side_effect=lambda to, subject, body, html=None:
                   self.emails.append((to, subject))),
             patch('app.notify.post_to_slack', side_effect=lambda url, text:
                   self.posts.append(text) or True),
