@@ -472,7 +472,9 @@ def sweep_guests(now: datetime) -> None:
             continue
         try:
             if user := store.get_user(guest.user_id):
-                store.atomic(lambda user=user: erase_account(user))
+                # Not one transaction: a demo workspace is too many deletes for
+                # its time limit. A half-done erase is finished next minute.
+                erase_account(user)
             store.delete_where("guest_accounts", id=guest.id)
         except Exception:
             logger.exception("Could not erase demo account %s", guest.user_id)

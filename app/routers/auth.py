@@ -191,12 +191,14 @@ def signup(
 
 
 @router.post("/demo", response_model=AuthResponse, status_code=201)
-@atomic_write(lambda: store)
 def demo(request: Request) -> AuthResponse:
     """A filled-in workspace to look around, with no sign-up. Erased after a day.
 
     The guest has no password anyone knows and an address nobody reads, and it
-    can't invite, email or connect anything (see `no_guest`).
+    can't invite, email or connect anything (see `no_guest`). Not one
+    transaction: the workspace is hundreds of writes, past Mongo's 20-second
+    transaction limit on a remote cluster. The guest record is written first,
+    so a half-built demo is still swept.
     """
     ratelimit.check(ratelimit.client_key(request, "demo"), limit=5, window_seconds=3600)
     from ..demo import create_demo
