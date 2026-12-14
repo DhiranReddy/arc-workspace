@@ -78,7 +78,9 @@ test('a starter question is asked, and the answer comes back marked as the AI’
   ]);
   const answer = document.querySelector('.ask-turn.ai');
   expect(answer.textContent).toContain('Marcus Chen has the most room.');
-  expect(answer.textContent).toContain('Qwen2.5-7B-Instruct-4bit (local)');
+  expect(
+    answer.querySelector('.ask-by [title="Qwen2.5-7B-Instruct-4bit (local)"]')?.textContent,
+  ).toBe('AI');
 });
 
 test('stakeholder questions are offered with a grounding promise', () => {

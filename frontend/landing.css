@@ -2488,7 +2488,15 @@ body > footer .brand > span {
     font-size: clamp(42px, 12vw, 52px);
   }
   .proof {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     margin-bottom: 34px;
+  }
+  .proof span {
+    min-width: 0;
+  }
+  .proof span:nth-child(2n) {
+    border-right: 0;
   }
   .demo-shell {
     grid-template-columns: 35px 1fr;

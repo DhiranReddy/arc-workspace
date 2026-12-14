@@ -81,7 +81,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYwMzBCOTJCRUQxRjhGMEMKUldRTWp4L3RLN2t3OFAwbFF5bDNUaDBhS2NXQXlKdmwvaWtHWGs2WUttc29pK1FZZjUwclh3K0cK",
       "endpoints": [
-        "https://github.com/DhiranReddy/AI-Auto-Scrum/releases/latest/download/latest.json"
+        "https://github.com/DhiranReddy/arc-workspace/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

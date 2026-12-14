@@ -148,7 +148,7 @@ test('leads get an evidence-backed Sprint Commander queue with reviewable action
   expect(commander.textContent).toContain('Today’s decisions, in order.');
   expect(commander.textContent).toContain('Burndown is 2 points behind.');
   expect(commander.textContent).toContain('no change is automatic');
-  expect(commander.textContent).toContain('claude-opus-5');
+  expect(commander.querySelector('.tag[title^="claude-opus-5"]')?.textContent).toBe('AI');
   expect(commander.querySelector('[data-rebalance]')).not.toBeNull();
   expect(commander.querySelector('[data-view="plan"]')).not.toBeNull();
 });

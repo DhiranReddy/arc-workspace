@@ -340,7 +340,7 @@ export const assistantPanel = () => {
         <p class="ask-text">${html(turn.content)}</p>
         ${sources ? `<div class="ask-sources">${sources}</div>` : ''}
         ${actions ? `<div class="ask-actions">${actions}</div>` : ''}
-        <small class="ask-by">${turn.interrupted ? 'Incomplete answer · no actions applied' : byModel ? `${spark(11)}${html(turn.generated_by)}` : 'From your data'}</small>
+        <small class="ask-by">${turn.interrupted ? 'Incomplete answer · no actions applied' : byModel ? `<span title="${html(turn.generated_by)}">${spark(11)}AI</span>` : 'From your data'}</small>
       </div>`;
     })
     .join('');
@@ -1081,7 +1081,7 @@ const sprintCommander = () => {
         })
         .join('')
     : `<div class="commander-clear">${icon('verified', 25)}<div><b>No intervention recommended.</b><p>The sprint has no current risk or watch signals. Arc will keep checking the verified facts.</p></div></div>`;
-  return `<section class="sprint-commander"><div class="commander-head"><div><p class="eyebrow">${byModel ? `${spark(13)}AI SPRINT COMMANDER` : 'SPRINT COMMANDER'}</p><h2>Today’s decisions, in order.</h2><p>${html(state.narrative?.narrative || 'Arc turns delivery signals into a focused review queue. Every action stays under human control.')}</p></div><span class="tag${byModel ? ' mint' : ''}">${byModel ? html(state.narrative.generated_by) : 'From your data'}</span></div><div class="commander-actions">${cards}</div><footer><span>${priorities.length} ${priorities.length === 1 ? 'decision' : 'decisions'} surfaced</span><button type="button" class="link" data-view="analytics">See every signal and source →</button></footer></section>`;
+  return `<section class="sprint-commander"><div class="commander-head"><div><p class="eyebrow">${byModel ? `${spark(13)}AI SPRINT COMMANDER` : 'SPRINT COMMANDER'}</p><h2>Today’s decisions, in order.</h2><p>${html(state.narrative?.narrative || 'Arc turns delivery signals into a focused review queue. Every action stays under human control.')}</p></div><span class="tag${byModel ? ' mint' : ''}"${byModel ? ` title="${html(state.narrative.generated_by)}"` : ''}>${byModel ? `${spark(12)}AI` : 'From your data'}</span></div><div class="commander-actions">${cards}</div><footer><span>${priorities.length} ${priorities.length === 1 ? 'decision' : 'decisions'} surfaced</span><button type="button" class="link" data-view="analytics">See every signal and source →</button></footer></section>`;
 };
 
 /** Explainable early warnings from saved work, dependencies and the delivery replay. */
@@ -1451,7 +1451,7 @@ export const analytics = () => {
       <div class="stack">
         ${releaseReadiness()}
         ${predictiveRiskPanel()}
-        <section class="card"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('psychology', 20)}</i><h2>Risk signals</h2></div><span class="tag mint">${narrative?.generated_by && narrative.generated_by !== 'rules' ? html(narrative.generated_by) : 'From your data'}</span></div>
+        <section class="card"><div class="card-head"><div class="card-title"><i class="tile soft">${icon('psychology', 20)}</i><h2>Risk signals</h2></div>${narrative?.generated_by && narrative.generated_by !== 'rules' ? `<span class="tag mint" title="${html(narrative.generated_by)}">${spark(12)}AI</span>` : '<span class="tag mint">From your data</span>'}</div>
           ${
             currentSignals().length
               ? `<ul class="risk-cards">${currentSignals()
@@ -2985,7 +2985,7 @@ const retroPanel = () => {
           .join('')}</ul></div>`
       : '';
   return `<section class="card panel retro${byModel ? ' ai' : ''}">
-    <div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>${html(sprint?.name || '')} retrospective</h2></div>${byModel ? `<span class="tag mint">${spark(12)}${html(data.generated_by)}</span>` : ''}<button type="button" class="icon-button" id="retro-close" aria-label="Close">${icon('close', 18)}</button></div>
+    <div class="card-head"><div class="card-title"><i class="dot mint"></i><h2>${html(sprint?.name || '')} retrospective</h2></div>${byModel ? `<span class="tag mint" title="${html(data.generated_by)}">${spark(12)}AI</span>` : ''}<button type="button" class="icon-button" id="retro-close" aria-label="Close">${icon('close', 18)}</button></div>
     <div class="retro-facts-box"><p class="brief-kicker">${byModel ? 'Synthesis' : 'From the sprint’s data'}</p><ul class="retro-facts">${data.facts.map((fact) => `<li>${html(fact)}</li>`).join('')}</ul></div>
     ${retro.saveError ? `<p class="business-notice" role="alert">${html(retro.saveError)} Your selections are still here; retry when ready.</p>` : ''}
     <div class="retro-groups">
