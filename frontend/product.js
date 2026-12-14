@@ -7373,13 +7373,22 @@ window.addEventListener('beforeinstallprompt', (event) => {
 });
 /** The sign-up-free demo: a guest account with a filled workspace, gone in a day. */
 const startDemo = async (button) => {
-  if (button) button.disabled = true;
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Setting up your demo…';
+  }
+  // A whole team's sprints and history are written for the guest: on the hosted
+  // database that takes a while, and a silent screen reads as broken.
+  notify('Setting up a demo workspace with a team and sprints. This takes up to half a minute.');
   try {
     const body = await authRequest('demo', {});
     await signedIn(body.user, body.access_token);
   } catch (error) {
     notify(error.message || 'Could not open the demo.');
-    if (button) button.disabled = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Try the demo, no sign-up';
+    }
   }
 };
 document.addEventListener('click', async (event) => {
@@ -7393,7 +7402,8 @@ document.addEventListener('click', async (event) => {
 // The landing page's "Try the demo" arrives as /login?mode=demo.
 if (new URLSearchParams(location.search).get('mode') === 'demo') {
   window.history.replaceState({}, '', location.pathname);
-  if (!state.token) startDemo();
+  // After the first paint, so its button can say what is happening meanwhile.
+  if (!state.token) setTimeout(() => startDemo(document.querySelector('#try-demo')));
 }
 // Before the first paint, which rewrites the address to the current page.
 finishConnection();
