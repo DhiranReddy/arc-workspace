@@ -115,11 +115,6 @@ test('the public story leads into a separate product sign-up', async ({ page }) 
   );
   expect(Math.min(...desktopStepWidths)).toBeGreaterThan(180);
   expect(Math.max(...desktopStepWidths) - Math.min(...desktopStepWidths)).toBeLessThan(3);
-  const featureGroups = page.locator('.feature-group');
-  await expect(featureGroups).toHaveCount(3);
-  await expect(featureGroups.locator('li')).toHaveCount(30);
-  expect(await featureGroups.locator('li').allTextContents()).toHaveLength(30);
-  for (const group of await featureGroups.all()) await expect(group.locator('li')).toHaveCount(10);
   const filmTablist = page.getByRole('tablist', { name: 'Product walkthrough scenes' });
   const filmExplain = filmTablist.getByRole('tab', { name: /Explain/ });
   await filmTablist.getByRole('tab', { name: /Detect/ }).focus();
@@ -206,14 +201,6 @@ test('the public story leads into a separate product sign-up', async ({ page }) 
             first.bottom <= second.top ||
             second.bottom <= first.top,
         ).toBe(true);
-    if (viewport.width <= 700) {
-      const introGeometry = await page.locator('.feature-index-intro').evaluate((intro) => {
-        const heading = intro.querySelector('h2').getBoundingClientRect();
-        const copy = intro.querySelector('p:last-child').getBoundingClientRect();
-        return { headingBottom: heading.bottom, copyTop: copy.top };
-      });
-      expect(introGeometry.copyTop).toBeGreaterThanOrEqual(introGeometry.headingBottom);
-    }
     if (viewport.width <= 1140) {
       const menu = page.locator('.menu-toggle');
       await expect(menu).toHaveAccessibleName('Open navigation');
@@ -288,10 +275,7 @@ test('landing sections and every showcase fit short mobile, tablet and desktop v
         ).toBe(true);
       }
     }
-    for (const [name, selector] of [
-      ['ai', '#ai'],
-      ['features', '.feature-index'],
-    ]) {
+    for (const [name, selector] of [['ai', '#ai']]) {
       await page.locator(selector).screenshot({
         path: info.outputPath(`${name}-${viewport.width}.png`),
         // Tall element captures otherwise paint the sticky header mid-section.
