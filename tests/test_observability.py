@@ -24,6 +24,7 @@ def test_health_says_what_runs_and_fails_when_the_database_is_gone() -> None:
         "database": "memory",
         "version": "dev",
     }
+    assert client.head("/health").status_code == 200  # how uptime monitors ask
 
     down = MagicMock(spec=MongoStore)
     down.client = MagicMock()

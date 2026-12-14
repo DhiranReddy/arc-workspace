@@ -330,7 +330,8 @@ async def client_error(request: Request) -> None:
     logger.error("Browser error category=%s route=%s", kind or "unknown", route)
 
 
-@app.get("/health")
+# HEAD too: uptime monitors such as UptimeRobot check with it, and a 405 reads as down.
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health(response: Response) -> dict[str, str]:
     """What an uptime check or a load balancer asks. It asks the database too:
     a server that cannot reach its data is not up, whatever its process says."""
