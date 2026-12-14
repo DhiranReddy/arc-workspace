@@ -11,6 +11,7 @@ from ..config import FRONTEND, settings
 from ..demo import create_demo
 from ..dependencies import (
     current_user,
+    no_guest,
     require_project_lead,
     require_project_member,
 )
@@ -264,7 +265,7 @@ def invite_to_project(
     project_id: UUID,
     payload: InvitationCreate,
     background_tasks: BackgroundTasks,
-    user: dict[str, str] = Depends(current_user),
+    user: dict[str, str] = Depends(no_guest),
 ) -> Invitation:
     user_id = UUID(user["id"])
     email = payload.email.lower().strip()

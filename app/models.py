@@ -280,6 +280,8 @@ class UserPublic(BaseModel):
     # email provider there is no link anyone could open, so nothing is asked of
     # them.
     confirmation_pending: bool = False
+    # A sign-up-free demo account, erased after a day.
+    guest: bool = False
 
 
 class UserUpdate(BaseModel):

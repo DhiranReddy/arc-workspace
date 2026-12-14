@@ -12,6 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from ..config import settings
 from ..dependencies import (
     current_user,
+    no_guest,
     project_today,
     require_project_lead,
     require_project_member,
@@ -75,7 +76,7 @@ def integration_status(
 
 @router.put("/projects/{project_id}/integrations/slack", response_model=IntegrationStatus)
 def connect_slack(
-    project_id: UUID, payload: SlackConnect, user: dict[str, str] = Depends(current_user)
+    project_id: UUID, payload: SlackConnect, user: dict[str, str] = Depends(no_guest)
 ) -> IntegrationStatus:
     def apply():
         fresh = fresh_user(user)
@@ -118,7 +119,7 @@ def preview_standup(
 
 
 @router.post("/projects/{project_id}/integrations/slack/standup", status_code=204)
-def post_standup_now(project_id: UUID, user: dict[str, str] = Depends(current_user)) -> None:
+def post_standup_now(project_id: UUID, user: dict[str, str] = Depends(no_guest)) -> None:
     """Post today's standup straight away: how a lead checks the connection works."""
     fresh = fresh_user(user)
     project = require_project_lead(project_id, fresh, "post to Slack")
@@ -134,7 +135,7 @@ def post_standup_now(project_id: UUID, user: dict[str, str] = Depends(current_us
 
 @router.post("/projects/{project_id}/integrations/github", response_model=GitHubConnection)
 def connect_github(
-    project_id: UUID, user: dict[str, str] = Depends(current_user)
+    project_id: UUID, user: dict[str, str] = Depends(no_guest)
 ) -> GitHubConnection:
     """Start a GitHub webhook. The secret is shown once and never again.
 

@@ -174,7 +174,7 @@ export const authTemplate = (mode) => {
       )
       .join(
         '',
-      )}<p class="auth-error" id="auth-error" role="status" tabindex="-1"></p><button class="auth-submit" type="submit">${authSubmitLabel(mode)}</button></form>${emailFirst ? '<p class="entry-email-hint">Personal or work email. Both welcome.</p>' : credentials && profile ? `<p class="entry-email-hint">${profile.personal ? 'Personal email' : `Work email · ${html(profile.domain)}`} · Sign in to this workspace.</p>` : ''}<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p>${mode === 'signup' ? `<p class="entry-email-hint auth-legal">By creating an account you agree to the <a href="${apiUrl('/terms')}" target="_blank" rel="noopener">Terms</a> and <a href="${apiUrl('/privacy')}" target="_blank" rel="noopener">Privacy Policy</a>.</p>` : ''}</section>`,
+      )}<p class="auth-error" id="auth-error" role="status" tabindex="-1"></p><button class="auth-submit" type="submit">${authSubmitLabel(mode)}</button></form>${emailFirst ? '<p class="entry-email-hint">Personal or work email. Both welcome.</p>' : credentials && profile ? `<p class="entry-email-hint">${profile.personal ? 'Personal email' : `Work email · ${html(profile.domain)}`} · Sign in to this workspace.</p>` : ''}<p class="auth-switch">${question} <button type="button" data-auth="${target}">${label}</button></p>${['signin', 'signup'].includes(mode) ? '<p class="auth-switch">Just looking? <button type="button" id="try-demo">Try the demo, no sign-up</button></p>' : ''}${mode === 'signup' ? `<p class="entry-email-hint auth-legal">By creating an account you agree to the <a href="${apiUrl('/terms')}" target="_blank" rel="noopener">Terms</a> and <a href="${apiUrl('/privacy')}" target="_blank" rel="noopener">Privacy Policy</a>.</p>` : ''}</section>`,
   );
 };
 /**
@@ -430,6 +430,9 @@ const verifyBanner = () =>
   state.timerRequest.userId === state.user?.id &&
   state.timerRequest.workspaceId === state.project?.id
     ? `<div class="workspace-alert" role="status"><span>${icon('timer', 18)}</span><div><b>${state.timerBusy ? 'Saving timer change…' : 'Timer change needs confirmation'}</b><p>${state.timerBusy ? 'Other timer controls are locked until this finishes.' : 'The saved result was not confirmed. Safely retry the same change before starting another.'}</p></div><button type="button" class="button" id="timer-retry" ${state.timerBusy ? 'disabled' : ''}>Check saved result / retry</button></div>`
+    : '') +
+  (state.user?.guest
+    ? '<div class="verify-banner" role="status"><span>You’re in a <b>demo workspace</b>. Look around and change anything; it’s erased after a day, and it sends no email.</span><button type="button" class="link-quiet" id="guest-signup">Sign up for your own</button></div>'
     : '') +
   (state.user?.confirmation_pending
     ? `<div class="verify-banner" role="status"><span>Confirm <b>${html(state.user.email)}</b> from the link we sent, and work put on your name will reach your inbox.</span><button type="button" class="link-quiet" id="resend-verification">Send the link again</button></div>`

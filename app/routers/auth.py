@@ -1,4 +1,5 @@
 import secrets
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -18,7 +19,7 @@ from ..auth import (
     password_hash_needs_upgrade,
     verify_password,
 )
-from ..dependencies import current_user, oauth2_scheme, revoked_session
+from ..dependencies import current_user, no_guest, oauth2_scheme, revoked_session
 from ..emailer import send_password_reset, send_verification
 from ..models import (
     AuthResponse,
@@ -108,7 +109,10 @@ def public_user(user: dict[str, str]) -> UserPublic:
         digest=user.get("digest", "off"),
         two_factor=bool(user.get("totp_secret")),
         email_verified=user.get("email_verified", "1") == "1",
-        confirmation_pending=user.get("email_verified", "1") != "1" and emailer.delivers(),
+        confirmation_pending=user.get("email_verified", "1") != "1"
+        and emailer.delivers()
+        and user.get("guest") != "1",
+        guest=user.get("guest") == "1",
     )
 
 
@@ -183,6 +187,39 @@ def signup(
     identify(user)
     store.add_user(user)
     _send_verification(user, background_tasks)
+    return AuthResponse(access_token=_token_for(user, request), user=public_user(user))
+
+
+@router.post("/demo", response_model=AuthResponse, status_code=201)
+@atomic_write(lambda: store)
+def demo(request: Request) -> AuthResponse:
+    """A filled-in workspace to look around, with no sign-up. Erased after a day.
+
+    The guest has no password anyone knows and an address nobody reads, and it
+    can't invite, email or connect anything (see `no_guest`).
+    """
+    ratelimit.check(ratelimit.client_key(request, "demo"), limit=5, window_seconds=3600)
+    from ..demo import create_demo
+    from ..workspace_models import GuestAccount
+
+    user_id = uuid4()
+    user = {
+        "id": str(user_id),
+        "name": "Demo Guest",
+        "email": f"guest-{user_id.hex[:12]}@example.com",
+        "password_hash": hash_password(secrets.token_urlsafe(32)),
+        "token_version": "1",
+        "email_verified": "0",
+        "email_notifications": "0",
+        "guest": "1",
+    }
+    identify(user)
+    store.add_user(user)
+    store.save_workspace_record(
+        "guest_accounts",
+        GuestAccount(id=user_id, user_id=user_id, expires_at=datetime.now(UTC) + timedelta(days=1)),
+    )
+    create_demo(user, datetime.now(UTC).date())
     return AuthResponse(access_token=_token_for(user, request), user=public_user(user))
 
 
@@ -395,7 +432,7 @@ def verify_email(payload: EmailVerification, request: Request) -> UserPublic:
 def resend_verification(
     request: Request,
     background_tasks: BackgroundTasks,
-    user: dict[str, str] = Depends(current_user),
+    user: dict[str, str] = Depends(no_guest),
 ) -> dict[str, str]:
     ratelimit.authentication_attempt(
         request,

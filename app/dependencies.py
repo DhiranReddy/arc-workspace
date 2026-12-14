@@ -34,6 +34,16 @@ def current_user(token: str = Depends(oauth2_scheme)) -> dict[str, str]:
     return user
 
 
+def no_guest(user: dict[str, str] = Depends(current_user)) -> dict[str, str]:
+    """The sign-up-free demo looks around; it sends nothing to anyone."""
+    if user.get("guest") == "1":
+        raise HTTPException(
+            status_code=403,
+            detail="The demo doesn't send email or connect other services. Sign up to do that.",
+        )
+    return user
+
+
 def require_project_member(project_id: UUID, user: dict[str, str]) -> Project:
     project = store.get_project(project_id)
     if not project or UUID(user["id"]) not in project.member_ids:

@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import _encode, _verified_payload
 from ..config import settings
-from ..dependencies import current_user, require_project_lead
+from ..dependencies import current_user, no_guest, require_project_lead
 from ..models import IntegrationStatus, SlackConnect
 from ..outbound_http import open_without_redirects, read_limited
 from ..store import store
@@ -94,7 +94,7 @@ class Repository(BaseModel):
 
 @router.post("/projects/{project_id}/integrations/{provider}/authorize")
 def authorize(
-    project_id: UUID, provider: str, payload: Authorize, user=Depends(current_user)
+    project_id: UUID, provider: str, payload: Authorize, user=Depends(no_guest)
 ) -> dict[str, str]:
     if provider not in CALLBACKS:
         raise HTTPException(404, "Unknown integration")

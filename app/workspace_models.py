@@ -182,7 +182,16 @@ class JournalDraftRecord(BaseModel):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class GuestAccount(BaseModel):
+    """A sign-up-free demo account, erased once expires_at passes."""
+
+    id: UUID
+    user_id: UUID
+    expires_at: datetime
+
+
 WORKSPACE_COLLECTIONS = {
+    "guest_accounts": GuestAccount,
     "journal_drafts": JournalDraftRecord,
     "comment_drafts": CommentDraftRecord,
     "review_drafts": ReviewDraftRecord,

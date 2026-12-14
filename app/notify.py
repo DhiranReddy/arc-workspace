@@ -248,6 +248,9 @@ def run_due(now: datetime) -> list[str]:
 
     sent.extend(run_action_reminders(now))
     sent.extend(drain_outbox(now))
+    from .routers.account import sweep_guests
+
+    sweep_guests(now)
     return sent
 
 

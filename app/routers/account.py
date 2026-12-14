@@ -1,6 +1,7 @@
 """A person's own data: everything held about them, and erasing it."""
 
 import json
+import logging
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
@@ -23,6 +24,8 @@ from ..store import store
 from ..transactions import atomic_write
 from .activity import activity_page
 from .time_off import time_off_for
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth/me", tags=["account"])
 
@@ -325,6 +328,14 @@ def delete_my_account(
         raise HTTPException(
             status_code=409, detail="Transfer organization ownership before deleting your account"
         )
+    erase_account(user)
+
+
+def erase_account(user: dict[str, str]) -> None:
+    """Everything deleting an account does once the person has proved it is them."""
+    me = UUID(user["id"])
+    projects = store.get_user_projects(me)
+    organizations = store.get_user_organizations(me)
     for project in projects:
         if project.owner_id == me:
             _delete_project(project)
@@ -449,6 +460,22 @@ def delete_my_account(
             ]
             store.save_organization(organization)
     store.delete_user(me)
+
+
+def sweep_guests(now: datetime) -> None:
+    """Erase sign-up-free demo accounts once their day is up."""
+    for guest in store.workspace_records("guest_accounts"):
+        expires = (
+            guest.expires_at if guest.expires_at.tzinfo else guest.expires_at.replace(tzinfo=UTC)
+        )
+        if expires > now:
+            continue
+        try:
+            if user := store.get_user(guest.user_id):
+                store.atomic(lambda user=user: erase_account(user))
+            store.delete_where("guest_accounts", id=guest.id)
+        except Exception:
+            logger.exception("Could not erase demo account %s", guest.user_id)
 
 
 def _forget_name(project: Project, me: UUID, name: str) -> None:

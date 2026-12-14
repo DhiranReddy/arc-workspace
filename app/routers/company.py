@@ -31,7 +31,7 @@ from ..company_models import (
     Policy,
     PolicyChange,
 )
-from ..dependencies import current_user, is_manager_of
+from ..dependencies import current_user, is_manager_of, no_guest
 from ..models import WorkStatus
 from ..store import store
 from .access import organization_for
@@ -412,7 +412,7 @@ def cancel_delegation(org_id: UUID, record_id: UUID, user=Depends(current_user))
 
 
 @router.post("/organizations/{org_id}/company-invitations", status_code=201)
-def invite(org_id: UUID, payload: CompanyInvitationCreate, user=Depends(current_user)):
+def invite(org_id: UUID, payload: CompanyInvitationCreate, user=Depends(no_guest)):
     def apply():
         fresh = fresh_user(user)
         org = organization_for(org_id, fresh, admin=True)

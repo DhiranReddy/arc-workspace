@@ -7371,6 +7371,30 @@ window.addEventListener('beforeinstallprompt', (event) => {
   state.installPrompt = event;
   if (state.user) render();
 });
+/** The sign-up-free demo: a guest account with a filled workspace, gone in a day. */
+const startDemo = async (button) => {
+  if (button) button.disabled = true;
+  try {
+    const body = await authRequest('demo', {});
+    await signedIn(body.user, body.access_token);
+  } catch (error) {
+    notify(error.message || 'Could not open the demo.');
+    if (button) button.disabled = false;
+  }
+};
+document.addEventListener('click', async (event) => {
+  const demo = event.target.closest('#try-demo');
+  if (demo) return startDemo(demo);
+  if (!event.target.closest('#guest-signup')) return;
+  signOut(); // clears the session at once; revoking it can finish in the background
+  authMode = 'signup';
+  render();
+});
+// The landing page's "Try the demo" arrives as /login?mode=demo.
+if (new URLSearchParams(location.search).get('mode') === 'demo') {
+  window.history.replaceState({}, '', location.pathname);
+  if (!state.token) startDemo();
+}
 // Before the first paint, which rewrites the address to the current page.
 finishConnection();
 render();
