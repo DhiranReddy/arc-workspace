@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Arc</title>
+  <desc id="desc">Two rising arcs on a deep forest tile</desc>
+  <defs>
+    <linearGradient id="tile" x1="128" y1="96" x2="896" y2="928" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0b6943"/>
+      <stop offset="1" stop-color="#053723"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="340" y1="730" x2="786" y2="318" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#47d99a"/>
+      <stop offset="1" stop-color="#8ff7c5"/>
+    </linearGradient>
+  </defs>
+  <rect x="56" y="56" width="912" height="912" rx="228" fill="#eaf7ef"/>
+  <rect x="80" y="80" width="864" height="864" rx="208" fill="url(#tile)"/>
+  <path d="M228 710A456 456 0 0 1 790 272" fill="none" stroke="#f7fcf9" stroke-width="96" stroke-linecap="round"/>
+  <path d="M354 724A338 338 0 0 1 782 398" fill="none" stroke="url(#accent)" stroke-width="62" stroke-linecap="round"/>
+  <circle cx="228" cy="710" r="48" fill="#f7fcf9"/>
+  <circle cx="354" cy="724" r="31" fill="#47d99a"/>
+</svg>
