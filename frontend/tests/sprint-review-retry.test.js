@@ -52,6 +52,7 @@ beforeEach(async () => {
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => body };
   });
   vi.resetModules();
+  (await import('../modules/state.js')).state.year = 2026; // the year of this file's sprints
   await import('../product.js');
   await settle();
   document.querySelector('[data-view="sprints"]').click();

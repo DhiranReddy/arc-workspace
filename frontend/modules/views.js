@@ -1486,7 +1486,10 @@ export const analytics = () => {
 
 export const sprints = () => {
   const inYear = state.sprints
-    .filter((sprint) => (sprint.start || '').startsWith(String(state.year)))
+    .filter(
+      ({ start, end }) =>
+        start && +start.slice(0, 4) <= state.year && +(end || start).slice(0, 4) >= state.year,
+    )
     .sort((a, b) => (b.start || '').localeCompare(a.start || ''));
   const current = activeSprint();
   const closed = state.sprints.filter((sprint) => sprint.closed_at);

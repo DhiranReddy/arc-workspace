@@ -37,7 +37,7 @@
 
 ## What Arc is
 
-Most sprint tools ask a team to *estimate* capacity. Arc **measures** it. Leave,
+Most sprint tools ask a team to _estimate_ capacity. Arc **measures** it. Leave,
 public holidays, each person's working hours and their recorded skills feed a
 planner. The planner proposes owners and estimates that never put anyone past
 what they can actually do. Day to day, a private work journal captures what
@@ -142,10 +142,10 @@ what it writes is checked, and without a model the facts still arrive.**
 
 ## Download the desktop app
 
-| Platform | Download | Notes |
-| --- | --- | --- |
-| **macOS** (Apple silicon + Intel) | [Arc-macOS.dmg](https://github.com/DhiranReddy/arc-workspace/releases/latest/download/Arc-macOS.dmg) | Not notarized: the first launch is blocked. Open **System Settings → Privacy & Security → Open Anyway**. |
-| **Windows** 10/11 | [Arc-Windows.exe](https://github.com/DhiranReddy/arc-workspace/releases/latest/download/Arc-Windows.exe) | SmartScreen: **More info** → **Run anyway**. The app is not code-signed. |
+| Platform                          | Download                                                                                                 | Notes                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **macOS** (Apple silicon + Intel) | [Arc-macOS.dmg](https://github.com/DhiranReddy/arc-workspace/releases/latest/download/Arc-macOS.dmg)     | Not notarized: the first launch is blocked. Open **System Settings → Privacy & Security → Open Anyway**. |
+| **Windows** 10/11                 | [Arc-Windows.exe](https://github.com/DhiranReddy/arc-workspace/releases/latest/download/Arc-Windows.exe) | SmartScreen: **More info** → **Run anyway**. The app is not code-signed.                                 |
 
 The desktop app is a Tauri 2 (Rust) shell around the same production workspace,
 locked to a single verified origin. If macOS still refuses to open it, run
@@ -156,26 +156,26 @@ GitHub sign-in work in the [web app](https://arc.dhiranreddy.cyou).
 
 ## Tech stack
 
-| Layer | Technology |
-| --- | --- |
-| **API** | Python 3.11, FastAPI, Pydantic v2, Uvicorn |
-| **Data** | MongoDB Atlas (replica set, multi-document transactions); a PostgreSQL adapter exists too |
-| **Web** | Framework-free ES modules, no build step for the app itself; a Node script prepares the Vercel deploy |
-| **Desktop** | Tauri 2 (Rust), unsigned builds from GitHub Actions for macOS universal and Windows x64 |
-| **AI** | Anthropic Claude, NVIDIA-hosted OpenAI-compatible models, or local MLX; streaming responses |
-| **Auth** | Signed session tokens, Google and GitHub OAuth, TOTP two-step sign-in with hashed recovery codes |
-| **Email** | Resend HTTP API, or SMTP, through a durable outbox |
-| **Ops** | Docker on Render, Vercel for the web app, Sentry with privacy scrubbing, JSON logs |
+| Layer       | Technology                                                                                                                                         |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **API**     | Python 3.11, FastAPI, Pydantic v2, Uvicorn                                                                                                         |
+| **Data**    | MongoDB Atlas (replica set, multi-document transactions); a PostgreSQL adapter exists too                                                          |
+| **Web**     | Framework-free ES modules, no build step for the app itself; a Node script prepares the Vercel deploy                                              |
+| **Desktop** | Tauri 2 (Rust), unsigned builds from GitHub Actions for macOS universal and Windows x64                                                            |
+| **AI**      | Anthropic Claude, NVIDIA-hosted OpenAI-compatible models, or local MLX; streaming responses                                                        |
+| **Auth**    | Signed session tokens, Google and GitHub OAuth, TOTP two-step sign-in with hashed recovery codes                                                   |
+| **Email**   | Resend HTTP API, or SMTP, through a durable outbox                                                                                                 |
+| **Ops**     | Docker on Render, Vercel for the web app, Sentry with privacy scrubbing, JSON logs                                                                 |
 | **Quality** | 882 pytest, 521 Vitest and 56 Playwright end-to-end tests; axe accessibility checks; ruff and Prettier; pip-audit, npm audit and cargo-audit in CI |
 
 ## By the numbers
 
-| | |
-| --- | --- |
-| API routes | **214** |
-| Application code | **~37k lines** (Python, JavaScript, Rust) |
-| Test code | **~41k lines**, 1,459 tests |
-| Deployed on | Render (API) · Vercel (web) · MongoDB Atlas · GitHub Releases (desktop) |
+|                  |                                                                         |
+| ---------------- | ----------------------------------------------------------------------- |
+| API routes       | **214**                                                                 |
+| Application code | **~37k lines** (Python, JavaScript, Rust)                               |
+| Test code        | **~41k lines**, 1,459 tests                                             |
+| Deployed on      | Render (API) · Vercel (web) · MongoDB Atlas · GitHub Releases (desktop) |
 
 ---
 

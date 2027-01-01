@@ -141,3 +141,13 @@ test('a sprint closed on its first day says so instead of waiting for working da
   expect(document.body.textContent).toContain('1 of 1 story');
   expect(document.querySelector('.sprint-card .tag').textContent).toMatch(/closed/);
 });
+
+test('a sprint that runs over New Year is listed in both years', () => {
+  Object.assign(state.sprints[0], { start: '2026-12-28', end: '2027-01-08' });
+  const listed = (year) => {
+    state.year = year;
+    document.body.innerHTML = sprints();
+    return document.querySelectorAll('.sprint-card').length;
+  };
+  expect([2025, 2026, 2027, 2028].map(listed)).toEqual([0, 1, 1, 0]);
+});
