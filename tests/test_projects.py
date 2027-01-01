@@ -627,9 +627,13 @@ def test_a_demo_workspace_has_something_on_every_screen() -> None:
     assert standup["people"]
     assert len(client.get(f"{base}/memories", headers=headers).json()) == 4
     assert client.get(f"{base}/work-entries", headers=headers).json()
-    review = client.get(
-        f"{base}/members/{signup['user']['id']}/review?period={today.year}", headers=headers
-    ).json()
-    assert review["entries_logged"] == 12
+    # The demo's journal covers the last few weeks, which in January is last year.
+    reviews = [
+        client.get(
+            f"{base}/members/{signup['user']['id']}/review?period={year}", headers=headers
+        ).json()
+        for year in (today.year - 1, today.year)
+    ]
+    assert sum(review["entries_logged"] for review in reviews) == 12
     # A second demo does not collide with the first.
     assert client.post("/projects/demo", headers=headers).json()["key"] == "DEMO1"

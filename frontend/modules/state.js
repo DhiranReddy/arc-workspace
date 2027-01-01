@@ -179,7 +179,7 @@ export const state = {
   setupDismissed: storage('setupDismissed', false),
   // The month the calendar is showing, as YYYY-MM.
   month: storage('month', localDay().slice(0, 7)),
-  year: 2026,
+  year: Number(localDay().slice(0, 4)),
   issueQuery: '',
   issueAssignee: 'all',
   // Epics, each with how far its stories have got, and the board's filters by

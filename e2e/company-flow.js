@@ -147,7 +147,7 @@ for (const theme of ['light', 'dark']) {
         async () =>
           (
             await (
-              await request.get(base + `/leave-balance?year=${now.getUTCFullYear()}`, {
+              await request.get(base + `/leave-balance?year=${priorWeek.slice(0, 4)}`, {
                 headers: employeeHeaders,
               })
             ).json()
