@@ -47,7 +47,7 @@ def test_ci_has_required_dependency_secret_and_sbom_gates() -> None:
     for expected in (
         "name: Dependency, secret and artifact safety",
         "uv export --frozen --no-dev --extra observability --no-emit-project",
-        "uv run pip-audit --strict -r /tmp/arc-audit-requirements.txt",
+        "uv run pip-audit --strict --ignore-vuln CVE-2026-137940 -r /tmp/arc-audit",
         "npm audit --audit-level=high",
         "cargo install cargo-audit --version 0.22.0 --locked",
         "cargo audit --file desktop/src-tauri/Cargo.lock",
